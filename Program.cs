@@ -3,6 +3,7 @@ using System.IO;
 using System.Text;
 using System.Threading.Tasks;
 using Avalonia;
+using WindowsDaSiTool.Services;
 
 namespace WindowsDaSiTool;
 
@@ -58,17 +59,19 @@ internal static class Program
         {
             var sb = new StringBuilder();
             sb.AppendLine("========================================");
-            sb.AppendLine($"Zeit:    {DateTime.Now:yyyy-MM-dd HH:mm:ss}");
-            sb.AppendLine($"Quelle:  {source}");
-            sb.AppendLine($"Typ:     {ex?.GetType().FullName ?? "(unbekannt)"}");
-            sb.AppendLine($"Meldung: {ex?.Message}");
+            // Field names in the UI language; the crash can happen before the
+            // language is set - then German, like the program's default.
+            sb.AppendLine($"{Loc.Tr("Zeit:   ", "Time:   ")} {DateTime.Now:yyyy-MM-dd HH:mm:ss}");
+            sb.AppendLine($"{Loc.Tr("Quelle: ", "Source: ")} {source}");
+            sb.AppendLine($"{Loc.Tr("Typ:    ", "Type:   ")} {ex?.GetType().FullName ?? Loc.Tr("(unbekannt)", "(unknown)")}");
+            sb.AppendLine($"{Loc.Tr("Meldung:", "Message:")} {ex?.Message}");
             sb.AppendLine("StackTrace:");
-            sb.AppendLine(ex?.StackTrace ?? "(keiner)");
+            sb.AppendLine(ex?.StackTrace ?? Loc.Tr("(keiner)", "(none)"));
             if (ex?.InnerException is { } inner)
             {
                 sb.AppendLine("--- InnerException ---");
-                sb.AppendLine($"Typ:     {inner.GetType().FullName}");
-                sb.AppendLine($"Meldung: {inner.Message}");
+                sb.AppendLine($"{Loc.Tr("Typ:    ", "Type:   ")} {inner.GetType().FullName}");
+                sb.AppendLine($"{Loc.Tr("Meldung:", "Message:")} {inner.Message}");
                 sb.AppendLine(inner.StackTrace);
             }
             sb.AppendLine();

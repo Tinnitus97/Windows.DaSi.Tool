@@ -86,7 +86,7 @@ public static class DesignRegistry
     public static void Write(RegistryKey wurzel, DesignEintrag e)
     {
         using var k = wurzel.CreateSubKey(e.Schluessel, writable: true)
-                      ?? throw new InvalidOperationException($"Schlüssel nicht anlegbar: {e.Schluessel}");
+                      ?? throw new InvalidOperationException(Loc.Tr($"Schlüssel nicht anlegbar: {e.Schluessel}", $"Key cannot be created: {e.Schluessel}"));
         switch (e.Typ)
         {
             case "DWord":

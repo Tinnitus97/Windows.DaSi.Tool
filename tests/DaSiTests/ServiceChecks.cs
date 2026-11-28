@@ -216,6 +216,11 @@ internal static partial class Program
         var zeit = r.RunAsync("ping.exe", "-n 30 127.0.0.1", timeoutMs: 700).GetAwaiter().GetResult();
         Check("Zeitgrenze: Prozess wird beendet und gemeldet", zeit.StartError == "Zeitüberschreitung" && uhr.Elapsed.TotalSeconds < 15,
             $"{zeit.StartError}, {uhr.Elapsed.TotalSeconds:F1} s");
+        // The same message in English - it ends up in English log lines.
+        Localizer.I.Lang = AppLang.En;
+        var zeitEn = r.RunAsync("ping.exe", "-n 30 127.0.0.1", timeoutMs: 700).GetAwaiter().GetResult();
+        Localizer.I.Lang = AppLang.De;
+        Check("Zeitgrenze auf Englisch: \"Timed out\"", zeitEn.StartError == "Timed out", zeitEn.StartError);
 
         uhr.Restart();
         var lauf = r.RunAsync("ping.exe", "-n 30 127.0.0.1");
@@ -300,6 +305,10 @@ internal static partial class Program
         var falsch = UpdateService.DownloadAsync(server.Basis + "neu.exe", new string('0', 64), ziel, CancellationToken.None).GetAwaiter().GetResult();
         Check("Download: falsche Pruefsumme -> abgelehnt und Datei geloescht",
             !falsch.Success && falsch.Error!.Contains("Prüfsumme") && !File.Exists(ziel), falsch.Error);
+        Localizer.I.Lang = AppLang.En;
+        var falschEn = UpdateService.DownloadAsync(server.Basis + "neu.exe", new string('0', 64), ziel, CancellationToken.None).GetAwaiter().GetResult();
+        Localizer.I.Lang = AppLang.De;
+        Check("Download: falsche Pruefsumme auf Englisch gemeldet", !falschEn.Success && falschEn.Error!.StartsWith("Checksum does not match"), falschEn.Error);
         var ohne = UpdateService.DownloadAsync(server.Basis + "neu.exe", "", ziel, CancellationToken.None).GetAwaiter().GetResult();
         Check("Download: ohne Pruefsumme wird nur geladen", ohne.Success && File.Exists(ziel));
         var nichtDa = UpdateService.DownloadAsync(server.Basis + "fehlt.exe", sha, ziel, CancellationToken.None).GetAwaiter().GetResult();

@@ -125,7 +125,7 @@ public static class UserWallpaper
         // Like the Settings app, through Explorer (IDesktopWallpaper) - then it
         // remembers the change itself. Otherwise, or if that does not work:
         // SystemParametersInfo.
-        var explorer = eigenerBenutzer ? ViaExplorer(() => Schnittstelle.SetImage(pfad, e)) : "Tool läuft unter einem anderen Konto";
+        var explorer = eigenerBenutzer ? ViaExplorer(() => Schnittstelle.SetImage(pfad, e)) : Loc.Tr("Tool läuft unter einem anderen Konto", "the tool runs under another account");
         bool angezeigt = explorer is null || SystemParametersInfo(SPI_SETDESKWALLPAPER, 0, pfad, Flags(eigenerBenutzer));
         if (Wallpaper.ReadColor(e?.Farbe) is { } rand) SessionColor(rand);
 
@@ -175,7 +175,7 @@ public static class UserWallpaper
         // Windows 11 it remembers the color itself and would otherwise write the
         // old one back at restart. Otherwise, or if that does not work: without
         // an image the desktop shows the session's color.
-        var explorer = eigenerBenutzer ? ViaExplorer(() => Schnittstelle.SetColor(farbe, abschalten: false)) : "Tool läuft unter einem anderen Konto";
+        var explorer = eigenerBenutzer ? ViaExplorer(() => Schnittstelle.SetColor(farbe, abschalten: false)) : Loc.Tr("Tool läuft unter einem anderen Konto", "the tool runs under another account");
         if (explorer is not null) SystemParametersInfo(SPI_SETDESKWALLPAPER, 0, "", Flags(eigenerBenutzer));
         bool angezeigt = SessionColor(farbe);
 
@@ -211,10 +211,10 @@ public static class UserWallpaper
         string? pfad;
         try { pfad = ThemeFilePath(wurzel, profil); }
         catch (Exception ex) { return new DesignDateiErgebnis(null, false, ex.Message); }
-        if (pfad is null) return new DesignDateiErgebnis(null, false, "kein aktuelles Design eingetragen");
+        if (pfad is null) return new DesignDateiErgebnis(null, false, Loc.Tr("kein aktuelles Design eingetragen", "no current theme registered"));
         if (!pfad.StartsWith(p + "\\", StringComparison.OrdinalIgnoreCase))
-            return new DesignDateiErgebnis(pfad, false, "Windows-Design außerhalb des Profils - bleibt unverändert");
-        if (!System.IO.File.Exists(pfad)) return new DesignDateiErgebnis(pfad, false, "Datei fehlt");
+            return new DesignDateiErgebnis(pfad, false, Loc.Tr("Windows-Design außerhalb des Profils - bleibt unverändert", "Windows theme outside the profile - left unchanged"));
+        if (!System.IO.File.Exists(pfad)) return new DesignDateiErgebnis(pfad, false, Loc.Tr("Datei fehlt", "file missing"));
         try
         {
             var (inhalt, kodierung) = ThemeFile.ReadFile(pfad);
@@ -549,7 +549,7 @@ public static class UserWallpaper
             faden.SetApartmentState(ApartmentState.STA);
             faden.IsBackground = true;
             faden.Start();
-            if (!faden.Join(TimeSpan.FromSeconds(20))) throw new TimeoutException("IDesktopWallpaper antwortet nicht.");
+            if (!faden.Join(TimeSpan.FromSeconds(20))) throw new TimeoutException(Loc.Tr("IDesktopWallpaper antwortet nicht.", "IDesktopWallpaper does not respond."));
             if (fehler is not null) throw fehler;
             return ergebnis;
         }

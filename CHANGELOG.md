@@ -19,6 +19,12 @@ die Versionierung folgt [Semantic Versioning](https://semver.org/lang/de/).
 - **Englische Oberfläche: „[HINWEIS]“ im Protokoll.** Beim Einschalten des
   detaillierten Logs stand die Zeile auch auf Englisch mit „[HINWEIS]“ davor – jetzt
   „[NOTE]“.
+- **Englische Oberfläche: Fehlerdetails auf Deutsch.** Scheiterte etwas, stand der
+  Grund auch in einer englischen Protokollzeile auf Deutsch – etwa „Zeitüberschreitung“,
+  „Prüfsumme stimmt nicht“, „Kein Explorer-Desktop gefunden“ oder „Tool läuft unter
+  einem anderen Konto“. Alle diese Texte gibt es jetzt in beiden Sprachen, ebenso die
+  Feldnamen im Absturzbericht. Das Austauschskript der Selbstaktualisierung ist intern
+  englisch kommentiert.
 
 ### Intern
 

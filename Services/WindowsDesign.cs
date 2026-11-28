@@ -136,7 +136,7 @@ public static class WindowsDesign
         };
         try
         {
-            using var p = Process.Start(psi) ?? throw new InvalidOperationException("powershell.exe ließ sich nicht starten.");
+            using var p = Process.Start(psi) ?? throw new InvalidOperationException(Loc.Tr("powershell.exe ließ sich nicht starten.", "powershell.exe could not be started."));
             var aus = p.StandardOutput.ReadToEndAsync(ct);
             var err = p.StandardError.ReadToEndAsync(ct);
             using var zeit = CancellationTokenSource.CreateLinkedTokenSource(ct);
@@ -145,7 +145,7 @@ public static class WindowsDesign
             catch (OperationCanceledException)
             {
                 try { p.Kill(true); } catch { /* gone */ }
-                return (false, "Zeitlimit überschritten");
+                return (false, Loc.Tr("Zeitlimit überschritten", "time limit exceeded"));
             }
             var text = (await aus) + (await err);
             return text.Contains("GESTARTET", StringComparison.Ordinal)

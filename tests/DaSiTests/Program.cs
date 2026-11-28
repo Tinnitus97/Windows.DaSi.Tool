@@ -192,7 +192,7 @@ internal static partial class Program
             skript.StartsWith(UpdateService.WorkFolder, StringComparison.OrdinalIgnoreCase), skript);
         // The wait uses the file lock: move is repeated until it works.
         Check("Skript wiederholt den Austausch, solange die Datei gesperrt ist",
-            inhalt.Contains("goto ersetzen", StringComparison.Ordinal)
+            inhalt.Contains("goto replace", StringComparison.Ordinal)
             && inhalt.Contains("ping -n 2", StringComparison.Ordinal));
         Check("Skript loescht sich und endet in derselben Zeile",
             inhalt.Contains("(goto) 2>nul & del \"%~f0\" >nul 2>&1 & exit /b 0", StringComparison.Ordinal));
@@ -211,7 +211,7 @@ internal static partial class Program
                     .Any(z => z.Equals("pause", StringComparison.OrdinalIgnoreCase)
                               || z.StartsWith("pause ", StringComparison.OrdinalIgnoreCase)));
         Check("Skript startet im Fehlerfall die bisherige Fassung wieder",
-            inhalt.Split(":fehler")[1].Contains("start \"\" \"%~2\"", StringComparison.Ordinal));
+            inhalt.Split(":failed")[1].Contains("start \"\" \"%~2\"", StringComparison.Ordinal));
 
         // The core of the bug: paths with umlauts must not be in the file.
         var umlautNeu = Path.Combine(root, "Jürgen Müller", "neu", "WindowsDaSiTool.exe");

@@ -810,6 +810,11 @@ internal static class Program
                 text.Contains("Quelle:  Pruefung") && text.Contains("aussen") && text.Contains("InnerException") && text.Contains("innen"), bericht);
             WindowsDaSiTool.Program.WriteCrashLog("ohne Ausnahme", null);
             Check("Absturzbericht auch ohne Ausnahme", File.ReadAllText(bericht).Contains("(unbekannt)"));
+            // In English: the same report with English field names.
+            Localizer.I.Lang = AppLang.En;
+            WindowsDaSiTool.Program.WriteCrashLog("Pruefung-EN", new InvalidOperationException("outer"));
+            Localizer.I.Lang = AppLang.De;
+            Check("Absturzbericht auf Englisch", File.ReadAllText(bericht).Contains("Source:  Pruefung-EN") && File.ReadAllText(bericht).Contains("Message: outer"));
         }
         finally
         {

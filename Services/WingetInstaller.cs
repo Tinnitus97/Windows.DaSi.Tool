@@ -178,7 +178,7 @@ public static class WingetInstaller
             RedirectStandardError = true,
             CreateNoWindow = true,
         };
-        using var p = Process.Start(psi) ?? throw new InvalidOperationException("powershell.exe ließ sich nicht starten.");
+        using var p = Process.Start(psi) ?? throw new InvalidOperationException(Loc.Tr("powershell.exe ließ sich nicht starten.", "powershell.exe could not be started."));
         var aus = p.StandardOutput.ReadToEndAsync(ct);
         var err = p.StandardError.ReadToEndAsync(ct);
         using var zeit = CancellationTokenSource.CreateLinkedTokenSource(ct);
@@ -187,7 +187,7 @@ public static class WingetInstaller
         catch (OperationCanceledException)
         {
             try { p.Kill(true); } catch { }
-            return (-1, "Zeitlimit überschritten");
+            return (-1, Loc.Tr("Zeitlimit überschritten", "time limit exceeded"));
         }
         return (p.ExitCode, (await aus) + "\n" + (await err));
     }

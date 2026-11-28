@@ -50,7 +50,7 @@ public sealed class ProcessRunner
         try
         {
             if (!proc.Start())
-                return new ProcessResult(-1, "", "Prozess konnte nicht gestartet werden.");
+                return new ProcessResult(-1, "", Loc.Tr("Prozess konnte nicht gestartet werden.", "The process could not be started."));
         }
         catch (Exception ex)
         {
@@ -87,7 +87,7 @@ public sealed class ProcessRunner
             var combined = string.Join("\r\n",
                 new[] { stdout, stderr }.Where(s => !string.IsNullOrEmpty(s)));
 
-            return new ProcessResult(proc.ExitCode, combined, timedOut ? "Zeitüberschreitung" : null);
+            return new ProcessResult(proc.ExitCode, combined, timedOut ? Loc.Tr("Zeitüberschreitung", "Timed out") : null);
         }
         finally
         {
@@ -118,7 +118,7 @@ public sealed class ProcessRunner
         try
         {
             if (!proc.Start())
-                return new ProcessResult(-1, "", "cmd konnte nicht gestartet werden.");
+                return new ProcessResult(-1, "", Loc.Tr("cmd konnte nicht gestartet werden.", "cmd could not be started."));
         }
         catch (Exception ex)
         {
@@ -154,7 +154,7 @@ public sealed class ProcessRunner
             try { if (File.Exists(tmp)) File.Delete(tmp); } catch { }
         }
 
-        return new ProcessResult(proc.ExitCode, output, timedOut ? "Zeitüberschreitung" : null);
+        return new ProcessResult(proc.ExitCode, output, timedOut ? Loc.Tr("Zeitüberschreitung", "Timed out") : null);
     }
 
     /// <summary>

@@ -422,22 +422,22 @@ public sealed class ExplorerDesktop : IDesktopView
         try
         {
             var typ = Type.GetTypeFromCLSID(new Guid("9BA05972-F6A8-11CF-A442-00A0C90A8F39"))
-                      ?? throw new InvalidOperationException("ShellWindows ist nicht registriert.");
+                      ?? throw new InvalidOperationException(Loc.Tr("ShellWindows ist nicht registriert.", "ShellWindows is not registered."));
             shellWindows = Activator.CreateInstance(typ)
-                           ?? throw new InvalidOperationException("ShellWindows ließ sich nicht anlegen.");
+                           ?? throw new InvalidOperationException(Loc.Tr("ShellWindows ließ sich nicht anlegen.", "ShellWindows could not be created."));
             object ort = 0;          // CSIDL_DESKTOP
             object? wurzel = null;   // VT_EMPTY
             int hr = ((IShellWindows)shellWindows).FindWindowSW(ref ort, ref wurzel, SWC_DESKTOP, out _, SWFO_NEEDDISPATCH, out var dispatch);
             if (hr != 0 || dispatch is null)
-                throw new KeinDesktopException($"Kein Explorer-Desktop gefunden (0x{hr:X8}) - läuft der Explorer?");
+                throw new KeinDesktopException(Loc.Tr($"Kein Explorer-Desktop gefunden (0x{hr:X8}) - läuft der Explorer?", $"No Explorer desktop found (0x{hr:X8}) - is Explorer running?"));
 
             var sid = SID_STopLevelBrowser;
             var iidBrowser = typeof(IShellBrowser).GUID;
             // Registered, but without a view yet: "not there yet" as well.
             int hrDienst = ((IComServiceProvider)dispatch).QueryService(ref sid, ref iidBrowser, out var browser);
-            if (hrDienst < 0) throw new KeinDesktopException($"Der Explorer-Desktop ist noch nicht bereit (QueryService 0x{hrDienst:X8}).");
+            if (hrDienst < 0) throw new KeinDesktopException(Loc.Tr($"Der Explorer-Desktop ist noch nicht bereit (QueryService 0x{hrDienst:X8}).", $"The Explorer desktop is not ready yet (QueryService 0x{hrDienst:X8})."));
             int hrAnsicht = ((IShellBrowser)browser).QueryActiveShellView(out var ansicht);
-            if (hrAnsicht < 0 || ansicht is null) throw new KeinDesktopException($"Der Explorer-Desktop ist noch nicht bereit (QueryActiveShellView 0x{hrAnsicht:X8}).");
+            if (hrAnsicht < 0 || ansicht is null) throw new KeinDesktopException(Loc.Tr($"Der Explorer-Desktop ist noch nicht bereit (QueryActiveShellView 0x{hrAnsicht:X8}).", $"The Explorer desktop is not ready yet (QueryActiveShellView 0x{hrAnsicht:X8})."));
 
             _ansicht = (IFolderView2)ansicht;
             ThrowIfFailed(((IShellView)ansicht).GetWindow(out _fenster), "GetWindow");

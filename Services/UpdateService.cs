@@ -249,7 +249,8 @@ public static class UpdateService
                 {
                     TryDelete(targetFile);
                     return new DownloadResult(false, targetFile,
-                        $"Prüfsumme stimmt nicht (erwartet {Short(expectedSha256)}, erhalten {Short(tatsaechlich)})",
+                        Loc.Tr($"Prüfsumme stimmt nicht (erwartet {Short(expectedSha256)}, erhalten {Short(tatsaechlich)})",
+                               $"Checksum does not match (expected {Short(expectedSha256)}, got {Short(tatsaechlich)})"),
                         groesse);
                 }
             }
@@ -328,34 +329,34 @@ public static class UpdateService
 
         var text = $"""
             @echo off
-            rem Ersetzt das Windows DaSi Tool durch die neue Fassung.
-            rem Aufruf: austausch.cmd "<neue Fassung>" "<Ziel>"
-            rem Die Pfade kommen bewusst als Argumente und stehen NICHT in dieser
-            rem Datei: cmd liest Batchdateien in der OEM-Codepage, Argumente aber
-            rem als Unicode. Nur so bleibt ein Pfad mit Umlaut heil.
+            rem Replaces Windows DaSi Tool with the new version.
+            rem Usage: austausch.cmd "<new version>" "<target>"
+            rem The paths deliberately come as arguments and are NOT in this
+            rem file: cmd reads batch files in the OEM code page, but arguments
+            rem as Unicode. Only that way a path with an umlaut stays intact.
             setlocal
-            set /a versuch=0
+            set /a attempt=0
 
-            :ersetzen
+            :replace
             move /y "%~1" "%~2" >nul 2>&1
-            if not errorlevel 1 goto fertig
-            rem Die alte Fassung laeuft noch und haelt ihre Datei fest.
-            set /a versuch+=1
-            if %versuch% geq {MaxReplaceAttempts} goto fehler
+            if not errorlevel 1 goto done
+            rem The old version is still running and holds its file.
+            set /a attempt+=1
+            if %attempt% geq {MaxReplaceAttempts} goto failed
             ping -n 2 127.0.0.1 >nul
-            goto ersetzen
+            goto replace
 
-            :fertig
+            :done
             start "" "%~2"
-            rem Sich selbst loeschen: "(goto)" ohne Sprungziel beendet den Batch
-            rem sofort, der Rest dieser bereits eingelesenen Zeile laeuft danach
-            rem ohne Rueckgriff auf die Datei. Mit "del" und darunter "exit /b"
-            rem suchte cmd die gerade geloeschte Datei und meldete "The batch
-            rem file cannot be found." (Exit-Code 1) - so gesehen unter Windows.
+            rem Delete itself: "(goto)" without a target ends the batch right
+            rem away; the rest of this already parsed line then runs without
+            rem touching the file. With "del" and "exit /b" below it, cmd looked
+            rem for the just deleted file and reported "The batch file cannot be
+            rem found." (exit code 1) - as seen on Windows.
             (goto) 2>nul & del "%~f0" >nul 2>&1 & exit /b 0
 
-            :fehler
-            rem Kein "pause": Dieses Skript laeuft ohne sichtbares Fenster.
+            :failed
+            rem No "pause": this script runs without a visible window.
             start "" notepad.exe "%~dp0{FailureNoteFileName}"
             start "" "%~2"
             exit /b 1

@@ -166,7 +166,7 @@ public static class DesktopScreenshot
             int left = GetSystemMetrics(SM_XVIRTUALSCREEN), top = GetSystemMetrics(SM_YVIRTUALSCREEN);
             int width = GetSystemMetrics(SM_CXVIRTUALSCREEN), height = GetSystemMetrics(SM_CYVIRTUALSCREEN);
             if (width <= 0 || height <= 0)
-                throw new InvalidOperationException("Windows meldet keinen Bildschirm (kein angemeldeter Desktop?).");
+                throw new InvalidOperationException(Loc.Tr("Windows meldet keinen Bildschirm (kein angemeldeter Desktop?).", "Windows reports no screen (no signed-in desktop?)."));
 
             // In the same DPI state as the capture - otherwise the areas would not
             // match the pixels on scaled monitors.
@@ -175,7 +175,7 @@ public static class DesktopScreenshot
                 monitore.Add(new MonitorArea(left, top, width, height, true, ""));
 
             var screenDc = GetDC(IntPtr.Zero);
-            if (screenDc == IntPtr.Zero) throw new InvalidOperationException("Kein Zugriff auf den Bildschirm.");
+            if (screenDc == IntPtr.Zero) throw new InvalidOperationException(Loc.Tr("Kein Zugriff auf den Bildschirm.", "No access to the screen."));
             var memDc = IntPtr.Zero; var bitmap = IntPtr.Zero; var alt = IntPtr.Zero;
             try
             {
@@ -194,12 +194,12 @@ public static class DesktopScreenshot
                 };
                 bitmap = CreateDIBSection(memDc, ref info, 0, out var bits, IntPtr.Zero, 0);
                 if (bitmap == IntPtr.Zero || bits == IntPtr.Zero)
-                    throw new InvalidOperationException($"Speicher fuer {width} x {height} Bildpunkte nicht verfuegbar.");
+                    throw new InvalidOperationException(Loc.Tr($"Speicher für {width} x {height} Bildpunkte nicht verfügbar.", $"Memory for {width} x {height} pixels not available."));
                 alt = SelectObject(memDc, bitmap);
 
                 // CAPTUREBLT includes semi-transparent windows as well (taskbar).
                 if (!BitBlt(memDc, 0, 0, width, height, screenDc, left, top, SRCCOPY | CAPTUREBLT))
-                    throw new InvalidOperationException($"Bildschirm konnte nicht gelesen werden (Win32-Fehler {Marshal.GetLastWin32Error()}).");
+                    throw new InvalidOperationException(Loc.Tr($"Bildschirm konnte nicht gelesen werden (Win32-Fehler {Marshal.GetLastWin32Error()}).", $"The screen could not be read (Win32 error {Marshal.GetLastWin32Error()})."));
 
                 var pixel = new byte[(long)width * height * 4];
                 Marshal.Copy(bits, pixel, 0, pixel.Length);

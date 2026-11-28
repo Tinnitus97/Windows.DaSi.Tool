@@ -286,7 +286,7 @@ public sealed class WingetService
     {
         var launcher = await ResolveLauncher();
         if (launcher is null)
-            return new ProcessResult(-1, "", "winget ist in dieser Umgebung nicht ausführbar (Details siehe Log).");
+            return new ProcessResult(-1, "", Loc.Tr("winget ist in dieser Umgebung nicht ausführbar (Details siehe Log).", "winget cannot run in this environment (details in the log)."));
         return await RunWingetRaw(launcher.Value.Exe, launcher.Value.Mode, args, timeoutMs);
     }
 
