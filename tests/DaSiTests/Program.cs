@@ -82,7 +82,7 @@ internal static partial class Program
 
         // DASI_NUR=hintergrund: only the real wallpaper test - for the Windows 11
         // runner, where that is exactly what matters.
-#if MIT_UIA
+#if WITH_UIA
         // DASI_NUR=taskleiste: only the trial with the real taskbar.
         if (Environment.GetEnvironmentVariable("DASI_NUR") == "taskleiste")
         {
@@ -616,46 +616,46 @@ internal static partial class Program
         Console.WriteLine("\n== Verfuegbarkeit der Punkte ==");
         {
             // The CI machines have no Wi-Fi - for these tests there is one.
-            AppCatalog.HatWlanAdapter = () => true;
+            AppCatalog.HasWifiAdapter = () => true;
             // Backup: profile with Firefox and Opera, without the other programs.
             var pr = Path.Combine(root, "verf", "Besitzer");
-            Directory.CreateDirectory(AppCatalog.PathIn(pr, AppCatalog.Firefox.ProfilRel));
+            Directory.CreateDirectory(AppCatalog.PathIn(pr, AppCatalog.Firefox.ProfileRel));
             var gx = Path.Combine(AppCatalog.PathIn(pr, AppCatalog.Opera.Rel), "Opera GX Stable");
             Directory.CreateDirectory(gx);
             File.WriteAllText(Path.Combine(gx, "Local State"), "{}");
 
             Check("Sichern: Firefox und Opera frei",
-                AppCatalog.ForBackup(Punkt.Firefox, pr) is null && AppCatalog.ForBackup(Punkt.Opera, pr) is null);
-            var grund = AppCatalog.ForBackup(Punkt.Chrome, pr);
+                AppCatalog.ForBackup(BackupItem.Firefox, pr) is null && AppCatalog.ForBackup(BackupItem.Opera, pr) is null);
+            var grund = AppCatalog.ForBackup(BackupItem.Chrome, pr);
             Check("Sichern: Chrome gesperrt, mit Grund und Ort",
                 grund is { } g1 && g1.De.StartsWith("Chrome ist bei diesem Benutzer nicht eingerichtet") && g1.De.Contains("Chrome"), grund?.De);
             Check("Sichern: Edge, Brave, Thunderbird gesperrt",
-                new[] { Punkt.Edge, Punkt.Brave, Punkt.Thunderbird }.All(p => AppCatalog.ForBackup(p, pr) is not null));
+                new[] { BackupItem.Edge, BackupItem.Brave, BackupItem.Thunderbird }.All(p => AppCatalog.ForBackup(p, pr) is not null));
             Check("Sichern: alles andere ist nie gesperrt",
-                new[] { Punkt.Profil, Punkt.AppData, Punkt.Cloud, Punkt.Winget, Punkt.Wlan, Punkt.Drucker, Punkt.Hintergrund, Punkt.DesktopShot }
+                new[] { BackupItem.Profile, BackupItem.AppData, BackupItem.Cloud, BackupItem.Winget, BackupItem.Wlan, BackupItem.Printer, BackupItem.Design, BackupItem.DesktopShot }
                     .All(p => AppCatalog.ForBackup(p, pr) is null));
             Check("Sichern: ohne (vorhandenes) Profil wird nichts gesperrt",
-                AppCatalog.ForBackup(Punkt.Chrome, "") is null && AppCatalog.ForBackup(Punkt.Chrome, Path.Combine(root, "gibt-es-nicht")) is null);
+                AppCatalog.ForBackup(BackupItem.Chrome, "") is null && AppCatalog.ForBackup(BackupItem.Chrome, Path.Combine(root, "gibt-es-nicht")) is null);
 
             // Restore: empty backup - everything locked.
             var si = Path.Combine(root, "verf", "Sicherung");
             Directory.CreateDirectory(si);
             Check("Wiederherstellen: leere Sicherung sperrt jeden Punkt",
-                Enum.GetValues<Punkt>().All(p => AppCatalog.ForRestore(p, si) is not null),
-                string.Join(", ", Enum.GetValues<Punkt>().Where(p => AppCatalog.ForRestore(p, si) is null)));
+                Enum.GetValues<BackupItem>().All(p => AppCatalog.ForRestore(p, si) is not null),
+                string.Join(", ", Enum.GetValues<BackupItem>().Where(p => AppCatalog.ForRestore(p, si) is null)));
             Check("Wiederherstellen: Ordner ohne jede Sicherung - ein gemeinsamer Hinweis",
-                Enum.GetValues<Punkt>().All(p => AppCatalog.ForRestore(p, si)?.De.StartsWith("Der gewählte Ordner enthält keine Sicherung") == true),
-                AppCatalog.ForRestore(Punkt.Wlan, si)?.De);
+                Enum.GetValues<BackupItem>().All(p => AppCatalog.ForRestore(p, si)?.De.StartsWith("Der gewählte Ordner enthält keine Sicherung") == true),
+                AppCatalog.ForRestore(BackupItem.Wlan, si)?.De);
             // Typical case: the folder above the backups is selected.
             Directory.CreateDirectory(Path.Combine(si, "..", "Ueber", "DASI_PC_11_11_2026_17_55", "Benutzerprofil"));
             Check("Wiederherstellen: auch der Ordner ueber den Sicherungen ist keine Sicherung",
-                AppCatalog.ForRestore(Punkt.Profil, Path.Combine(root, "verf", "Ueber"))?.De.StartsWith("Der gewählte Ordner enthält keine Sicherung") == true);
+                AppCatalog.ForRestore(BackupItem.Profile, Path.Combine(root, "verf", "Ueber"))?.De.StartsWith("Der gewählte Ordner enthält keine Sicherung") == true);
 
             // Fill it step by step.
             Directory.CreateDirectory(Path.Combine(si, "Benutzerprofil", "Documents"));
             Check("Wiederherstellen: Grund nennt, was fehlt",
-                AppCatalog.ForRestore(Punkt.Wlan, si)?.De == "Die gewählte Sicherung enthält keine WLAN-Profile.",
-                AppCatalog.ForRestore(Punkt.Wlan, si)?.De);
+                AppCatalog.ForRestore(BackupItem.Wlan, si)?.De == "Die gewählte Sicherung enthält keine WLAN-Profile.",
+                AppCatalog.ForRestore(BackupItem.Wlan, si)?.De);
             Directory.CreateDirectory(Path.Combine(si, "Firefox-Profil"));
             Directory.CreateDirectory(Path.Combine(si, "Opera-Profil", "Opera GX Stable"));
             File.WriteAllText(Path.Combine(si, "Opera-Profil", "Opera GX Stable", "Local State"), "{}");
@@ -664,46 +664,46 @@ internal static partial class Program
             Directory.CreateDirectory(Path.Combine(si, "Drucker")); File.WriteAllText(Path.Combine(si, "Drucker", "Drucker.printerExport"), "x");
             Directory.CreateDirectory(Path.Combine(si, "Hintergrundbild")); File.WriteAllText(Path.Combine(si, "Hintergrundbild", "Hintergrundbild-Pfad.txt"), "x");
             Check("Hintergrundbild: nur die Pfad-Datei ist noch kein Bild",
-                AppCatalog.ForRestore(Punkt.Hintergrund, si) is not null);
+                AppCatalog.ForRestore(BackupItem.Design, si) is not null);
             File.WriteAllText(Path.Combine(si, "Hintergrundbild", "Urlaub.jpg"), "x");
             Directory.CreateDirectory(Path.Combine(si, "Desktop-Screenshot")); File.WriteAllText(Path.Combine(si, "Desktop-Screenshot", "Bildschirm-1.png"), "x");
-            var frei = new[] { Punkt.Profil, Punkt.Firefox, Punkt.Opera, Punkt.Winget, Punkt.Wlan, Punkt.Drucker, Punkt.Hintergrund, Punkt.DesktopShot };
+            var frei = new[] { BackupItem.Profile, BackupItem.Firefox, BackupItem.Opera, BackupItem.Winget, BackupItem.Wlan, BackupItem.Printer, BackupItem.Design, BackupItem.DesktopShot };
             Check("Wiederherstellen: was in der Sicherung liegt, ist frei",
                 frei.All(p => AppCatalog.ForRestore(p, si) is null),
                 string.Join(", ", frei.Where(p => AppCatalog.ForRestore(p, si) is not null)));
             Check("Wiederherstellen: was fehlt, bleibt gesperrt (AppData, Cloud, Edge, Chrome, Brave, Thunderbird)",
-                new[] { Punkt.AppData, Punkt.Cloud, Punkt.Edge, Punkt.Chrome, Punkt.Brave, Punkt.Thunderbird }
+                new[] { BackupItem.AppData, BackupItem.Cloud, BackupItem.Edge, BackupItem.Chrome, BackupItem.Brave, BackupItem.Thunderbird }
                     .All(p => AppCatalog.ForRestore(p, si) is not null));
             Directory.CreateDirectory(Path.Combine(si, "Benutzerprofil", "AppData"));
             Directory.CreateDirectory(Path.Combine(si, "Benutzerprofil", "OneDrive"));
             Check("Wiederherstellen: AppData und Cloud frei, sobald sie in der Sicherung liegen",
-                AppCatalog.ForRestore(Punkt.AppData, si) is null && AppCatalog.ForRestore(Punkt.Cloud, si) is null);
+                AppCatalog.ForRestore(BackupItem.AppData, si) is null && AppCatalog.ForRestore(BackupItem.Cloud, si) is null);
 
             // Without a Wi-Fi adapter.
-            AppCatalog.HatWlanAdapter = () => false;
-            var ohneWlan = AppCatalog.ForBackup(Punkt.Wlan, pr);
+            AppCatalog.HasWifiAdapter = () => false;
+            var ohneWlan = AppCatalog.ForBackup(BackupItem.Wlan, pr);
             Check("ohne WLAN-Adapter: Sichern gesperrt, mit Grund", ohneWlan?.De.StartsWith("Dieser PC hat keinen WLAN-Adapter") == true, ohneWlan?.De);
             Check("ohne WLAN-Adapter: Sichern gesperrt, auch bevor ein Profil gewaehlt ist",
-                AppCatalog.ForBackup(Punkt.Wlan, "") is not null && AppCatalog.ForBackup(Punkt.Wlan, null) is not null);
+                AppCatalog.ForBackup(BackupItem.Wlan, "") is not null && AppCatalog.ForBackup(BackupItem.Wlan, null) is not null);
             Check("ohne WLAN-Adapter: die anderen Punkte bleiben, wie sie sind",
-                AppCatalog.ForBackup(Punkt.Profil, pr) is null && AppCatalog.ForBackup(Punkt.Firefox, pr) is null
-                && AppCatalog.ForRestore(Punkt.Drucker, si) is null);
-            var zurueckOhne = AppCatalog.ForRestore(Punkt.Wlan, si);
+                AppCatalog.ForBackup(BackupItem.Profile, pr) is null && AppCatalog.ForBackup(BackupItem.Firefox, pr) is null
+                && AppCatalog.ForRestore(BackupItem.Printer, si) is null);
+            var zurueckOhne = AppCatalog.ForRestore(BackupItem.Wlan, si);
             Check("ohne WLAN-Adapter: Profile in der Sicherung lassen sich nicht einspielen",
                 zurueckOhne?.De.Contains("nicht einspielen") == true, zurueckOhne?.De);
             var ohneWlanSich = Path.Combine(root, "verf", "OhneWlan");
             Directory.CreateDirectory(Path.Combine(ohneWlanSich, "Benutzerprofil"));
             Check("ohne WLAN-Adapter: fehlen die Profile in der Sicherung, bleibt das der Grund",
-                AppCatalog.ForRestore(Punkt.Wlan, ohneWlanSich)?.De == "Die gewählte Sicherung enthält keine WLAN-Profile.",
-                AppCatalog.ForRestore(Punkt.Wlan, ohneWlanSich)?.De);
-            AppCatalog.HatWlanAdapter = () => true;
+                AppCatalog.ForRestore(BackupItem.Wlan, ohneWlanSich)?.De == "Die gewählte Sicherung enthält keine WLAN-Profile.",
+                AppCatalog.ForRestore(BackupItem.Wlan, ohneWlanSich)?.De);
+            AppCatalog.HasWifiAdapter = () => true;
             Check("mit WLAN-Adapter: Sichern frei, Wiederherstellen frei, wenn Profile in der Sicherung liegen",
-                AppCatalog.ForBackup(Punkt.Wlan, pr) is null && AppCatalog.ForRestore(Punkt.Wlan, si) is null
-                && AppCatalog.ForRestore(Punkt.Wlan, ohneWlanSich) is not null);
+                AppCatalog.ForBackup(BackupItem.Wlan, pr) is null && AppCatalog.ForRestore(BackupItem.Wlan, si) is null
+                && AppCatalog.ForRestore(BackupItem.Wlan, ohneWlanSich) is not null);
             Console.WriteLine($"         WLAN-Adapter auf diesem Rechner: {(AppCatalog.WifiAdapterPresent() ? "ja" : "nein")}");
             Check("Wiederherstellen: ohne (vorhandene) Sicherung wird nichts gesperrt",
-                AppCatalog.ForRestore(Punkt.Firefox, "") is null
-                && AppCatalog.ForRestore(Punkt.Firefox, Path.Combine(root, "gibt-es-nicht")) is null);
+                AppCatalog.ForRestore(BackupItem.Firefox, "") is null
+                && AppCatalog.ForRestore(BackupItem.Firefox, Path.Combine(root, "gibt-es-nicht")) is null);
         }
 
         Console.WriteLine("\n== Desktop-Symbole: Zuordnen und Umrechnen ==");
@@ -711,8 +711,8 @@ internal static partial class Program
             DesktopIcon S(string name, string anzeige, int x, int y) => new(name, anzeige, x, y);
             var gesichert = new DesktopLayout
             {
-                Breite = 1920, Hoehe = 1080,
-                Symbole =
+                Width = 1920, Height = 1080,
+                Icons =
                 {
                     S("::{645FF040-5081-101B-9F08-00AA002F954E}", "Papierkorb", 20, 10),
                     S("Präsentation.pptx", "Präsentation", 1800, 900),
@@ -728,45 +728,45 @@ internal static partial class Program
                 S("Neu.txt", "Neu", 5, 305),
             };
             var plan = DesktopIcons.Plan(gesichert, jetzt, 1920, 1080);
-            Check("gleiche Groesse: Stellen 1:1, nichts umgerechnet", !plan.Skaliert
-                && plan.Zuordnung.Single(z => z.Gesichert.Name == "Präsentation.pptx") is { Index: 2, X: 1800, Y: 900 });
+            Check("gleiche Groesse: Stellen 1:1, nichts umgerechnet", !plan.Scaled
+                && plan.Targets.Single(z => z.Saved.Name == "Präsentation.pptx") is { Index: 2, X: 1800, Y: 900 });
             Check("Papierkorb ueber seine Kennung - auch wenn er hier anders heisst (Recycle Bin)",
-                plan.Zuordnung.Single(z => z.Gesichert.Anzeige == "Papierkorb") is { Index: 1, X: 20, Y: 10 });
-            Check("was es hier nicht gibt, steht als fehlend da", plan.Fehlend.Select(f => f.Name).SequenceEqual(new[] { "Weg.txt" }));
-            Check("neue Symbole bleiben, wo sie sind", plan.Zuordnung.All(z => z.Index != 3));
+                plan.Targets.Single(z => z.Saved.DisplayName == "Papierkorb") is { Index: 1, X: 20, Y: 10 });
+            Check("was es hier nicht gibt, steht als fehlend da", plan.Missing.Select(f => f.Name).SequenceEqual(new[] { "Weg.txt" }));
+            Check("neue Symbole bleiben, wo sie sind", plan.Targets.All(z => z.Index != 3));
 
             var gross = DesktopIcons.Plan(gesichert, jetzt, 3840, 2160);
-            Check("doppelt so grosser Desktop: Stellen im selben Verhaeltnis", gross.Skaliert
-                && gross.Zuordnung.Single(z => z.Gesichert.Name == "Präsentation.pptx") is { X: 3600, Y: 1800 });
+            Check("doppelt so grosser Desktop: Stellen im selben Verhaeltnis", gross.Scaled
+                && gross.Targets.Single(z => z.Saved.Name == "Präsentation.pptx") is { X: 3600, Y: 1800 });
             var schmal = DesktopIcons.Plan(gesichert, jetzt, 1280, 720);
             Check("kleinerer Desktop: rechts unten bleibt rechts unten, im Bild",
-                schmal.Zuordnung.Single(z => z.Gesichert.Name == "Präsentation.pptx") is { X: 1200, Y: 600 });
-            var draussen = new DesktopLayout { Symbole = { S("Firefox.lnk", "Firefox", 5000, -20) } };
+                schmal.Targets.Single(z => z.Saved.Name == "Präsentation.pptx") is { X: 1200, Y: 600 });
+            var draussen = new DesktopLayout { Icons = { S("Firefox.lnk", "Firefox", 5000, -20) } };
             Check("Stellen ausserhalb werden in den Desktop geholt",
-                DesktopIcons.Plan(draussen, jetzt, 1920, 1080).Zuordnung.Single() is { X: 1919, Y: 0 });
+                DesktopIcons.Plan(draussen, jetzt, 1920, 1080).Targets.Single() is { X: 1919, Y: 0 });
 
             // Display name only as a fallback - and never assigned twice.
             var umbenannt = new DesktopLayout
             {
-                Symbole = { S("Firefox (alt).lnk", "Firefox", 1, 1), S("Firefox.lnk", "Firefox", 2, 2) }
+                Icons = { S("Firefox (alt).lnk", "Firefox", 1, 1), S("Firefox.lnk", "Firefox", 2, 2) }
             };
             var p2 = DesktopIcons.Plan(umbenannt, jetzt, 1920, 1080);
             Check("erst eindeutige Namen, dann Anzeigenamen - ein Symbol nie zweimal",
-                p2.Zuordnung.Count == 1 && p2.Zuordnung[0].Gesichert.Name == "Firefox.lnk" && p2.Fehlend.Count == 1,
-                string.Join(", ", p2.Zuordnung.Select(z => z.Gesichert.Name)));
-            var nurAnzeige = new DesktopLayout { Symbole = { S("Neu (2).txt", "Neu", 7, 7) } };
+                p2.Targets.Count == 1 && p2.Targets[0].Saved.Name == "Firefox.lnk" && p2.Missing.Count == 1,
+                string.Join(", ", p2.Targets.Select(z => z.Saved.Name)));
+            var nurAnzeige = new DesktopLayout { Icons = { S("Neu (2).txt", "Neu", 7, 7) } };
             Check("ohne Namenstreffer hilft der Anzeigename",
-                DesktopIcons.Plan(nurAnzeige, jetzt, 1920, 1080).Zuordnung.Single().Index == 3);
+                DesktopIcons.Plan(nurAnzeige, jetzt, 1920, 1080).Targets.Single().Index == 3);
 
             // File: readable, with umlauts, and readable again.
             var ordner = Path.Combine(root, "symbole", DesktopIcons.FolderName);
-            gesichert.Rechner = "PC"; gesichert.Benutzer = "Anwender"; gesichert.AmRasterAusrichten = true;
+            gesichert.Computer = "PC"; gesichert.User = "Anwender"; gesichert.SnapToGrid = true;
             var symDatei = DesktopIcons.Save(ordner, gesichert);
             Check("Datei: Desktop-Symbole\\Symbolpositionen.json", symDatei == DesktopIcons.FilePath(Path.Combine(root, "symbole")));
             Check("Datei: Umlaute bleiben lesbar", File.ReadAllText(symDatei).Contains("Präsentation.pptx"));
             var gelesen = DesktopIcons.Load(symDatei);
-            Check("Datei: wieder eingelesen ist alles gleich", gelesen is not null && gelesen.Breite == 1920 && gelesen.AmRasterAusrichten
-                && gelesen.Symbole.Count == 4 && gelesen.Symbole[1] == gesichert.Symbole[1]);
+            Check("Datei: wieder eingelesen ist alles gleich", gelesen is not null && gelesen.Width == 1920 && gelesen.SnapToGrid
+                && gelesen.Icons.Count == 4 && gelesen.Icons[1] == gesichert.Icons[1]);
             File.WriteAllText(Path.Combine(root, "kaputt.json"), "{ kein json");
             Check("Datei: fehlend oder kaputt -> null",
                 DesktopIcons.Load(Path.Combine(root, "gibt-es-nicht.json")) is null && DesktopIcons.Load(Path.Combine(root, "kaputt.json")) is null);
@@ -774,7 +774,7 @@ internal static partial class Program
             // Availability on restore: icon positions alone are enough.
             var nurSymbole = Path.Combine(root, "symbole");
             Check("Wiederherstellen: Desktop-Layout frei, wenn nur Symbolpositionen da sind",
-                AppCatalog.ForRestore(Punkt.DesktopShot, nurSymbole) is null
+                AppCatalog.ForRestore(BackupItem.DesktopShot, nurSymbole) is null
                 && AppCatalog.HasDesktopIcons(nurSymbole) && !AppCatalog.HasDesktopScreenshot(nurSymbole));
         }
 
@@ -782,60 +782,60 @@ internal static partial class Program
         {
             var testDesktop = new TestDesktop(1920, 1080, autoAnordnen: true, raster: false,
                 new DesktopIcon("a.txt", "a", 10, 10), new DesktopIcon("b.txt", "b", 10, 110), new DesktopIcon("", "", 0, 0));
-            DesktopIcons.OeffneDesktop = () => testDesktop;
+            DesktopIcons.OpenDesktop = () => testDesktop;
             var gelesen = DesktopIcons.Read("PC", "Anwender");
-            Check("Lesen: Groesse, Schalter und Symbole (ohne namenlose)", gelesen.Breite == 1920 && gelesen.AutomatischAnordnen
-                && !gelesen.AmRasterAusrichten && gelesen.Symbole.Count == 2 && gelesen.Rechner == "PC");
+            Check("Lesen: Groesse, Schalter und Symbole (ohne namenlose)", gelesen.Width == 1920 && gelesen.AutoArrange
+                && !gelesen.SnapToGrid && gelesen.Icons.Count == 2 && gelesen.Computer == "PC");
 
             var symZiel = new DesktopLayout
             {
-                Breite = 1920, Hoehe = 1080, AutomatischAnordnen = false, AmRasterAusrichten = true,
-                Symbole = { new("b.txt", "b", 500, 400), new("a.txt", "a", 700, 50), new("c.txt", "c", 900, 900) }
+                Width = 1920, Height = 1080, AutoArrange = false, SnapToGrid = true,
+                Icons = { new("b.txt", "b", 500, 400), new("a.txt", "a", 700, 50), new("c.txt", "c", 900, 900) }
             };
             // "c.txt" only appears at the second look - like a file Explorer just
             // discovered after the restore.
-            testDesktop.SpaeterDazu = (2, new DesktopIcon("c.txt", "c", 10, 210));
+            testDesktop.AddedLater = (2, new DesktopIcon("c.txt", "c", 10, 210));
             var erg = DesktopIcons.Restore(symZiel, TimeSpan.FromSeconds(8));
-            Check("Wiederherstellen: alle drei gesetzt, auch das spaet erschienene", erg.Gesetzt == 3 && erg.Fehlend.Count == 0,
-                $"{erg.Gesetzt}/{erg.Gesamt}, fehlend {erg.Fehlend.Count}");
+            Check("Wiederherstellen: alle drei gesetzt, auch das spaet erschienene", erg.Placed == 3 && erg.Missing.Count == 0,
+                $"{erg.Placed}/{erg.Total}, fehlend {erg.Missing.Count}");
             Check("Wiederherstellen: Stellen stimmen", testDesktop.PositionOf("b.txt") == (500, 400) && testDesktop.PositionOf("a.txt") == (700, 50)
                 && testDesktop.PositionOf("c.txt") == (900, 900));
-            Check("Wiederherstellen: \"Automatisch anordnen\" aus und gemeldet", !testDesktop.AutomatischAnordnen && erg.AnordnenAusgeschaltet);
-            Check("Wiederherstellen: Raster wie gesichert", testDesktop.AmRasterAusrichten && erg.RasterUmgestellt);
+            Check("Wiederherstellen: \"Automatisch anordnen\" aus und gemeldet", !testDesktop.AutoArrange && erg.AutoArrangeTurnedOff);
+            Check("Wiederherstellen: Raster wie gesichert", testDesktop.SnapToGrid && erg.GridChanged);
             Check("Wiederherstellen: \"Automatisch anordnen\" erst AUS, dann wieder wie gesichert",
-                testDesktop.Protokoll.IndexOf("anordnen=False") < testDesktop.Protokoll.IndexOf("setzen b.txt"));
+                testDesktop.Log.IndexOf("anordnen=False") < testDesktop.Log.IndexOf("setzen b.txt"));
 
-            var mitAuto = new DesktopLayout { Breite = 1920, Hoehe = 1080, AutomatischAnordnen = true, Symbole = { new("a.txt", "a", 1, 1) } };
+            var mitAuto = new DesktopLayout { Width = 1920, Height = 1080, AutoArrange = true, Icons = { new("a.txt", "a", 1, 1) } };
             var erg2 = DesktopIcons.Restore(mitAuto, TimeSpan.Zero);
-            Check("war beim Sichern \"Automatisch anordnen\" an, ist es danach wieder an", testDesktop.AutomatischAnordnen && erg2.AnordnenWiederAn && !erg2.AnordnenAusgeschaltet);
+            Check("war beim Sichern \"Automatisch anordnen\" an, ist es danach wieder an", testDesktop.AutoArrange && erg2.AutoArrangeRestored && !erg2.AutoArrangeTurnedOff);
 
-            var fehlt = new DesktopLayout { Breite = 1920, Hoehe = 1080, Symbole = { new("weg.txt", "weg", 1, 1) } };
+            var fehlt = new DesktopLayout { Width = 1920, Height = 1080, Icons = { new("weg.txt", "weg", 1, 1) } };
             var uhr = System.Diagnostics.Stopwatch.StartNew();
             var erg3 = DesktopIcons.Restore(fehlt, TimeSpan.FromSeconds(30));
-            Check("fehlt etwas dauerhaft, wird nicht die ganze Zeit gewartet", erg3.Fehlend.Count == 1 && uhr.Elapsed.TotalSeconds < 8,
+            Check("fehlt etwas dauerhaft, wird nicht die ganze Zeit gewartet", erg3.Missing.Count == 1 && uhr.Elapsed.TotalSeconds < 8,
                 $"{uhr.Elapsed.TotalSeconds:F1} s");
 
-            DesktopIcons.OeffneDesktop = () => throw new InvalidOperationException("Kein Explorer-Desktop gefunden");
+            DesktopIcons.OpenDesktop = () => throw new InvalidOperationException("Kein Explorer-Desktop gefunden");
             bool gemeldet = false;
             try { DesktopIcons.Read("PC", "x"); } catch (InvalidOperationException) { gemeldet = true; }
             Check("ohne Desktop: der Fehler kommt beim Aufrufer an (nicht verschluckt)", gemeldet);
 
             // Explorer is (re)starting: no desktop at first, then there is one.
             int versuche = 0;
-            var wert = DesktopIcons.WithWaiting(() => ++versuche < 3 ? throw new KeinDesktopException("noch nicht") : 42,
-                TimeSpan.FromSeconds(5), ex => ex is KeinDesktopException, TimeSpan.FromMilliseconds(10));
+            var wert = DesktopIcons.WithWaiting(() => ++versuche < 3 ? throw new NoDesktopException("noch nicht") : 42,
+                TimeSpan.FromSeconds(5), ex => ex is NoDesktopException, TimeSpan.FromMilliseconds(10));
             Check("Desktop kommt nach einem Moment: gewartet statt aufgegeben", wert == 42 && versuche == 3, versuche.ToString());
             versuche = 0;
             bool sofort = false;
-            try { DesktopIcons.WithWaiting<int>(() => { versuche++; throw new InvalidOperationException("anderer Fehler"); }, TimeSpan.FromSeconds(5), ex => ex is KeinDesktopException); }
+            try { DesktopIcons.WithWaiting<int>(() => { versuche++; throw new InvalidOperationException("anderer Fehler"); }, TimeSpan.FromSeconds(5), ex => ex is NoDesktopException); }
             catch (InvalidOperationException) { sofort = versuche == 1; }
             Check("anderer Fehler: sofort gemeldet, kein Warten", sofort, versuche.ToString());
             var warteUhr = System.Diagnostics.Stopwatch.StartNew();
             bool aufgegeben = false;
-            try { DesktopIcons.WithWaiting<int>(() => throw new KeinDesktopException("nie"), TimeSpan.FromMilliseconds(300), ex => ex is KeinDesktopException, TimeSpan.FromMilliseconds(20)); }
-            catch (KeinDesktopException) { aufgegeben = true; }
+            try { DesktopIcons.WithWaiting<int>(() => throw new NoDesktopException("nie"), TimeSpan.FromMilliseconds(300), ex => ex is NoDesktopException, TimeSpan.FromMilliseconds(20)); }
+            catch (NoDesktopException) { aufgegeben = true; }
             Check("kommt der Desktop nie: nach der Frist aufgegeben", aufgegeben && warteUhr.Elapsed.TotalSeconds < 3, $"{warteUhr.Elapsed.TotalSeconds:F1} s");
-            DesktopIcons.OeffneDesktop = () => OperatingSystem.IsWindows() ? ExplorerDesktop.Open() : throw new PlatformNotSupportedException();
+            DesktopIcons.OpenDesktop = () => OperatingSystem.IsWindows() ? ExplorerDesktop.Open() : throw new PlatformNotSupportedException();
         }
 
         Console.WriteLine("\n== winget nachinstallieren: Bausteine ==");
@@ -1110,7 +1110,7 @@ internal static partial class Program
                 alleGeschluckt &= z.Swallow("Fehler: Die maximale Anzahl von Wiederholungsversuchen wurde überschritten.");
             }
             Check("Zurueckschreiben: jeder Block bleibt aus dem Protokoll", alleGeschluckt);
-            Check("Zurueckschreiben: gezaehlt und erwartbar", z.Count == 3 && z.AllExpected && z.OtherErrors == 0 && z.Zurueck);
+            Check("Zurueckschreiben: gezaehlt und erwartbar", z.Count == 3 && z.AllExpected && z.OtherErrors == 0 && z.IsRestore);
             var zKurz = z.Summary("AppData", @"C:\DASI_DESKTOP-6SLTVM2_18_11_2026\" + RobocopySkips.RestoreListFileName, De);
             Check("Zurueckschreiben: \"nicht zurückgeschrieben\" statt \"nicht gesichert\"",
                 zKurz.StartsWith("[WARNUNG] AppData: 3 Dateien nicht zurückgeschrieben") && !zKurz.Contains("gesichert"), zKurz.Split('\n')[0]);
@@ -1123,7 +1123,7 @@ internal static partial class Program
             Check("Zurueckschreiben: Liste mit Ueberschrift und allen Pfaden",
                 zListe.Contains("nicht zurückgeschrieben werden konnten") && zListe.Contains("Wiederherstellung vom 18.11.2026 20:44")
                 && bloecke.All(b => zListe.Contains(b)), zListe.Split('\n')[0]);
-            Check("Sichern bleibt beim alten Wortlaut", !new RobocopySkips(wurzel).Zurueck
+            Check("Sichern bleibt beim alten Wortlaut", !new RobocopySkips(wurzel).IsRestore
                 && new RobocopySkips(wurzel).Summary("AppData", null, De).Contains("nicht gesichert"));
 
             // With /R:1 (restore), robocopy reports a locked file TWICE: first with
@@ -1156,7 +1156,7 @@ internal static partial class Program
             const string sp = @"C:\DASI_DESKTOP-6SLTVM2_18_11_2026\Benutzerprofil";
             var v = new RobocopySkips(sp + @"\AppData", zurueck: true);
             const string gesperrtDe = "Der Prozess kann nicht auf die Datei zugreifen, da sie von einem anderen Prozess verwendet wird.";
-            var protokoll = new (string Zeile, bool Schlucken)[]
+            var protokoll = new (string Line, bool Swallow)[]
             {
                 (@"2026/11/18 21:11:55 FEHLER 32 (0x00000020) Folgende Datei wird kopiert " + sp + @"\AppData\Local\a\data_0", true),
                 (@"2026/11/18 21:11:55 FEHLER 1920 (0x00000780) Folgende Datei wird kopiert " + sp + @"\AppData\Local\Microsoft\WindowsApps\winget.exe", true),
@@ -1176,7 +1176,7 @@ internal static partial class Program
                 ("------------------------------------------------------------------------------", false),
                 ("Verzeich.:      3609      3598      3556         0         0        96", false),
             };
-            var falsch = protokoll.Where(x => v.Swallow(x.Zeile) != x.Schlucken).Select(x => x.Zeile).ToList();
+            var falsch = protokoll.Where(x => v.Swallow(x.Line) != x.Swallow).Select(x => x.Line).ToList();
             Check("verschraenkte Meldungen: AppData geschluckt, Programmdatei und Bilanz sichtbar", falsch.Count == 0, string.Join(" || ", falsch));
             Check("verschraenkte Meldungen: drei Dateien in AppData, die Programmdatei zaehlt als anderer Fehler",
                 v.Count == 3 && v.OtherErrors == 2, $"{v.Count} / {v.OtherErrors}");
@@ -1227,18 +1227,18 @@ internal static partial class Program
 
         Console.WriteLine("\n== winget: Rueckgabewerte und Ausgabe ==");
         {
-            Check("0x8A150009 ist -1978335223 (Wert aus dem Protokoll)", WingetErrors.IndexZuNeu == -1978335223);
-            Check("bisherige Werte unveraendert", WingetErrors.SchonAktuell == -1978335189
-                && WingetErrors.SchonInstalliert == -1978335135 && WingetErrors.NichtGefunden == -1978335212);
+            Check("0x8A150009 ist -1978335223 (Wert aus dem Protokoll)", WingetErrors.IndexTooNew == -1978335223);
+            Check("bisherige Werte unveraendert", WingetErrors.AlreadyUpToDate == -1978335189
+                && WingetErrors.AlreadyInstalled == -1978335135 && WingetErrors.NotFound == -1978335212);
             Check("Hex-Schreibweise wie in der winget-Doku", WingetErrors.Hex(-1978335223) == "0x8A150009", WingetErrors.Hex(-1978335223));
-            Check("kaputte Quelle erkannt", WingetErrors.SourceBroken(WingetErrors.IndexZuNeu)
-                && WingetErrors.SourceBroken(WingetErrors.IndexBeschaedigt) && WingetErrors.SourceBroken(WingetErrors.QuellenBeschaedigt)
-                && WingetErrors.SourceBroken(WingetErrors.QuellDatenFehlen));
-            Check("Paketfehler sind keine kaputte Quelle", !WingetErrors.SourceBroken(0) && !WingetErrors.SourceBroken(WingetErrors.NichtGefunden)
-                && !WingetErrors.SourceBroken(WingetErrors.SchonInstalliert) && !WingetErrors.SourceBroken(1603));
+            Check("kaputte Quelle erkannt", WingetErrors.SourceBroken(WingetErrors.IndexTooNew)
+                && WingetErrors.SourceBroken(WingetErrors.IndexCorrupt) && WingetErrors.SourceBroken(WingetErrors.SourcesCorrupt)
+                && WingetErrors.SourceBroken(WingetErrors.SourceDataMissing));
+            Check("Paketfehler sind keine kaputte Quelle", !WingetErrors.SourceBroken(0) && !WingetErrors.SourceBroken(WingetErrors.NotFound)
+                && !WingetErrors.SourceBroken(WingetErrors.AlreadyInstalled) && !WingetErrors.SourceBroken(1603));
             Check("auch an der Ausgabe erkannt", WingetErrors.SourceBroken(1, "0x8a150009 : Cannot write to index; it is a higher schema version")
                 && !WingetErrors.SourceBroken(1, "Installer failed with exit code: 1603"));
-            Check("Erklaerung fuer 0x8A150009", WingetErrors.Explanation(WingetErrors.IndexZuNeu, De)?.Contains("neueren winget-Fassung") == true);
+            Check("Erklaerung fuer 0x8A150009", WingetErrors.Explanation(WingetErrors.IndexTooNew, De)?.Contains("neueren winget-Fassung") == true);
             Check("keine Erklaerung fuer unbekannte Werte", WingetErrors.Explanation(1603, De) is null);
 
             // That is how the output arrived: progress spinner and a line full of
@@ -1282,8 +1282,8 @@ internal static partial class Program
             // ("Anwender"), the new one only the Recycle Bin.
             var alt = new DesktopLayout
             {
-                Breite = 1920, Hoehe = 1080,
-                Symbole = { new(dieserPc, "Dieser PC", 10, 10), new(benutzer, "Anwender", 10, 110), new(papierkorb, "Papierkorb", 10, 210), new("Firefox.lnk", "Firefox", 10, 310) }
+                Width = 1920, Height = 1080,
+                Icons = { new(dieserPc, "Dieser PC", 10, 10), new(benutzer, "Anwender", 10, 110), new(papierkorb, "Papierkorb", 10, 210), new("Firefox.lnk", "Firefox", 10, 310) }
             };
             var neuDesk = new TestDesktop(1920, 1080, autoAnordnen: false, raster: true, new DesktopIcon(papierkorb, "Papierkorb", 5, 5));
             Check("fehlende Systemsymbole: genau die zwei", DesktopIcons.MissingSystemIcons(alt, neuDesk.Icons())
@@ -1291,22 +1291,22 @@ internal static partial class Program
 
             // After switching on, Explorer shows them - here: at the next look.
             List<string>? angefragt = null;
-            DesktopIcons.OeffneDesktop = () => neuDesk;
+            DesktopIcons.OpenDesktop = () => neuDesk;
             var ergSys = DesktopIcons.Restore(alt, TimeSpan.FromSeconds(8), k =>
             {
                 angefragt = k.ToList();
-                neuDesk.SpaeterDazu = (0, new DesktopIcon(dieserPc, "Dieser PC", 100, 100));
+                neuDesk.AddedLater = (0, new DesktopIcon(dieserPc, "Dieser PC", 100, 100));
                 neuDesk.Add(new DesktopIcon(benutzer.ToUpperInvariant(), "Anwender123", 100, 200));
                 return true;
             });
             Check("Einschalten: mit den fehlenden Kennungen aufgerufen", angefragt?.Count == 2, string.Join(", ", angefragt ?? new()));
-            Check("Einschalten: Desktop danach aktualisiert", neuDesk.Protokoll.Contains("aktualisieren"));
-            Check("Einschalten: gemeldet", ergSys.Eingeschaltet?.Count == 2);
+            Check("Einschalten: Desktop danach aktualisiert", neuDesk.Log.Contains("aktualisieren"));
+            Check("Einschalten: gemeldet", ergSys.TurnedOn?.Count == 2);
             Check("Benutzerordner heisst hier anders (Anwender123) - zugeordnet trotzdem, ueber die Kennung",
                 neuDesk.PositionOf(benutzer.ToUpperInvariant()) == (10, 110));
             Check("Dieser PC an seine Stelle", neuDesk.PositionOf(dieserPc) == (10, 10));
-            Check("nur Firefox fehlt noch", ergSys.Fehlend.Count == 1 && ergSys.Fehlend[0].Name == "Firefox.lnk",
-                string.Join(", ", ergSys.Fehlend.Select(f => f.Name)));
+            Check("nur Firefox fehlt noch", ergSys.Missing.Count == 1 && ergSys.Missing[0].Name == "Firefox.lnk",
+                string.Join(", ", ergSys.Missing.Select(f => f.Name)));
 
             // Where do the missing icons come from? Firefox.lnk is in the backup's
             // desktop folder, "Finalisierung.lnk" is not - it was on the public
@@ -1323,12 +1323,12 @@ internal static partial class Program
             Check("Herkunft: ohne Profil in der Sicherung zaehlt alles zum Profil", ohneOrdner.Count == 3 && ohneFremd.Count == 0);
 
             var nochmal = DesktopIcons.Restore(alt, TimeSpan.Zero, k => throw new InvalidOperationException("darf nicht kommen"));
-            Check("sind alle Systemsymbole da, wird nichts eingeschaltet", nochmal.Eingeschaltet is null);
+            Check("sind alle Systemsymbole da, wird nichts eingeschaltet", nochmal.TurnedOn is null);
             var ohne = new TestDesktop(1920, 1080, false, true);
-            DesktopIcons.OeffneDesktop = () => ohne;
+            DesktopIcons.OpenDesktop = () => ohne;
             var ergOhne = DesktopIcons.Restore(alt, TimeSpan.Zero, k => false);
-            Check("klappt das Einschalten nicht, steht nichts als eingeschaltet da", ergOhne.Eingeschaltet is null && ergOhne.Fehlend.Count == 4);
-            DesktopIcons.OeffneDesktop = () => OperatingSystem.IsWindows() ? ExplorerDesktop.Open() : throw new PlatformNotSupportedException();
+            Check("klappt das Einschalten nicht, steht nichts als eingeschaltet da", ergOhne.TurnedOn is null && ergOhne.Missing.Count == 4);
+            DesktopIcons.OpenDesktop = () => OperatingSystem.IsWindows() ? ExplorerDesktop.Open() : throw new PlatformNotSupportedException();
         }
 
         Console.WriteLine("\n== Browserprofil nach dem Zurueckschreiben pruefen ==");
@@ -1395,15 +1395,15 @@ internal static partial class Program
 
             // What is configured? (BackgroundType: 0 image, 1 solid color, 2 slideshow, 3 Spotlight)
             Check("Volltonfarbe laut Windows (BackgroundType 1)",
-                Wallpaper.Determine(@"C:\Windows\Web\Wallpaper\Windows\img0.jpg", true, 1, "0 99 177") == HintergrundArt.Volltonfarbe);
+                Wallpaper.Determine(@"C:\Windows\Web\Wallpaper\Windows\img0.jpg", true, 1, "0 99 177") == WallpaperKind.SolidColor);
             Check("Volltonfarbe: kein Bildpfad, Farbe gesetzt (aelteres Windows ohne BackgroundType)",
-                Wallpaper.Determine("", false, null, "0 99 177") == HintergrundArt.Volltonfarbe);
-            Check("Bild", Wallpaper.Determine(@"C:\Users\A\Pictures\Urlaub.jpg", true, 0, "0 0 0") == HintergrundArt.Bild
-                && Wallpaper.Determine(@"C:\Users\A\Pictures\Urlaub.jpg", true, null, null) == HintergrundArt.Bild);
-            Check("Diashow/Blickpunkt ohne aktuelles Bild: wechselnd", Wallpaper.Determine("", false, 2, "0 0 0") == HintergrundArt.Wechselnd
-                && Wallpaper.Determine(null, false, 3, null) == HintergrundArt.Wechselnd);
-            Check("Diashow mit aktuellem Bild: das Bild", Wallpaper.Determine(@"C:\x\TranscodedWallpaper", true, 2, null) == HintergrundArt.Bild);
-            Check("Bildpfad ohne Datei: unbekannt", Wallpaper.Determine(@"C:\weg.jpg", false, 0, "0 0 0") == HintergrundArt.Unbekannt);
+                Wallpaper.Determine("", false, null, "0 99 177") == WallpaperKind.SolidColor);
+            Check("Bild", Wallpaper.Determine(@"C:\Users\A\Pictures\Urlaub.jpg", true, 0, "0 0 0") == WallpaperKind.Image
+                && Wallpaper.Determine(@"C:\Users\A\Pictures\Urlaub.jpg", true, null, null) == WallpaperKind.Image);
+            Check("Diashow/Blickpunkt ohne aktuelles Bild: wechselnd", Wallpaper.Determine("", false, 2, "0 0 0") == WallpaperKind.Changing
+                && Wallpaper.Determine(null, false, 3, null) == WallpaperKind.Changing);
+            Check("Diashow mit aktuellem Bild: das Bild", Wallpaper.Determine(@"C:\x\TranscodedWallpaper", true, 2, null) == WallpaperKind.Image);
+            Check("Bildpfad ohne Datei: unbekannt", Wallpaper.Determine(@"C:\weg.jpg", false, 0, "0 0 0") == WallpaperKind.Unknown);
 
             // Windows' cache is no place for the wallpaper.
             Check("Zwischenspeicher: TranscodedWallpaper und CachedFiles erkannt",
@@ -1439,27 +1439,27 @@ internal static partial class Program
             // Saved and read back.
             var hg = Path.Combine(root, "hintergrund", "Hintergrundbild");
             Directory.CreateDirectory(hg);
-            Wallpaper.Save(hg, new HintergrundEinstellung { Art = "Volltonfarbe", Farbe = "0 99 177" });
+            Wallpaper.Save(hg, new WallpaperSetting { Kind = "Volltonfarbe", Color = "0 99 177" });
             var gelesen = Wallpaper.Load(hg);
-            Check("Hintergrund.json: Volltonfarbe wieder gelesen", Wallpaper.IsSolidColor(gelesen) && gelesen!.Farbe == "0 99 177");
+            Check("Hintergrund.json: Volltonfarbe wieder gelesen", Wallpaper.IsSolidColor(gelesen) && gelesen!.Color == "0 99 177");
             Check("Bild-Einstellung ist keine Volltonfarbe",
-                !Wallpaper.IsSolidColor(new HintergrundEinstellung { Art = "Bild", Farbe = "0 0 0", Darstellung = "10" }));
+                !Wallpaper.IsSolidColor(new WallpaperSetting { Kind = "Bild", Color = "0 0 0", Style = "10" }));
             Check("aeltere Sicherung ohne Hintergrund.json", Wallpaper.Load(Path.Combine(root, "hintergrund", "fehlt")) is null);
             File.WriteAllText(Path.Combine(root, "hintergrund", "kaputt.json"), "{");
             Directory.CreateDirectory(Path.Combine(root, "hintergrund", "kaputt"));
-            File.WriteAllText(Path.Combine(root, "hintergrund", "kaputt", HintergrundEinstellung.DateiName), "{ kaputt");
+            File.WriteAllText(Path.Combine(root, "hintergrund", "kaputt", WallpaperSetting.FileName), "{ kaputt");
             Check("kaputte Hintergrund.json: null statt Absturz", Wallpaper.Load(Path.Combine(root, "hintergrund", "kaputt")) is null);
 
             // Availability: a backup that contains only the color.
-            AppCatalog.HatWlanAdapter = () => true;
+            AppCatalog.HasWifiAdapter = () => true;
             var nurFarbe = Path.Combine(root, "hintergrund");
             Check("Wiederherstellen: Volltonfarbe allein macht den Punkt frei",
-                AppCatalog.ForRestore(Punkt.Hintergrund, nurFarbe) is null, AppCatalog.ForRestore(Punkt.Hintergrund, nurFarbe)?.De);
+                AppCatalog.ForRestore(BackupItem.Design, nurFarbe) is null, AppCatalog.ForRestore(BackupItem.Design, nurFarbe)?.De);
             var leerHg = Path.Combine(root, "hintergrund-leer");
             Directory.CreateDirectory(Path.Combine(leerHg, "Benutzerprofil"));
             Check("Wiederherstellen: ohne Hintergrund und Design-Einstellungen gesperrt, mit Grund",
-                AppCatalog.ForRestore(Punkt.Hintergrund, leerHg)?.De == "Die gewählte Sicherung enthält kein Design (weder Hintergrund noch Design-Einstellungen).",
-                AppCatalog.ForRestore(Punkt.Hintergrund, leerHg)?.De);
+                AppCatalog.ForRestore(BackupItem.Design, leerHg)?.De == "Die gewählte Sicherung enthält kein Design (weder Hintergrund noch Design-Einstellungen).",
+                AppCatalog.ForRestore(BackupItem.Design, leerHg)?.De);
         }
 
         Console.WriteLine("\n== Design-Datei von Windows (Custom.theme) ==");
@@ -1473,69 +1473,69 @@ internal static partial class Program
                 + "[Slideshow]\r\nInterval=1800000\r\nShuffle=1\r\n\r\n"
                 + "[Control Panel\\Colors]\r\nBackground=0 0 0\r\n";
             var farbe = ThemeFile.ForColor(thema, ((byte)107, (byte)105, (byte)214));
-            Check("Volltonfarbe: Background in [Control Panel\\Colors] ersetzt", ThemeFile.Read(farbe, ThemeFile.FarbenAbschnitt, "Background") == "107 105 214");
+            Check("Volltonfarbe: Background in [Control Panel\\Colors] ersetzt", ThemeFile.Read(farbe, ThemeFile.ColorsSection, "Background") == "107 105 214");
             Check("Volltonfarbe: Bild bleibt stehen (wie die Einstellungen-App), keine Diashow",
-                ThemeFile.Read(farbe, ThemeFile.DesktopAbschnitt, "Wallpaper") == @"%SystemRoot%\web\wallpaper\Windows\img0.jpg"
+                ThemeFile.Read(farbe, ThemeFile.DesktopSection, "Wallpaper") == @"%SystemRoot%\web\wallpaper\Windows\img0.jpg"
                 && !farbe.Contains("[Slideshow]") && !farbe.Contains("Interval="));
             Check("Volltonfarbe: alles andere unveraendert, Zeilenenden CRLF",
                 farbe.Contains("DisplayName=Benutzerdefiniert\r\n") && farbe.Contains("ColorizationColor=0XC40078D4") && farbe.Contains("TileWallpaper=0")
                 && !farbe.Replace("\r\n", "").Contains('\n') && farbe.EndsWith("\r\n"));
             var bild = ThemeFile.ForImage(thema, @"C:\Users\Anwender\Pictures\Urlaub.jpg",
-                new HintergrundEinstellung { Darstellung = "6", Kacheln = "0", Farbe = "0 99 177" });
+                new WallpaperSetting { Style = "6", Tile = "0", Color = "0 99 177" });
             Check("Bild: Pfad, Darstellung und Randfarbe eingetragen",
-                ThemeFile.Read(bild, ThemeFile.DesktopAbschnitt, "Wallpaper") == @"C:\Users\Anwender\Pictures\Urlaub.jpg"
-                && ThemeFile.Read(bild, ThemeFile.DesktopAbschnitt, "WallpaperStyle") == "6"
-                && ThemeFile.Read(bild, ThemeFile.FarbenAbschnitt, "Background") == "0 99 177" && !bild.Contains("[Slideshow]"));
+                ThemeFile.Read(bild, ThemeFile.DesktopSection, "Wallpaper") == @"C:\Users\Anwender\Pictures\Urlaub.jpg"
+                && ThemeFile.Read(bild, ThemeFile.DesktopSection, "WallpaperStyle") == "6"
+                && ThemeFile.Read(bild, ThemeFile.ColorsSection, "Background") == "0 99 177" && !bild.Contains("[Slideshow]"));
             Check("WallpaperStyle ist nicht Wallpaper (Schluessel genau verglichen)",
-                ThemeFile.Read(ThemeFile.Set(thema, ThemeFile.DesktopAbschnitt, "Wallpaper", "x"), ThemeFile.DesktopAbschnitt, "WallpaperStyle") == "10");
+                ThemeFile.Read(ThemeFile.Set(thema, ThemeFile.DesktopSection, "Wallpaper", "x"), ThemeFile.DesktopSection, "WallpaperStyle") == "10");
             var ohneFarben = ThemeFile.ForColor("[Theme]\nDisplayName=x\n", ((byte)1, (byte)2, (byte)3));
             Check("fehlende Abschnitte werden angelegt (LF bleibt LF)",
-                ThemeFile.Read(ohneFarben, ThemeFile.FarbenAbschnitt, "Background") == "1 2 3" && ohneFarben.Contains("\n[Control Panel\\Colors]\nBackground=1 2 3\n") && !ohneFarben.Contains('\r'), ohneFarben);
+                ThemeFile.Read(ohneFarben, ThemeFile.ColorsSection, "Background") == "1 2 3" && ohneFarben.Contains("\n[Control Panel\\Colors]\nBackground=1 2 3\n") && !ohneFarben.Contains('\r'), ohneFarben);
             var neuerSchluessel = ThemeFile.Set("[A]\r\nx=1\r\n\r\n[B]\r\ny=2\r\n", "A", "z", "3");
             Check("neuer Schluessel ans Ende seines Abschnitts, vor die Leerzeile", neuerSchluessel == "[A]\r\nx=1\r\nz=3\r\n\r\n[B]\r\ny=2\r\n", neuerSchluessel);
             var eigenes = ThemeFile.ForApplying("[Theme]\r\nDisplayName=@%SystemRoot%\\x.dll,-1\r\nThemeId={1234}\r\nSetLogonBackground=0\r\n\r\n[Control Panel\\Desktop]\r\nWallpaper=a.jpg\r\n", "Design aus der Sicherung (DaSi)");
             Check("zum Anwenden: eigener Name, ohne ThemeId, Rest bleibt",
                 ThemeFile.Read(eigenes, "Theme", "DisplayName") == "Design aus der Sicherung (DaSi)" && ThemeFile.Read(eigenes, "Theme", "ThemeId") is null
-                && eigenes.Contains("SetLogonBackground=0\r\n") && ThemeFile.Read(eigenes, ThemeFile.DesktopAbschnitt, "Wallpaper") == "a.jpg", eigenes);
+                && eigenes.Contains("SetLogonBackground=0\r\n") && ThemeFile.Read(eigenes, ThemeFile.DesktopSection, "Wallpaper") == "a.jpg", eigenes);
             var lilaW = ((byte)107, (byte)105, (byte)214);
-            var ohneBild = ThemeFile.ForRestore(ThemeFile.Set(thema, ThemeFile.DesktopAbschnitt, "Wallpaper", ""), "x", lilaW, null, null, Array.Empty<DesignEintrag>());
-            var blick = ThemeFile.ForRestore(ThemeFile.Set(thema, ThemeFile.DesktopAbschnitt, "Wallpaper",
-                @"C:\Windows\SystemApps\MicrosoftWindows.Client.CBS_cw5n1h2txyewy\DesktopSpotlight\Assets\Images\image_2.jpg"), "x", lilaW, null, null, Array.Empty<DesignEintrag>());
-            var mitBild = ThemeFile.ForRestore(thema, "x", lilaW, null, null, Array.Empty<DesignEintrag>());
+            var ohneBild = ThemeFile.ForRestore(ThemeFile.Set(thema, ThemeFile.DesktopSection, "Wallpaper", ""), "x", lilaW, null, null, Array.Empty<DesignEntry>());
+            var blick = ThemeFile.ForRestore(ThemeFile.Set(thema, ThemeFile.DesktopSection, "Wallpaper",
+                @"C:\Windows\SystemApps\MicrosoftWindows.Client.CBS_cw5n1h2txyewy\DesktopSpotlight\Assets\Images\image_2.jpg"), "x", lilaW, null, null, Array.Empty<DesignEntry>());
+            var mitBild = ThemeFile.ForRestore(thema, "x", lilaW, null, null, Array.Empty<DesignEntry>());
             Check("Wiederherstellung, Volltonfarbe: Farbe drin, leeres Bild und Blickpunkt-Bild durch img0 ersetzt, vorhandenes Bild bleibt",
-                ThemeFile.Read(ohneBild, ThemeFile.FarbenAbschnitt, "Background") == "107 105 214"
-                && ThemeFile.Read(ohneBild, ThemeFile.DesktopAbschnitt, "Wallpaper") == ThemeFile.Ersatzbild
-                && ThemeFile.Read(blick, ThemeFile.DesktopAbschnitt, "Wallpaper") == ThemeFile.Ersatzbild
-                && ThemeFile.Read(mitBild, ThemeFile.DesktopAbschnitt, "Wallpaper") == @"%SystemRoot%\web\wallpaper\Windows\img0.jpg"
+                ThemeFile.Read(ohneBild, ThemeFile.ColorsSection, "Background") == "107 105 214"
+                && ThemeFile.Read(ohneBild, ThemeFile.DesktopSection, "Wallpaper") == ThemeFile.FallbackImage
+                && ThemeFile.Read(blick, ThemeFile.DesktopSection, "Wallpaper") == ThemeFile.FallbackImage
+                && ThemeFile.Read(mitBild, ThemeFile.DesktopSection, "Wallpaper") == @"%SystemRoot%\web\wallpaper\Windows\img0.jpg"
                 && ThemeFile.Read(mitBild, "Theme", "DisplayName") == "x" && !mitBild.Contains("[Slideshow]"));
-            var wiederBild = ThemeFile.ForRestore(thema, "x", null, @"C:\Users\A\Pictures\Urlaub.jpg", new HintergrundEinstellung { Darstellung = "6" },
-                new[] { new DesignEintrag { Gruppe = "Farben", Schluessel = @"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize", Name = "SystemUsesLightTheme", Typ = "DWord", Wert = "0" } });
+            var wiederBild = ThemeFile.ForRestore(thema, "x", null, @"C:\Users\A\Pictures\Urlaub.jpg", new WallpaperSetting { Style = "6" },
+                new[] { new DesignEntry { Group = "Farben", Key = @"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize", Name = "SystemUsesLightTheme", Kind = "DWord", Value = "0" } });
             Check("Wiederherstellung, Bild: Pfad, Darstellung und Hell/Dunkel drin",
-                ThemeFile.Read(wiederBild, ThemeFile.DesktopAbschnitt, "Wallpaper") == @"C:\Users\A\Pictures\Urlaub.jpg"
-                && ThemeFile.Read(wiederBild, ThemeFile.DesktopAbschnitt, "WallpaperStyle") == "6"
-                && ThemeFile.Read(wiederBild, ThemeFile.StilAbschnitt, "SystemMode") == "Dark");
+                ThemeFile.Read(wiederBild, ThemeFile.DesktopSection, "Wallpaper") == @"C:\Users\A\Pictures\Urlaub.jpg"
+                && ThemeFile.Read(wiederBild, ThemeFile.DesktopSection, "WallpaperStyle") == "6"
+                && ThemeFile.Read(wiederBild, ThemeFile.VisualStylesSection, "SystemMode") == "Dark");
             Check("Gross-/Kleinschreibung bei Abschnitt und Schluessel egal",
-                ThemeFile.Read("[control panel\\COLORS]\r\nbackground = 9 9 9\r\n", ThemeFile.FarbenAbschnitt, "Background") == "9 9 9");
+                ThemeFile.Read("[control panel\\COLORS]\r\nbackground = 9 9 9\r\n", ThemeFile.ColorsSection, "Background") == "9 9 9");
 
             var design = ThemeFile.ForDesign(thema, new[]
             {
-                new DesignEintrag { Gruppe = "Farben", Schluessel = @"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize", Name = "SystemUsesLightTheme", Typ = "DWord", Wert = "0" },
-                new DesignEintrag { Gruppe = "Farben", Schluessel = @"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize", Name = "AppsUseLightTheme", Typ = "DWord", Wert = "1" },
-                new DesignEintrag { Gruppe = "Akzentfarbe", Schluessel = @"Software\Microsoft\Windows\DWM", Name = "ColorizationColor", Typ = "DWord", Wert = "-1006602028" },
-                new DesignEintrag { Gruppe = "Akzentfarbe", Schluessel = @"Control Panel\Desktop", Name = "AutoColorization", Typ = "String", Wert = "1" },
-                new DesignEintrag { Gruppe = "Mauszeiger", Schluessel = @"Control Panel\Cursors", Name = "", Typ = "String", Wert = "Windows-Voreinstellung (groß)" },
-                new DesignEintrag { Gruppe = "Mauszeiger", Schluessel = @"Control Panel\Cursors", Name = "Arrow", Typ = "ExpandString", Wert = @"%SystemRoot%\cursors\aero_arrow_l.cur" },
-                new DesignEintrag { Gruppe = "Mauszeiger", Schluessel = @"Control Panel\Cursors", Name = "Hand", Typ = "String", Wert = @"C:\x.cur" },
+                new DesignEntry { Group = "Farben", Key = @"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize", Name = "SystemUsesLightTheme", Kind = "DWord", Value = "0" },
+                new DesignEntry { Group = "Farben", Key = @"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize", Name = "AppsUseLightTheme", Kind = "DWord", Value = "1" },
+                new DesignEntry { Group = "Akzentfarbe", Key = @"Software\Microsoft\Windows\DWM", Name = "ColorizationColor", Kind = "DWord", Value = "-1006602028" },
+                new DesignEntry { Group = "Akzentfarbe", Key = @"Control Panel\Desktop", Name = "AutoColorization", Kind = "String", Value = "1" },
+                new DesignEntry { Group = "Mauszeiger", Key = @"Control Panel\Cursors", Name = "", Kind = "String", Value = "Windows-Voreinstellung (groß)" },
+                new DesignEntry { Group = "Mauszeiger", Key = @"Control Panel\Cursors", Name = "Arrow", Kind = "ExpandString", Value = @"%SystemRoot%\cursors\aero_arrow_l.cur" },
+                new DesignEntry { Group = "Mauszeiger", Key = @"Control Panel\Cursors", Name = "Hand", Kind = "String", Value = @"C:\x.cur" },
             });
             Check("Design: Hell/Dunkel als SystemMode/AppMode",
-                ThemeFile.Read(design, ThemeFile.StilAbschnitt, "SystemMode") == "Dark" && ThemeFile.Read(design, ThemeFile.StilAbschnitt, "AppMode") == "Light");
+                ThemeFile.Read(design, ThemeFile.VisualStylesSection, "SystemMode") == "Dark" && ThemeFile.Read(design, ThemeFile.VisualStylesSection, "AppMode") == "Light");
             Check("Design: Akzentfarbe als 0X-Wert, automatisch uebernommen",
-                ThemeFile.Read(design, ThemeFile.StilAbschnitt, "ColorizationColor") == "0XC40078D4"
-                && ThemeFile.Read(design, ThemeFile.StilAbschnitt, "AutoColorization") == "1");
+                ThemeFile.Read(design, ThemeFile.VisualStylesSection, "ColorizationColor") == "0XC40078D4"
+                && ThemeFile.Read(design, ThemeFile.VisualStylesSection, "AutoColorization") == "1");
             Check("Design: Zeigerschema als DefaultValue, Zeiger ersetzt, unbekannte nicht angelegt",
-                ThemeFile.Read(design, ThemeFile.ZeigerAbschnitt, "DefaultValue") == "Windows-Voreinstellung (groß)"
-                && ThemeFile.Read(design, ThemeFile.ZeigerAbschnitt, "Arrow") == @"%SystemRoot%\cursors\aero_arrow_l.cur"
-                && ThemeFile.Read(design, ThemeFile.ZeigerAbschnitt, "Hand") is null);
+                ThemeFile.Read(design, ThemeFile.CursorsSection, "DefaultValue") == "Windows-Voreinstellung (groß)"
+                && ThemeFile.Read(design, ThemeFile.CursorsSection, "Arrow") == @"%SystemRoot%\cursors\aero_arrow_l.cur"
+                && ThemeFile.Read(design, ThemeFile.CursorsSection, "Hand") is null);
 
             // The encoding is kept: UTF-16 with BOM, UTF-8 with BOM, ASCII; an umlaut in ASCII -> UTF-16.
             var dd = Path.Combine(root, "design-datei");
@@ -1554,7 +1554,7 @@ internal static partial class Program
                 var bomGleich = thBytes.Take(kod.GetPreamble().Length).SequenceEqual(kod.GetPreamble());
                 var (wieder, _) = ThemeFile.ReadFile(thDatei);
                 Check($"Kodierung {name}: erkannt, gleich zurueckgeschrieben, lesbar",
-                    gelesen == thStart && bomGleich && ThemeFile.Read(wieder, ThemeFile.FarbenAbschnitt, "Background") == "107 105 214"
+                    gelesen == thStart && bomGleich && ThemeFile.Read(wieder, ThemeFile.ColorsSection, "Background") == "107 105 214"
                     && !File.Exists(thDatei + ".dasi-neu"));
             }
             var asciiDatei = Path.Combine(dd, "ascii.theme");
@@ -1563,17 +1563,17 @@ internal static partial class Program
             var asciiBytes = File.ReadAllBytes(asciiDatei);
             Check("Umlaut in einer ASCII-Datei: als UTF-16 mit BOM geschrieben und wieder lesbar",
                 asciiBytes[0] == 0xFF && asciiBytes[1] == 0xFE
-                && ThemeFile.Read(ThemeFile.ReadFile(asciiDatei).Inhalt, ThemeFile.DesktopAbschnitt, "Wallpaper") == @"C:\Users\Jürgen\Bilder\Strand.jpg");
+                && ThemeFile.Read(ThemeFile.ReadFile(asciiDatei).Content, ThemeFile.DesktopSection, "Wallpaper") == @"C:\Users\Jürgen\Bilder\Strand.jpg");
         }
 
         Console.WriteLine("\n== Design: Einstellungen von Windows ==");
         {
-            var designKat = DesignSettings.Katalog;
+            var designKat = DesignSettings.Catalog;
             const string pers = @"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize";
             const string dwm = @"Software\Microsoft\Windows\DWM";
             const string adv = @"Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced";
             const string cur = @"Control Panel\Cursors";
-            bool InCatalog(string s, string n) => designKat.Any(k => k.Schluessel == s && k.Name == n);
+            bool InCatalog(string s, string n) => designKat.Any(k => k.Key == s && k.Name == n);
             Check("Katalog: Hell/Dunkel fuer Windows und Apps, Transparenz",
                 InCatalog(pers, "SystemUsesLightTheme") && InCatalog(pers, "AppsUseLightTheme") && InCatalog(pers, "EnableTransparency"));
             Check("Katalog: Akzentfarbe (Palette, DWM, automatisch)",
@@ -1583,13 +1583,13 @@ internal static partial class Program
             Check("Katalog: Taskleiste und Start", InCatalog(adv, "TaskbarAl") && InCatalog(@"Software\Microsoft\Windows\CurrentVersion\Search", "SearchboxTaskbarMode")
                 && InCatalog(adv, "Start_Layout"));
             Check("Katalog: keine geschuetzten Werte (Widgets) und keine Bildschirmpositionen",
-                !InCatalog(adv, "TaskbarDa") && !designKat.Any(k => k.Schluessel.Contains("StuckRects")));
-            Check("Katalog: keine Dubletten", designKat.Select(k => k.Schluessel + "|" + k.Name).Distinct().Count() == designKat.Count);
+                !InCatalog(adv, "TaskbarDa") && !designKat.Any(k => k.Key.Contains("StuckRects")));
+            Check("Katalog: keine Dubletten", designKat.Select(k => k.Key + "|" + k.Name).Distinct().Count() == designKat.Count);
             Check("Katalog: nur HKEY_CURRENT_USER-Pfade (Software\\..., Control Panel\\...)",
-                designKat.All(k => k.Schluessel.StartsWith(@"Software\", StringComparison.Ordinal) || k.Schluessel.StartsWith(@"Control Panel\", StringComparison.Ordinal)));
+                designKat.All(k => k.Key.StartsWith(@"Software\", StringComparison.Ordinal) || k.Key.StartsWith(@"Control Panel\", StringComparison.Ordinal)));
 
             // A simulated computer: dark, transparency on, accent #0063B1, taskbar on the left.
-            var fakeReg = new Dictionary<string, (string Typ, string Wert)>
+            var fakeReg = new Dictionary<string, (string Kind, string Data)>
             {
                 [pers + "|SystemUsesLightTheme"] = ("DWord", "0"),
                 [pers + "|AppsUseLightTheme"] = ("DWord", "0"),
@@ -1611,7 +1611,7 @@ internal static partial class Program
                 designKurz == "Windows dunkel, Apps dunkel, Transparenz an, Akzentfarbe #0063B1, Mauszeiger \"Windows-Standard (groß)\", Taskleiste links", designKurz);
             Check("Zusammenfassung englisch", DesignSettings.Summary(designWerte, En).StartsWith("Windows dark, apps dark, transparency on"));
             Check("Akzentfarbe aus DWM (0xAABBGGRR)", DesignSettings.AccentHex(unchecked((int)0xFFB16300)) == "#0063B1");
-            var mitAuto = designWerte.Append(new DesignEintrag { Schluessel = @"Control Panel\Desktop", Name = "AutoColorization", Typ = "DWord", Wert = "1" }).ToList();
+            var mitAuto = designWerte.Append(new DesignEntry { Key = @"Control Panel\Desktop", Name = "AutoColorization", Kind = "DWord", Value = "1" }).ToList();
             Check("Akzentfarbe automatisch statt fester Farbe", DesignSettings.Summary(mitAuto, De).Contains("Akzentfarbe automatisch"));
 
             // Mouse pointer from a custom scheme whose file is missing here.
@@ -1619,38 +1619,38 @@ internal static partial class Program
             Check("Zeiger mit vorhandener Datei wird gesetzt", !DesignSettings.PointerMissing(designWerte.First(e => e.Name == "Arrow"), PointerPresent));
             Check("Zeiger ohne Datei wird ausgelassen", DesignSettings.PointerMissing(designWerte.First(e => e.Name == "Hand"), PointerPresent));
             Check("Schema-Name und andere Werte sind nie \"Zeiger ohne Datei\"",
-                !DesignSettings.PointerMissing(designWerte.First(e => e.Name == "" && e.Gruppe == "Mauszeiger"), PointerPresent)
+                !DesignSettings.PointerMissing(designWerte.First(e => e.Name == "" && e.Group == "Mauszeiger"), PointerPresent)
                 && !DesignSettings.PointerMissing(designWerte.First(e => e.Name == "TaskbarAl"), PointerPresent));
 
             // Save and load.
             var designOrdner = Path.Combine(root, "design", "DASI");
-            DesignSettings.Save(designOrdner, new DesignSicherung { Rechner = "PC", Erstellt = new DateTime(2026, 11, 21), Werte = designWerte });
+            DesignSettings.Save(designOrdner, new DesignBackup { Computer = "PC", Created = new DateTime(2026, 11, 21), Values = designWerte });
             var designZurueck = DesignSettings.Load(designOrdner);
-            Check("Design.json: Werte wieder gelesen, gleich", designZurueck is not null && designZurueck.Werte.Count == designWerte.Count
-                && designZurueck.Werte.Select(w => w.Schluessel + w.Name + w.Typ + w.Wert).SequenceEqual(designWerte.Select(w => w.Schluessel + w.Name + w.Typ + w.Wert)));
-            Check("Design.json: Umlaute bleiben", designZurueck!.Werte.Any(w => w.Wert == "Windows-Standard (groß)"));
+            Check("Design.json: Werte wieder gelesen, gleich", designZurueck is not null && designZurueck.Values.Count == designWerte.Count
+                && designZurueck.Values.Select(w => w.Key + w.Name + w.Kind + w.Value).SequenceEqual(designWerte.Select(w => w.Key + w.Name + w.Kind + w.Value)));
+            Check("Design.json: Umlaute bleiben", designZurueck!.Values.Any(w => w.Value == "Windows-Standard (groß)"));
             Check("eine Datei: Design\\Design.json", File.Exists(Path.Combine(designOrdner, "Design", "Design.json"))
                 && !File.Exists(Path.Combine(designOrdner, "Design", "Design-Einstellungen.json")));
 
             // Wallpaper and settings in one file - image with its origin.
             var eins = Path.Combine(root, "design", "eins");
-            DesignSettings.Save(eins, new DesignSicherung
+            DesignSettings.Save(eins, new DesignBackup
             {
-                Rechner = "PC", Erstellt = new DateTime(2026, 11, 21),
-                Hintergrund = new HintergrundEinstellung { Art = "Bild", Bild = "Urlaub.jpg", BildPfad = @"C:\Users\Alt\Pictures\Urlaub.jpg",
-                                                           Profil = @"C:\Users\Alt", Farbe = "0 0 0", Darstellung = "6", Kacheln = "0" },
-                Werte = designWerte,
+                Computer = "PC", Created = new DateTime(2026, 11, 21),
+                Wallpaper = new WallpaperSetting { Kind = "Bild", Image = "Urlaub.jpg", ImagePath = @"C:\Users\Alt\Pictures\Urlaub.jpg",
+                                                           Profile = @"C:\Users\Alt", Color = "0 0 0", Style = "6", Tile = "0" },
+                Values = designWerte,
             });
             var einsZurueck = DesignSettings.Load(eins);
             Check("eine Datei: Bild samt Herkunft und Darstellung wieder gelesen",
-                einsZurueck?.Hintergrund is { Art: "Bild", Bild: "Urlaub.jpg", Darstellung: "6" } hb && hb.BildPfad == @"C:\Users\Alt\Pictures\Urlaub.jpg"
-                && hb.Profil == @"C:\Users\Alt" && einsZurueck.Werte.Count == designWerte.Count && einsZurueck.Version == 2);
+                einsZurueck?.Wallpaper is { Kind: "Bild", Image: "Urlaub.jpg", Style: "6" } hb && hb.ImagePath == @"C:\Users\Alt\Pictures\Urlaub.jpg"
+                && hb.Profile == @"C:\Users\Alt" && einsZurueck.Values.Count == designWerte.Count && einsZurueck.Version == 2);
             var nurHg = Path.Combine(root, "design", "nur-hintergrund");
-            DesignSettings.Save(nurHg, new DesignSicherung { Hintergrund = new HintergrundEinstellung { Art = "Volltonfarbe", Farbe = "107 105 214" } });
+            DesignSettings.Save(nurHg, new DesignBackup { Wallpaper = new WallpaperSetting { Kind = "Volltonfarbe", Color = "107 105 214" } });
             Check("eine Datei: nur der Hintergrund (Einstellungen nicht lesbar) genuegt",
-                DesignSettings.Exists(nurHg) && Wallpaper.IsSolidColor(DesignSettings.Load(nurHg)!.Hintergrund));
-            AppCatalog.HatWlanAdapter = () => true;
-            Check("eine Datei: Punkt beim Wiederherstellen frei", AppCatalog.ForRestore(Punkt.Hintergrund, nurHg) is null);
+                DesignSettings.Exists(nurHg) && Wallpaper.IsSolidColor(DesignSettings.Load(nurHg)!.Wallpaper));
+            AppCatalog.HasWifiAdapter = () => true;
+            Check("eine Datei: Punkt beim Wiederherstellen frei", AppCatalog.ForRestore(BackupItem.Design, nurHg) is null);
 
             // Interim version (backup of 2026-11-21, 20:41): settings in
             // Design\Design-Einstellungen.json, solid color separately in
@@ -1661,27 +1661,27 @@ internal static partial class Program
                 "{ \"Version\": 1, \"Rechner\": \"PC\", \"Werte\": [ { \"Gruppe\": \"Farben\", \"Schluessel\": \"" + pers.Replace("\\", "\\\\")
                 + "\", \"Name\": \"SystemUsesLightTheme\", \"Typ\": \"DWord\", \"Wert\": \"0\" } ] }");
             Directory.CreateDirectory(Path.Combine(zwischen, "Hintergrundbild"));
-            Wallpaper.Save(Path.Combine(zwischen, "Hintergrundbild"), new HintergrundEinstellung { Art = "Volltonfarbe", Farbe = "107 105 214" });
+            Wallpaper.Save(Path.Combine(zwischen, "Hintergrundbild"), new WallpaperSetting { Kind = "Volltonfarbe", Color = "107 105 214" });
             var zw = DesignSettings.Load(zwischen);
             Check("Zwischenfassung: Einstellungen werden gelesen, Hintergrund kommt aus dem alten Ordner",
-                zw is { Werte.Count: 1, Hintergrund: null } && AppCatalog.HasWallpaper(zwischen)
+                zw is { Values.Count: 1, Wallpaper: null } && AppCatalog.HasWallpaper(zwischen)
                 && Wallpaper.IsSolidColor(Wallpaper.Load(Path.Combine(zwischen, "Hintergrundbild"))));
-            Check("Zwischenfassung: Punkt beim Wiederherstellen frei", AppCatalog.ForRestore(Punkt.Hintergrund, zwischen) is null);
+            Check("Zwischenfassung: Punkt beim Wiederherstellen frei", AppCatalog.ForRestore(BackupItem.Design, zwischen) is null);
 
             // If both files are there, Design.json counts.
-            DesignSettings.Save(zwischen, new DesignSicherung { Hintergrund = new HintergrundEinstellung { Art = "Volltonfarbe", Farbe = "1 2 3" } });
-            Check("Design.json hat Vorrang vor der Datei der Zwischenfassung", DesignSettings.Load(zwischen)?.Hintergrund?.Farbe == "1 2 3");
+            DesignSettings.Save(zwischen, new DesignBackup { Wallpaper = new WallpaperSetting { Kind = "Volltonfarbe", Color = "1 2 3" } });
+            Check("Design.json hat Vorrang vor der Datei der Zwischenfassung", DesignSettings.Load(zwischen)?.Wallpaper?.Color == "1 2 3");
             Check("ohne Datei: nicht vorhanden", !DesignSettings.Exists(Path.Combine(root, "design", "leer")));
 
             // Availability: design settings alone (wallpaper slideshow) are enough.
-            AppCatalog.HatWlanAdapter = () => true;
+            AppCatalog.HasWifiAdapter = () => true;
             Check("Wiederherstellen: Design-Einstellungen allein machen den Punkt frei",
-                AppCatalog.ForRestore(Punkt.Hintergrund, designOrdner) is null, AppCatalog.ForRestore(Punkt.Hintergrund, designOrdner)?.De);
+                AppCatalog.ForRestore(BackupItem.Design, designOrdner) is null, AppCatalog.ForRestore(BackupItem.Design, designOrdner)?.De);
             var leerD = Path.Combine(root, "design", "ohne");
             Directory.CreateDirectory(Path.Combine(leerD, "Benutzerprofil"));
             Check("Wiederherstellen: Grund nennt Hintergrund und Design-Einstellungen",
-                AppCatalog.ForRestore(Punkt.Hintergrund, leerD)?.De == "Die gewählte Sicherung enthält kein Design (weder Hintergrund noch Design-Einstellungen).",
-                AppCatalog.ForRestore(Punkt.Hintergrund, leerD)?.De);
+                AppCatalog.ForRestore(BackupItem.Design, leerD)?.De == "Die gewählte Sicherung enthält kein Design (weder Hintergrund noch Design-Einstellungen).",
+                AppCatalog.ForRestore(BackupItem.Design, leerD)?.De);
         }
 
         Console.WriteLine("\n== Taskleisten-Symbole ==");
@@ -1699,25 +1699,25 @@ internal static partial class Program
             Check("kein Ordner: keine Verknuepfungen", Taskbar.Shortcuts(Path.Combine(root, "taskleiste", "fehlt")).Count == 0);
 
             var tlSich = Path.Combine(root, "taskleiste", "DASI");
-            var band = new List<DesignEintrag>
+            var band = new List<DesignEntry>
             {
-                new() { Gruppe = "Taskleiste", Schluessel = Taskbar.TaskbandSchluessel, Name = "Favorites", Typ = "Binary", Wert = Convert.ToBase64String(new byte[] { 0, 1, 2, 255 }) },
-                new() { Gruppe = "Taskleiste", Schluessel = Taskbar.TaskbandSchluessel, Name = "FavoritesVersion", Typ = "DWord", Wert = "3" },
+                new() { Group = "Taskleiste", Key = Taskbar.TaskbandKey, Name = "Favorites", Kind = "Binary", Value = Convert.ToBase64String(new byte[] { 0, 1, 2, 255 }) },
+                new() { Group = "Taskleiste", Key = Taskbar.TaskbandKey, Name = "FavoritesVersion", Kind = "DWord", Value = "3" },
             };
-            Taskbar.Save(tlSich, new TaskleistenSicherung { Rechner = "PC", Erstellt = new DateTime(2026, 11, 21), Verknuepfungen = lnk, Taskband = band });
+            Taskbar.Save(tlSich, new TaskbarBackup { Computer = "PC", Created = new DateTime(2026, 11, 21), Shortcuts = lnk, Taskband = band });
             var tlZurueck = Taskbar.Load(tlSich);
             Check("Taskleiste.json: Verknuepfungen und Taskband wieder gelesen",
-                tlZurueck is not null && tlZurueck.Verknuepfungen.SequenceEqual(lnk)
-                && tlZurueck.Taskband.Select(b => b.Name + b.Typ + b.Wert).SequenceEqual(band.Select(b => b.Name + b.Typ + b.Wert)));
+                tlZurueck is not null && tlZurueck.Shortcuts.SequenceEqual(lnk)
+                && tlZurueck.Taskband.Select(b => b.Name + b.Kind + b.Value).SequenceEqual(band.Select(b => b.Name + b.Kind + b.Value)));
             Check("liegt unter Desktop-Symbole\\Taskleiste", File.Exists(Path.Combine(tlSich, "Desktop-Symbole", "Taskleiste", "Taskleiste.json")));
             var leerTl = Path.Combine(root, "taskleiste", "leer");
-            Taskbar.Save(leerTl, new TaskleistenSicherung());
+            Taskbar.Save(leerTl, new TaskbarBackup());
             Check("leere Taskleiste gilt nicht als gesichert", !Taskbar.Exists(leerTl) && Taskbar.Load(Path.Combine(root, "taskleiste", "nichts")) is null);
 
             // Availability: only the taskbar, no icon positions.
-            AppCatalog.HatWlanAdapter = () => true;
+            AppCatalog.HasWifiAdapter = () => true;
             Check("nur Taskleiste: Variante Symbole frei", AppCatalog.HasDesktopIcons(tlSich) && !DesktopIcons.Exists(tlSich));
-            Check("nur Taskleiste: Desktop-Layout beim Wiederherstellen frei", AppCatalog.ForRestore(Punkt.DesktopShot, tlSich) is null);
+            Check("nur Taskleiste: Desktop-Layout beim Wiederherstellen frei", AppCatalog.ForRestore(BackupItem.DesktopShot, tlSich) is null);
         }
 
         // ================================================================
@@ -1854,24 +1854,24 @@ internal static partial class Program
                 Console.WriteLine($"         gelesen: {echt.Count} Werte ({DesignSettings.Groups(echt)}) - {DesignSettings.Summary(echt, De)}");
                 Check("echt: Design-Einstellungen lesbar (mindestens das Mauszeiger-Schema)", echt.Count > 0);
                 Check("echt: %SystemRoot% in Zeigerpfaden bleibt unaufgeloest",
-                    !echt.Any(e => e.Typ == "ExpandString") || echt.Where(e => e.Typ == "ExpandString").Any(e => e.Wert.Contains('%')));
+                    !echt.Any(e => e.Kind == "ExpandString") || echt.Where(e => e.Kind == "ExpandString").Any(e => e.Value.Contains('%')));
 
                 // There and back in a test key of our own - all four types.
                 const string test = @"Software\DaSiTest\Design";
                 var proben = new[]
                 {
-                    new DesignEintrag { Schluessel = test, Name = "Zahl", Typ = "DWord", Wert = unchecked((int)0xFFB16300).ToString(System.Globalization.CultureInfo.InvariantCulture) },
-                    new DesignEintrag { Schluessel = test, Name = "", Typ = "String", Wert = "Windows-Standard (groß)" },
-                    new DesignEintrag { Schluessel = test, Name = "Pfad", Typ = "ExpandString", Wert = @"%SystemRoot%\cursors\aero_arrow.cur" },
-                    new DesignEintrag { Schluessel = test, Name = "Bytes", Typ = "Binary", Wert = Convert.ToBase64String(new byte[] { 0, 99, 177, 255 }) },
+                    new DesignEntry { Key = test, Name = "Zahl", Kind = "DWord", Value = unchecked((int)0xFFB16300).ToString(System.Globalization.CultureInfo.InvariantCulture) },
+                    new DesignEntry { Key = test, Name = "", Kind = "String", Value = "Windows-Standard (groß)" },
+                    new DesignEntry { Key = test, Name = "Pfad", Kind = "ExpandString", Value = @"%SystemRoot%\cursors\aero_arrow.cur" },
+                    new DesignEntry { Key = test, Name = "Bytes", Kind = "Binary", Value = Convert.ToBase64String(new byte[] { 0, 99, 177, 255 }) },
                 };
                 try
                 {
                     foreach (var pr in proben) DesignRegistry.Write(Microsoft.Win32.Registry.CurrentUser, pr);
-                    var wieder = proben.Select(pr => DesignRegistry.Read(Microsoft.Win32.Registry.CurrentUser, pr.Schluessel, pr.Name)).ToList();
+                    var wieder = proben.Select(pr => DesignRegistry.Read(Microsoft.Win32.Registry.CurrentUser, pr.Key, pr.Name)).ToList();
                     Check("echt: alle vier Typen hin und zurueck unveraendert",
-                        wieder.Zip(proben).All(x => x.First is { } w && w.Typ == x.Second.Typ && w.Wert == x.Second.Wert),
-                        string.Join(" | ", wieder.Select(w => w is null ? "null" : $"{w.Value.Typ}={w.Value.Wert}")));
+                        wieder.Zip(proben).All(x => x.First is { } w && w.Kind == x.Second.Kind && w.Data == x.Second.Value),
+                        string.Join(" | ", wieder.Select(w => w is null ? "null" : $"{w.Value.Kind}={w.Value.Data}")));
                     Check("echt: fehlender Wert -> null", DesignRegistry.Read(Microsoft.Win32.Registry.CurrentUser, test, "gibt-es-nicht") is null
                         && DesignRegistry.Read(Microsoft.Win32.Registry.CurrentUser, @"Software\DaSiTest\gibt-es-nicht", "x") is null);
                 }
@@ -1883,17 +1883,17 @@ internal static partial class Program
 
             Console.WriteLine("\n== Volltonfarbe echt (SetSysColors/GetSysColor) ==");
             {
-                var farbeVorher = FarbeEcht.GetSysColor(1);
+                var farbeVorher = ColorReal.GetSysColor(1);
                 var farbeBlau = ((byte)0, (byte)99, (byte)177);
-                var farbeGesetzt = FarbeEcht.SetSysColors(1, new[] { 1 }, new[] { Wallpaper.ColorRef(farbeBlau) });
-                var farbeNachher = FarbeEcht.GetSysColor(1);
+                var farbeGesetzt = ColorReal.SetSysColors(1, new[] { 1 }, new[] { Wallpaper.ColorRef(farbeBlau) });
+                var farbeNachher = ColorReal.GetSysColor(1);
                 Console.WriteLine($"         farbeVorher 0x{farbeVorher:X6}, farbeGesetzt {farbeGesetzt}, farbeNachher 0x{farbeNachher:X6}");
                 Check("echt: Desktopfarbe laesst sich setzen", farbeGesetzt);
                 Check("echt: zurueckgelesen ist es dieselbe Farbe (Bytereihenfolge stimmt)",
                     farbeNachher == (uint)Wallpaper.ColorRef(farbeBlau)
                     && Wallpaper.Hex(((byte)(farbeNachher & 0xFF), (byte)((farbeNachher >> 8) & 0xFF), (byte)((farbeNachher >> 16) & 0xFF))) == "#0063B1",
                     $"0x{farbeNachher:X6}");
-                FarbeEcht.SetSysColors(1, new[] { 1 }, new[] { (int)farbeVorher });
+                ColorReal.SetSysColors(1, new[] { 1 }, new[] { (int)farbeVorher });
             }
 
             Console.WriteLine("\n== Desktop-Symbole echt (Explorer) ==");
@@ -1918,8 +1918,8 @@ internal static partial class Program
                         try
                         {
                             var l = DesktopIcons.Read("CI", "runner");
-                            if (l.Symbole.Any(x => x.Name.Equals(testName, StringComparison.OrdinalIgnoreCase))) vorher = l;
-                            else grund = $"Testsymbol nicht unter {l.Symbole.Count} Symbolen";
+                            if (l.Icons.Any(x => x.Name.Equals(testName, StringComparison.OrdinalIgnoreCase))) vorher = l;
+                            else grund = $"Testsymbol nicht unter {l.Icons.Count} Symbolen";
                         }
                         catch (Exception ex) { grund = ex.Message; }
                         if (vorher is null) System.Threading.Thread.Sleep(1000);
@@ -1930,27 +1930,27 @@ internal static partial class Program
                     }
                     else
                     {
-                        var symStart = vorher.Symbole.First(x => x.Name.Equals(testName, StringComparison.OrdinalIgnoreCase));
-                        Console.WriteLine($"         Desktop {vorher.Breite} x {vorher.Hoehe}, {vorher.Symbole.Count} Symbol(e), "
-                                          + $"automatisch anordnen = {vorher.AutomatischAnordnen}, Raster = {vorher.AmRasterAusrichten}");
-                        Console.WriteLine($"         Testsymbol \"{symStart.Anzeige}\" bei ({symStart.X},{symStart.Y})");
-                        Check("echt: Desktop hat eine Groesse", vorher.Breite > 0 && vorher.Hoehe > 0);
+                        var symStart = vorher.Icons.First(x => x.Name.Equals(testName, StringComparison.OrdinalIgnoreCase));
+                        Console.WriteLine($"         Desktop {vorher.Width} x {vorher.Height}, {vorher.Icons.Count} Symbol(e), "
+                                          + $"automatisch anordnen = {vorher.AutoArrange}, Raster = {vorher.SnapToGrid}");
+                        Console.WriteLine($"         Testsymbol \"{symStart.DisplayName}\" bei ({symStart.X},{symStart.Y})");
+                        Check("echt: Desktop hat eine Groesse", vorher.Width > 0 && vorher.Height > 0);
                         Check("echt: Name im Desktop-Ordner mit Endung, Anzeigename lesbar",
-                            symStart.Name == testName && symStart.Anzeige.StartsWith("DaSi-Symboltest", StringComparison.OrdinalIgnoreCase), symStart.Anzeige);
+                            symStart.Name == testName && symStart.DisplayName.StartsWith("DaSi-Symboltest", StringComparison.OrdinalIgnoreCase), symStart.DisplayName);
 
                         // Move: everything as it is, only the test icon somewhere else.
-                        var zielX = symStart.X < vorher.Breite / 2 ? vorher.Breite / 2 : vorher.Breite / 4;
-                        var zielY = symStart.Y < vorher.Hoehe / 2 ? vorher.Hoehe / 2 : vorher.Hoehe / 4;
+                        var zielX = symStart.X < vorher.Width / 2 ? vorher.Width / 2 : vorher.Width / 4;
+                        var zielY = symStart.Y < vorher.Height / 2 ? vorher.Height / 2 : vorher.Height / 4;
                         var verschoben = new DesktopLayout
                         {
-                            Breite = vorher.Breite, Hoehe = vorher.Hoehe, AmRasterAusrichten = vorher.AmRasterAusrichten,
-                            Symbole = { symStart with { X = zielX, Y = zielY } }
+                            Width = vorher.Width, Height = vorher.Height, SnapToGrid = vorher.SnapToGrid,
+                            Icons = { symStart with { X = zielX, Y = zielY } }
                         };
                         var e1 = DesktopIcons.Restore(verschoben, TimeSpan.FromSeconds(5));
                         System.Threading.Thread.Sleep(800);
-                        var mitte = DesktopIcons.Read("CI", "runner").Symbole.First(x => x.Name == testName);
+                        var mitte = DesktopIcons.Read("CI", "runner").Icons.First(x => x.Name == testName);
                         Console.WriteLine($"         verschoben nach ({mitte.X},{mitte.Y}), Ziel war ({zielX},{zielY})");
-                        Check("echt: Symbol laesst sich versetzen", e1.Gesetzt == 1
+                        Check("echt: Symbol laesst sich versetzen", e1.Placed == 1
                             && Math.Abs(mitte.X - zielX) < 200 && Math.Abs(mitte.Y - zielY) < 200
                             && (Math.Abs(mitte.X - symStart.X) > 50 || Math.Abs(mitte.Y - symStart.Y) > 50));
 
@@ -1961,12 +1961,12 @@ internal static partial class Program
                         var e2 = DesktopIcons.Restore(zurueck, TimeSpan.FromSeconds(5));
                         System.Threading.Thread.Sleep(800);
                         var symNachher = DesktopIcons.Read("CI", "runner");
-                        var ende = symNachher.Symbole.First(x => x.Name == testName);
-                        Console.WriteLine($"         zurueck bei ({ende.X},{ende.Y}), {e2.Gesetzt} von {e2.Gesamt} gesetzt");
+                        var ende = symNachher.Icons.First(x => x.Name == testName);
+                        Console.WriteLine($"         zurueck bei ({ende.X},{ende.Y}), {e2.Placed} von {e2.Total} gesetzt");
                         Check("echt: aus der Sicherung wieder an der alten Stelle",
                             Math.Abs(ende.X - symStart.X) <= 2 && Math.Abs(ende.Y - symStart.Y) <= 2, $"({ende.X},{ende.Y}) statt ({symStart.X},{symStart.Y})");
-                        Check("echt: Schalter wie vorher", symNachher.AutomatischAnordnen == vorher.AutomatischAnordnen
-                            && symNachher.AmRasterAusrichten == vorher.AmRasterAusrichten);
+                        Check("echt: Schalter wie vorher", symNachher.AutoArrange == vorher.AutoArrange
+                            && symNachher.SnapToGrid == vorher.SnapToGrid);
                     }
                 }
                 finally
@@ -2025,19 +2025,19 @@ internal static partial class Program
             {
                 MaximizeForTest(hEditor);
                 System.Threading.Thread.Sleep(800);
-                Check("vorher: Editor maximiert", DesktopScreenshot.State(hEditor).Maximiert);
+                Check("vorher: Editor maximiert", DesktopScreenshot.State(hEditor).Maximized);
                 var beiseite = DesktopScreenshot.HideWindows();
                 System.Threading.Thread.Sleep(1200);
                 Console.WriteLine($"         beiseitegelegt: {beiseite.TopToBottom.Count} Fenster");
                 Check("der Editor ist unter den beiseitegelegten Fenstern", beiseite.TopToBottom.Contains(hEditor));
-                Check("waehrend der Aufnahme ist der Editor minimiert", DesktopScreenshot.State(hEditor).Minimiert);
+                Check("waehrend der Aufnahme ist der Editor minimiert", DesktopScreenshot.State(hEditor).Minimized);
                 var uhrZurueck = System.Diagnostics.Stopwatch.StartNew();
                 DesktopScreenshot.RestoreWindows(beiseite);
                 uhrZurueck.Stop();
                 System.Threading.Thread.Sleep(500);
                 var zustandNachher = DesktopScreenshot.State(hEditor);
-                Check("danach ist er wieder da (nicht minimiert)", !zustandNachher.Minimiert);
-                Check("und wieder maximiert, wie vorher", zustandNachher.Maximiert);
+                Check("danach ist er wieder da (nicht minimiert)", !zustandNachher.Minimized);
+                Check("und wieder maximiert, wie vorher", zustandNachher.Maximized);
                 Check("zurueckholen kehrt zuegig zurueck", uhrZurueck.Elapsed.TotalSeconds < 12, $"{uhrZurueck.Elapsed.TotalSeconds:F1} s");
             }
             try { editor?.Kill(); } catch { }
@@ -2242,7 +2242,7 @@ internal static partial class Program
             var sicherungNeu = Path.Combine(root, "profilwechsel", "Sicherung-neu");
             Console.WriteLine($"         robocopy alt: {Robo(besitzer, sicherungAlt, altSchalter)}, neu: {Robo(besitzer, sicherungNeu, ProfileExcludes.BackupSwitches())}");
 
-            var faelle = new (string Was, string Rel, bool Soll)[]
+            var faelle = new (string What, string Rel, bool Expected)[]
             {
                 ("gewoehnlicher Ordner", @"Documents\Normal\a.txt", true),
                 ("angepasster Ordner (System-Attribut)", @"Documents\Angepasst\brief.docx", true),
@@ -2287,7 +2287,7 @@ internal static partial class Program
             Robo(sicherungNeu, anwenderAlt, new[] { "/E", "/ZB", "/COPYALL", "/R:1", "/W:1", "/MT:32" });
             Robo(sicherungNeu, anwenderNeu, ProfileExcludes.RestoreSwitches());
 
-            static (bool Geschuetzt, int Eigene) Rights(string datei)
+            static (bool Protected, int Own) Rights(string datei)
             {
                 var s = new FileInfo(datei).GetAccessControl();
                 return (s.AreAccessRulesProtected,
@@ -2295,10 +2295,10 @@ internal static partial class Program
             }
             var rAlt = Rights(Path.Combine(anwenderAlt, @"Documents\Normal\a.txt"));
             var rNeu = Rights(Path.Combine(anwenderNeu, @"Documents\Normal\a.txt"));
-            Console.WriteLine($"         alt (/COPYALL): Vererbung aus = {rAlt.Geschuetzt}, eigene Regeln = {rAlt.Eigene}");
-            Console.WriteLine($"         neu (/COPY:DAT): Vererbung aus = {rNeu.Geschuetzt}, eigene Regeln = {rNeu.Eigene}");
+            Console.WriteLine($"         alt (/COPYALL): Vererbung aus = {rAlt.Protected}, eigene Regeln = {rAlt.Own}");
+            Console.WriteLine($"         neu (/COPY:DAT): Vererbung aus = {rNeu.Protected}, eigene Regeln = {rNeu.Own}");
             Check("neue Schalter: Datei erbt die Rechte des Zielprofils (keine fremden Rechte)",
-                !rNeu.Geschuetzt && rNeu.Eigene == 0, $"geschuetzt={rNeu.Geschuetzt}, eigene={rNeu.Eigene}");
+                !rNeu.Protected && rNeu.Own == 0, $"geschuetzt={rNeu.Protected}, eigene={rNeu.Own}");
             Check("neue Schalter: Inhalt kommt an",
                 File.ReadAllText(Path.Combine(anwenderNeu, @"Documents\Angepasst\brief.docx")) == "b");
             Check("neue Schalter: die Registry des Zielbenutzers bleibt unangetastet",
@@ -2332,10 +2332,10 @@ internal static partial class Program
         {
             Console.WriteLine("\n== Taskleiste echt: angeheftete Symbole lesen, Explorer neu starten ==");
             var echtBand = new List<string>();
-            using (var k = Microsoft.Win32.Registry.CurrentUser.OpenSubKey(Taskbar.TaskbandSchluessel))
+            using (var k = Microsoft.Win32.Registry.CurrentUser.OpenSubKey(Taskbar.TaskbandKey))
                 foreach (var name in k?.GetValueNames() ?? Array.Empty<string>())
-                    if (DesignRegistry.Read(Microsoft.Win32.Registry.CurrentUser, Taskbar.TaskbandSchluessel, name) is { } v)
-                        echtBand.Add($"{name} ({v.Typ})");
+                    if (DesignRegistry.Read(Microsoft.Win32.Registry.CurrentUser, Taskbar.TaskbandKey, name) is { } v)
+                        echtBand.Add($"{name} ({v.Kind})");
             var echtPins = Taskbar.Shortcuts(Taskbar.PinFolder(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile)));
             Console.WriteLine($"         Taskband: {(echtBand.Count == 0 ? "leer" : string.Join(", ", echtBand))}");
             Console.WriteLine($"         angeheftet: {(echtPins.Count == 0 ? "nichts" : Taskbar.Names(echtPins))}");
@@ -2377,7 +2377,7 @@ internal static partial class Program
     private static void WallpaperRealCheck(string root)
     {
         Console.WriteLine("\n== Hintergrund echt: setzen, Explorer neu starten, Bildschirm pruefen ==");
-        HintergrundEcht.WindowsVersion();
+        WallpaperReal.WindowsVersion();
         if (!ExplorerRestart.TaskbarPresent())
         {
             Console.WriteLine("         (keine Taskleiste auf diesem Laeufer - uebersprungen)");
@@ -2389,8 +2389,8 @@ internal static partial class Program
         bool hgEigen = UserWallpaper.IsProcessUser(hgNutzer?.Sid);
         var hgVorher = UserWallpaper.Read(hgWurzel);
         Console.WriteLine($"         Zweig: {(hgHku is null ? "HKCU" : @"HKU\" + hgNutzer!.Sid)}, Tool laeuft als dieser Benutzer: {hgEigen}");
-        Console.WriteLine($"         vorher: Bild={hgVorher.Bild ?? "-"}, Farbe={hgVorher.Farbe}, Typ={hgVorher.Typ?.ToString() ?? "-"}, "
-                          + $"Stil={hgVorher.Stil ?? "-"}, virtuelle Desktops mit eigenem Bild: {hgVorher.DesktopBilder.Count}");
+        Console.WriteLine($"         vorher: Bild={hgVorher.Image ?? "-"}, Farbe={hgVorher.Color}, Typ={hgVorher.BackgroundType?.ToString() ?? "-"}, "
+                          + $"Stil={hgVorher.Style ?? "-"}, virtuelle Desktops mit eigenem Bild: {hgVorher.DesktopImages.Count}");
 
         var hgOrdner = Path.Combine(root, "hintergrund-echt");
         Directory.CreateDirectory(hgOrdner);
@@ -2399,32 +2399,32 @@ internal static partial class Program
         var lila = ((byte)107, (byte)105, (byte)214);
         var tuerkis = ((byte)0, (byte)150, (byte)160);
         string rotBild = Path.Combine(hgOrdner, "rot.png"), gruenBild = Path.Combine(hgOrdner, "gruen.png");
-        HintergrundEcht.SolidColorPng(rotBild, rot);
-        HintergrundEcht.SolidColorPng(gruenBild, gruen);
-        var strecken = new HintergrundEinstellung { Darstellung = "2", Kacheln = "0" };
+        WallpaperReal.SolidColorPng(rotBild, rot);
+        WallpaperReal.SolidColorPng(gruenBild, gruen);
+        var strecken = new WallpaperSetting { Style = "2", Tile = "0" };
         void Restart(string wozu)
         {
             var (ok, _) = ExplorerRestart.Restart(TimeSpan.FromSeconds(25)).GetAwaiter().GetResult();
             Console.WriteLine($"         Explorer neu gestartet ({wozu}): {(ok ? "ok" : "Taskleiste NICHT wieder da")}");
         }
 
-        HintergrundEcht.State("Ausgangslage", hgWurzel, hgNutzer?.ProfilePath);
-        HintergrundEcht.LargeWindows("Ausgangslage");
-        Console.WriteLine($"         [Ausgangslage] meist: {HintergrundEcht.MostCommon()}");
+        WallpaperReal.State("Ausgangslage", hgWurzel, hgNutzer?.ProfilePath);
+        WallpaperReal.LargeWindows("Ausgangslage");
+        Console.WriteLine($"         [Ausgangslage] meist: {WallpaperReal.MostCommon()}");
         var hgWeg = DesktopScreenshot.HideWindows();
         System.Threading.Thread.Sleep(1000);
-        HintergrundEcht.LargeWindows("Fenster beiseite");
+        WallpaperReal.LargeWindows("Fenster beiseite");
         try
         {
             // 1. An image - as the tool sets it.
             var r1 = UserWallpaper.SetImage(hgWurzel, hgEigen, rotBild, strecken);
-            Console.WriteLine($"         Bild: eingetragen {r1.Eingetragen}, angezeigt {r1.Angezeigt}, virtuelle Desktops {r1.VirtuelleDesktops}");
-            Check("echt: Bild beim angemeldeten Benutzer eingetragen", r1.Eingetragen);
-            Check("echt: Windows zeigt das Bild sofort", r1.Angezeigt);
-            var a1 = HintergrundEcht.IsVisible(rot);
+            Console.WriteLine($"         Bild: eingetragen {r1.Registered}, angezeigt {r1.Displayed}, virtuelle Desktops {r1.VirtualDesktops}");
+            Check("echt: Bild beim angemeldeten Benutzer eingetragen", r1.Registered);
+            Check("echt: Windows zeigt das Bild sofort", r1.Displayed);
+            var a1 = WallpaperReal.IsVisible(rot);
             Check("echt: das Bild ist auf dem Bildschirm", a1 > 0.5, $"{a1:P0} rot");
             Restart("Bild");
-            var a2 = HintergrundEcht.IsVisible(rot);
+            var a2 = WallpaperReal.IsVisible(rot);
             Check("echt: nach dem Explorer-Neustart ist das Bild noch da", a2 > 0.5, $"{a2:P0} rot");
 
             // 2. Only in the registry - that is what the signed-in user has when the
@@ -2434,36 +2434,36 @@ internal static partial class Program
             UserWallpaper.WriteImage(hgWurzel, gruenBild, strecken);
             Restart("nur eingetragen");
             System.Threading.Thread.Sleep(3000);
-            var a3 = HintergrundEcht.Share(rot);
+            var a3 = WallpaperReal.Share(rot);
             Check("echt: ein Explorer-Neustart laesst den Hintergrund der Sitzung stehen", a3 > 0.5,
-                $"{a3:P0} rot, {HintergrundEcht.Share(gruen):P0} gruen");
+                $"{a3:P0} rot, {WallpaperReal.Share(gruen):P0} gruen");
 
             // For information: what sign-in would do (UpdatePerUserSystemParameters
             // reads the registry as at sign-in) - first with the old cache, then with
             // it discarded as for another account.
-            HintergrundEcht.AsAtSignIn();
-            Console.WriteLine($"         wie beim Anmelden, alter Zwischenspeicher: {HintergrundEcht.Share(gruen):P0} gruen (Registry), {HintergrundEcht.Share(rot):P0} rot (alt)");
+            WallpaperReal.AsAtSignIn();
+            Console.WriteLine($"         wie beim Anmelden, alter Zwischenspeicher: {WallpaperReal.Share(gruen):P0} gruen (Registry), {WallpaperReal.Share(rot):P0} rot (alt)");
             UserWallpaper.DiscardCache(hgWurzel, hgNutzer?.ProfilePath);
-            HintergrundEcht.AsAtSignIn();
-            Console.WriteLine($"         wie beim Anmelden, Zwischenspeicher verworfen: {HintergrundEcht.Share(gruen):P0} gruen (Registry), {HintergrundEcht.Share(rot):P0} rot (alt)");
+            WallpaperReal.AsAtSignIn();
+            Console.WriteLine($"         wie beim Anmelden, Zwischenspeicher verworfen: {WallpaperReal.Share(gruen):P0} gruen (Registry), {WallpaperReal.Share(rot):P0} rot (alt)");
 
             // 3. Solid color.
             var r4 = UserWallpaper.SetColor(hgWurzel, hgEigen, lila);
-            Console.WriteLine($"         Volltonfarbe: eingetragen {r4.Eingetragen}, angezeigt {r4.Angezeigt}");
-            Check("echt: Volltonfarbe eingetragen", r4.Eingetragen);
-            var a4 = HintergrundEcht.IsVisible(lila);
+            Console.WriteLine($"         Volltonfarbe: eingetragen {r4.Registered}, angezeigt {r4.Displayed}");
+            Check("echt: Volltonfarbe eingetragen", r4.Registered);
+            var a4 = WallpaperReal.IsVisible(lila);
             Check("echt: die Volltonfarbe ist auf dem Bildschirm", a4 > 0.5, $"{a4:P0} lila");
-            Console.WriteLine($"         Design-Datei: {r4.DesignDatei?.Datei ?? "-"}, geaendert {r4.DesignDatei?.Geaendert}, {r4.DesignDatei?.Grund ?? "ok"}");
-            if (r4.DesignDatei is { Datei: { } themaDatei } && File.Exists(themaDatei)
+            Console.WriteLine($"         Design-Datei: {r4.Theme?.FilePath ?? "-"}, geaendert {r4.Theme?.Changed}, {r4.Theme?.Reason ?? "ok"}");
+            if (r4.Theme is { FilePath: { } themaDatei } && File.Exists(themaDatei)
                 && themaDatei.StartsWith(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), StringComparison.OrdinalIgnoreCase))
             {
-                var themaText = ThemeFile.ReadFile(themaDatei).Inhalt;
+                var themaText = ThemeFile.ReadFile(themaDatei).Content;
                 Check("echt: Volltonfarbe steht auch in der Design-Datei (Custom.theme)",
-                    ThemeFile.Read(themaText, ThemeFile.FarbenAbschnitt, "Background") == "107 105 214");
+                    ThemeFile.Read(themaText, ThemeFile.ColorsSection, "Background") == "107 105 214");
             }
             else
             {
-                Check("echt: Windows-Design ausserhalb des Profils bleibt unangetastet", r4.DesignDatei is { Geaendert: false });
+                Check("echt: Windows-Design ausserhalb des Profils bleibt unangetastet", r4.Theme is { Changed: false });
             }
             var standLila = UserWallpaper.Read(hgWurzel);
             var k1 = UserWallpaper.Verify(standLila, German);
@@ -2473,62 +2473,62 @@ internal static partial class Program
 
             // Verify notices when the desktop shows something else, and Retry fixes it.
             UserWallpaper.SetColor(hgWurzel, hgEigen, tuerkis, hgNutzer?.ProfilePath);
-            HintergrundEcht.IsVisible(tuerkis);
+            WallpaperReal.IsVisible(tuerkis);
             var k2 = UserWallpaper.Verify(standLila, German);
             Console.WriteLine($"         Kontrolle bei falscher Farbe: {k2 ?? "(nichts bemerkt)"}");
             Check("echt: Kontrolle bemerkt eine andere Farbe", k2 is not null);
             Check("echt: Unterschied in der Registry wird benannt",
                 UserWallpaper.Difference(standLila, UserWallpaper.Read(hgWurzel), German)?.Contains("Farbe") == true);
             UserWallpaper.Retry(hgWurzel, hgEigen, standLila, hgNutzer?.ProfilePath);
-            HintergrundEcht.IsVisible(lila);
+            WallpaperReal.IsVisible(lila);
             var k3 = UserWallpaper.Verify(standLila, German);
             Check("echt: erneut gesetzt - Kontrolle wieder zufrieden", k3 is null, k3);
             var einfluesse = string.Join("; ", UserWallpaper.Influences(hgWurzel, true, German));
             Console.WriteLine($"         Einfluesse: {(einfluesse.Length > 0 ? einfluesse : "keine")}");
             Restart("Volltonfarbe");
-            var a5 = HintergrundEcht.IsVisible(lila);
+            var a5 = WallpaperReal.IsVisible(lila);
             Check("echt: nach dem Explorer-Neustart ist die Volltonfarbe noch da", a5 > 0.5, $"{a5:P0} lila");
 
             // 4. Only the registered color: the Explorer restart keeps the session's color.
             UserWallpaper.WriteColor(hgWurzel, tuerkis);
             Restart("Farbe nur eingetragen");
             System.Threading.Thread.Sleep(3000);
-            var a6 = HintergrundEcht.Share(lila);
+            var a6 = WallpaperReal.Share(lila);
             Check("echt: auch die Volltonfarbe der Sitzung bleibt beim Explorer-Neustart stehen", a6 > 0.5,
-                $"{a6:P0} lila, {HintergrundEcht.Share(tuerkis):P0} tuerkis");
-            HintergrundEcht.AsAtSignIn();
-            Console.WriteLine($"         wie beim Anmelden: {HintergrundEcht.Share(tuerkis):P0} tuerkis (Registry), {HintergrundEcht.Share(lila):P0} lila (Sitzung)");
+                $"{a6:P0} lila, {WallpaperReal.Share(tuerkis):P0} tuerkis");
+            WallpaperReal.AsAtSignIn();
+            Console.WriteLine($"         wie beim Anmelden: {WallpaperReal.Share(tuerkis):P0} tuerkis (Registry), {WallpaperReal.Share(lila):P0} lila (Sitzung)");
 
             // 5. Sequence as at the user's (log of 2026-11-22): first the design values
             //    (the user's 33), then the solid color #6B69D6, then the Explorer
             //    restart for the taskbar. Starting point: an image.
             Console.WriteLine("   -- Ablauf wie beim Anwender: Design-Werte, Volltonfarbe, Explorer-Neustart --");
             UserWallpaper.SetImage(hgWurzel, hgEigen, rotBild, strecken, hgNutzer?.ProfilePath);
-            HintergrundEcht.IsVisible(rot);
-            var ue = DesignRegistry.Apply(hgWurzel, HintergrundEcht.UserTheme(), hgEigen);
-            Console.WriteLine($"         Design-Werte: {ue.Gesetzt.Count} gesetzt, {ue.OhneDatei.Count} ohne Datei, {ue.NichtSchreibbar.Count} nicht schreibbar");
+            WallpaperReal.IsVisible(rot);
+            var ue = DesignRegistry.Apply(hgWurzel, WallpaperReal.UserTheme(), hgEigen);
+            Console.WriteLine($"         Design-Werte: {ue.Applied.Count} gesetzt, {ue.MissingFile.Count} ohne Datei, {ue.NotWritable.Count} nicht schreibbar");
             var r5 = UserWallpaper.SetColor(hgWurzel, hgEigen, lila, hgNutzer?.ProfilePath);
-            Console.WriteLine($"         Volltonfarbe (Tool): eingetragen {r5.Eingetragen}, angezeigt {r5.Angezeigt}");
-            HintergrundEcht.ShareOverTime("Volltonfarbe (Tool)", lila, 1, 3, 6);
+            Console.WriteLine($"         Volltonfarbe (Tool): eingetragen {r5.Registered}, angezeigt {r5.Displayed}");
+            WallpaperReal.ShareOverTime("Volltonfarbe (Tool)", lila, 1, 3, 6);
             Restart("wie beim Anwender");
-            var v5 = HintergrundEcht.ShareOverTime("nach dem Explorer-Neustart", lila, 1, 4, 8);
-            HintergrundEcht.State("danach", hgWurzel, hgNutzer?.ProfilePath);
+            var v5 = WallpaperReal.ShareOverTime("nach dem Explorer-Neustart", lila, 1, 4, 8);
+            WallpaperReal.State("danach", hgWurzel, hgNutzer?.ProfilePath);
             Check("echt: Volltonfarbe nach Design-Werten und Explorer-Neustart noch da (Ablauf des Anwenders)", v5 > 0.5, $"{v5:P0} lila");
 
             // 5b. Like 5, but every virtual desktop keeps an EMPTY wallpaper entry
             //     instead of none.
             Console.WriteLine("   -- wie 5, virtuelle Desktops mit leerem Wallpaper-Eintrag --");
             UserWallpaper.SetImage(hgWurzel, hgEigen, rotBild, strecken, hgNutzer?.ProfilePath);
-            HintergrundEcht.IsVisible(rot);
+            WallpaperReal.IsVisible(rot);
             UserWallpaper.SetColor(hgWurzel, hgEigen, lila, hgNutzer?.ProfilePath);
-            using (var vd = hgWurzel.OpenSubKey(UserWallpaper.VirtuelleDesktopsSchluessel, true))
+            using (var vd = hgWurzel.OpenSubKey(UserWallpaper.VirtualDesktopsKey, true))
                 foreach (var n in vd?.GetSubKeyNames() ?? Array.Empty<string>())
                     using (var d = vd!.OpenSubKey(n, true)) d?.SetValue("Wallpaper", "");
-            HintergrundEcht.ShareOverTime("Volltonfarbe, leerer Eintrag", lila, 1, 3);
+            WallpaperReal.ShareOverTime("Volltonfarbe, leerer Eintrag", lila, 1, 3);
             Restart("leerer Eintrag");
-            HintergrundEcht.ShareOverTime("leerer Eintrag, nach dem Explorer-Neustart", lila, 1, 4, 8);
-            HintergrundEcht.State("danach", hgWurzel, hgNutzer?.ProfilePath);
-            using (var vd = hgWurzel.OpenSubKey(UserWallpaper.VirtuelleDesktopsSchluessel, true))
+            WallpaperReal.ShareOverTime("leerer Eintrag, nach dem Explorer-Neustart", lila, 1, 4, 8);
+            WallpaperReal.State("danach", hgWurzel, hgNutzer?.ProfilePath);
+            using (var vd = hgWurzel.OpenSubKey(UserWallpaper.VirtualDesktopsKey, true))
                 foreach (var n in vd?.GetSubKeyNames() ?? Array.Empty<string>())
                     using (var d = vd!.OpenSubKey(n, true)) d?.DeleteValue("Wallpaper", false);
 
@@ -2549,38 +2549,38 @@ internal static partial class Program
                     UserWallpaper.WriteStyle(hgWurzel, art);
                     var r = WindowsDesign.ApplyAndWait(themesWd, inhalt, hgNutzer.Name, d => IsCurrent(d) && da(), IsCurrent,
                         TimeSpan.FromSeconds(20)).GetAwaiter().GetResult();
-                    dateiWd = r.Datei;
-                    Console.WriteLine($"         angewendet: {r.Gestartet} {r.Fehler}, uebernommen: {r.Uebernommen} nach {uhr.Elapsed.TotalSeconds:F1} s ({Path.GetFileName(r.Datei)})");
-                    return r.Uebernommen;
+                    dateiWd = r.FilePath;
+                    Console.WriteLine($"         angewendet: {r.Started} {r.Error}, uebernommen: {r.Applied} nach {uhr.Elapsed.TotalSeconds:F1} s ({Path.GetFileName(r.FilePath)})");
+                    return r.Applied;
                 }
 
                 var gruenFarbe = ((byte)16, (byte)124, (byte)16);
-                var vorlageWd = ThemeFile.ReadFile(aktuellesDesign).Inhalt;
-                var themaFarbe = ThemeFile.ForRestore(vorlageWd, "DaSi-Pruefung", gruenFarbe, null, null, HintergrundEcht.UserTheme());
+                var vorlageWd = ThemeFile.ReadFile(aktuellesDesign).Content;
+                var themaFarbe = ThemeFile.ForRestore(vorlageWd, "DaSi-Pruefung", gruenFarbe, null, null, WallpaperReal.UserTheme());
                 Check("echt: Windows wendet das Design mit der Volltonfarbe an (Farbe in der Registry)",
-                    Apply(themaFarbe, 1, () => Wallpaper.ReadColor(UserWallpaper.Read(hgWurzel).Farbe) == gruenFarbe));
+                    Apply(themaFarbe, 1, () => Wallpaper.ReadColor(UserWallpaper.Read(hgWurzel).Color) == gruenFarbe));
                 var rWd = UserWallpaper.SetColor(hgWurzel, hgEigen, gruenFarbe, hgNutzer.ProfilePath);
-                Console.WriteLine($"         danach Volltonfarbe direkt: eingetragen {rWd.Eingetragen}, Explorer {(rWd.ExplorerFehler ?? "ok")}");
-                HintergrundEcht.State("Design + Farbe", hgWurzel, hgNutzer.ProfilePath);
-                var v1Wd = HintergrundEcht.ShareOverTime("Design + Farbe", gruenFarbe, 1, 3);
+                Console.WriteLine($"         danach Volltonfarbe direkt: eingetragen {rWd.Registered}, Explorer {(rWd.ExplorerError ?? "ok")}");
+                WallpaperReal.State("Design + Farbe", hgWurzel, hgNutzer.ProfilePath);
+                var v1Wd = WallpaperReal.ShareOverTime("Design + Farbe", gruenFarbe, 1, 3);
                 Check("echt: Design + Farbe - der Desktop zeigt die Farbe (kein Blickpunkt)", v1Wd > 0.5, $"{v1Wd:P0}");
                 Check("echt: Design + Farbe - Blickpunkt bleibt aus", !UserWallpaper.Influences(hgWurzel, true, German).Any(e => e.Contains("Blickpunkt")));
                 Check("echt: Design + Farbe - das Design ist jetzt das aktuelle",
                     string.Equals(UserWallpaper.ThemeFilePath(hgWurzel, hgNutzer.ProfilePath), dateiWd, StringComparison.OrdinalIgnoreCase));
                 Restart("Design + Farbe");
-                var v2Wd = HintergrundEcht.ShareOverTime("Design + Farbe, nach dem Explorer-Neustart", gruenFarbe, 1, 4);
+                var v2Wd = WallpaperReal.ShareOverTime("Design + Farbe, nach dem Explorer-Neustart", gruenFarbe, 1, 4);
                 Check("echt: Design + Farbe - nach dem Explorer-Neustart noch da", v2Wd > 0.5, $"{v2Wd:P0}");
 
-                var themaBild = ThemeFile.ForRestore(ThemeFile.ReadFile(dateiWd).Inhalt, "DaSi-Pruefung", null, rotBild, strecken, Array.Empty<DesignEintrag>());
+                var themaBild = ThemeFile.ForRestore(ThemeFile.ReadFile(dateiWd).Content, "DaSi-Pruefung", null, rotBild, strecken, Array.Empty<DesignEntry>());
                 var ersteDatei = dateiWd;
                 Check("echt: Windows wendet das Design mit dem Bild an (ist das aktuelle)", Apply(themaBild, 0, () => true));
                 Check("echt: zweites Anwenden unter neuem Namen, das fruehere DaSi-Design ist weg",
                     dateiWd != ersteDatei && File.Exists(dateiWd) && !File.Exists(ersteDatei));
                 UserWallpaper.SetImage(hgWurzel, hgEigen, rotBild, strecken, hgNutzer.ProfilePath);
-                var v3Wd = HintergrundEcht.ShareOverTime("Design + Bild", rot, 1, 3);
+                var v3Wd = WallpaperReal.ShareOverTime("Design + Bild", rot, 1, 3);
                 Check("echt: Design + Bild - der Desktop zeigt das Bild", v3Wd > 0.5, $"{v3Wd:P0}");
                 Restart("Design + Bild");
-                var v4Wd = HintergrundEcht.ShareOverTime("Design + Bild, nach dem Explorer-Neustart", rot, 1, 4);
+                var v4Wd = WallpaperReal.ShareOverTime("Design + Bild, nach dem Explorer-Neustart", rot, 1, 4);
                 Check("echt: Design + Bild - nach dem Explorer-Neustart noch da", v4Wd > 0.5, $"{v4Wd:P0}");
             }
             else
@@ -2589,34 +2589,34 @@ internal static partial class Program
             }
 
             // 6./7. The same through IDesktopWallpaper - the Settings app's interface.
-            Console.WriteLine($"   -- IDesktopWallpaper: {UserWallpaper.Schnittstelle.Snapshot() ?? "nicht erreichbar"} --");
+            Console.WriteLine($"   -- IDesktopWallpaper: {UserWallpaper.ExplorerApi.Snapshot() ?? "nicht erreichbar"} --");
             foreach (var abschalten in new[] { false, true })
             {
                 var was = abschalten ? "Farbe + Enable(false)" : "Farbe + SetWallpaper(\"\")";
                 UserWallpaper.SetImage(hgWurzel, hgEigen, rotBild, strecken, hgNutzer?.ProfilePath);
-                HintergrundEcht.IsVisible(rot);
+                WallpaperReal.IsVisible(rot);
                 try
                 {
                     UserWallpaper.WriteColor(hgWurzel, tuerkis);
-                    UserWallpaper.Schnittstelle.SetColor(tuerkis, abschalten);
-                    HintergrundEcht.ShareOverTime($"IDesktopWallpaper {was}", tuerkis, 1, 3);
+                    UserWallpaper.ExplorerApi.SetColor(tuerkis, abschalten);
+                    WallpaperReal.ShareOverTime($"IDesktopWallpaper {was}", tuerkis, 1, 3);
                     Restart(was);
-                    HintergrundEcht.ShareOverTime($"IDesktopWallpaper {was}, nach dem Explorer-Neustart", tuerkis, 1, 4, 8);
-                    HintergrundEcht.State("danach", hgWurzel, hgNutzer?.ProfilePath);
+                    WallpaperReal.ShareOverTime($"IDesktopWallpaper {was}, nach dem Explorer-Neustart", tuerkis, 1, 4, 8);
+                    WallpaperReal.State("danach", hgWurzel, hgNutzer?.ProfilePath);
                 }
                 catch (Exception ex) { Console.WriteLine($"         IDesktopWallpaper {was}: {ex.GetType().Name}: {ex.Message}"); }
                 finally
                 {
-                    if (abschalten) try { UserWallpaper.Schnittstelle.Enable(); } catch { }
+                    if (abschalten) try { UserWallpaper.ExplorerApi.Enable(); } catch { }
                 }
             }
             try
             {
-                UserWallpaper.Schnittstelle.SetImage(gruenBild, strecken);
-                HintergrundEcht.ShareOverTime("IDesktopWallpaper Bild", gruen, 1, 3);
+                UserWallpaper.ExplorerApi.SetImage(gruenBild, strecken);
+                WallpaperReal.ShareOverTime("IDesktopWallpaper Bild", gruen, 1, 3);
                 Restart("IDesktopWallpaper Bild");
-                HintergrundEcht.ShareOverTime("IDesktopWallpaper Bild, nach dem Explorer-Neustart", gruen, 1, 4, 8);
-                HintergrundEcht.State("danach", hgWurzel, hgNutzer?.ProfilePath);
+                WallpaperReal.ShareOverTime("IDesktopWallpaper Bild, nach dem Explorer-Neustart", gruen, 1, 4, 8);
+                WallpaperReal.State("danach", hgWurzel, hgNutzer?.ProfilePath);
             }
             catch (Exception ex) { Console.WriteLine($"         IDesktopWallpaper Bild: {ex.GetType().Name}: {ex.Message}"); }
         }
@@ -2624,10 +2624,10 @@ internal static partial class Program
         {
             try
             {
-                if (hgVorher.Bild is { } altBild && File.Exists(altBild))
+                if (hgVorher.Image is { } altBild && File.Exists(altBild))
                     UserWallpaper.SetImage(hgWurzel, hgEigen, altBild,
-                        new HintergrundEinstellung { Darstellung = hgVorher.Stil, Kacheln = hgVorher.Kacheln });
-                else if (Wallpaper.ReadColor(hgVorher.Farbe) is { } altFarbe)
+                        new WallpaperSetting { Style = hgVorher.Style, Tile = hgVorher.Tile });
+                else if (Wallpaper.ReadColor(hgVorher.Color) is { } altFarbe)
                     UserWallpaper.SetColor(hgWurzel, hgEigen, altFarbe);
             }
             catch { /* runner */ }
@@ -2640,47 +2640,47 @@ internal static partial class Program
 internal sealed class TestDesktop : IDesktopView
 {
     private readonly int _b, _h;
-    private readonly List<DesktopIcon> _symbole;
-    private int _aufrufe;
-    public (int NachAufruf, DesktopIcon Symbol)? SpaeterDazu;
-    public readonly List<string> Protokoll = new();
+    private readonly List<DesktopIcon> _icons;
+    private int _calls;
+    public (int AfterCall, DesktopIcon Icon)? AddedLater;
+    public readonly List<string> Log = new();
 
     public TestDesktop(int b, int h, bool autoAnordnen, bool raster, params DesktopIcon[] symbole)
     {
-        _b = b; _h = h; _symbole = symbole.ToList();
-        _auto = autoAnordnen; _raster = raster;
+        _b = b; _h = h; _icons = symbole.ToList();
+        _auto = autoAnordnen; _grid = raster;
     }
 
-    private bool _auto, _raster;
-    public (int Breite, int Hoehe) Size() => (_b, _h);
-    public bool AutomatischAnordnen { get => _auto; set { _auto = value; Protokoll.Add($"anordnen={value}"); } }
-    public bool AmRasterAusrichten { get => _raster; set { _raster = value; Protokoll.Add($"raster={value}"); } }
+    private bool _auto, _grid;
+    public (int Width, int Height) Size() => (_b, _h);
+    public bool AutoArrange { get => _auto; set { _auto = value; Log.Add($"anordnen={value}"); } }
+    public bool SnapToGrid { get => _grid; set { _grid = value; Log.Add($"raster={value}"); } }
 
     public IReadOnlyList<DesktopIcon> Icons()
     {
-        _aufrufe++;
-        if (SpaeterDazu is { } d && _aufrufe > d.NachAufruf && !_symbole.Contains(d.Symbol)) _symbole.Add(d.Symbol);
-        return _symbole.ToList();
+        _calls++;
+        if (AddedLater is { } d && _calls > d.AfterCall && !_icons.Contains(d.Icon)) _icons.Add(d.Icon);
+        return _icons.ToList();
     }
 
-    public void Refresh() => Protokoll.Add("aktualisieren");
+    public void Refresh() => Log.Add("aktualisieren");
 
-    public void Add(DesktopIcon symbol) => _symbole.Add(symbol);
+    public void Add(DesktopIcon symbol) => _icons.Add(symbol);
 
     public void Set(int index, int x, int y)
     {
-        Protokoll.Add($"setzen {_symbole[index].Name}");
-        _symbole[index] = _symbole[index] with { X = x, Y = y };
+        Log.Add($"setzen {_icons[index].Name}");
+        _icons[index] = _icons[index] with { X = x, Y = y };
     }
 
-    public (int, int) PositionOf(string name) => _symbole.First(s => s.Name == name) is var s ? (s.X, s.Y) : (-1, -1);
+    public (int, int) PositionOf(string name) => _icons.First(s => s.Name == name) is var s ? (s.X, s.Y) : (-1, -1);
 
     public void Dispose() { }
 }
 
 /// <summary>For the real wallpaper test: single-color images and what is visible on screen.</summary>
 [System.Runtime.Versioning.SupportedOSPlatform("windows")]
-internal static class HintergrundEcht
+internal static class WallpaperReal
 {
     public static void SolidColorPng(string pfad, (byte R, byte G, byte B) f)
     {
@@ -2827,41 +2827,41 @@ internal static class HintergrundEcht
     }
 
     /// <summary>The design values from a user's backup (Windows 11, dark, accent color #0078D4).</summary>
-    public static List<DesignEintrag> UserTheme() => new()
+    public static List<DesignEntry> UserTheme() => new()
     {
-            new() { Gruppe = @"Farben", Schluessel = @"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize", Name = @"SystemUsesLightTheme", Typ = @"DWord", Wert = @"0" },
-            new() { Gruppe = @"Farben", Schluessel = @"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize", Name = @"AppsUseLightTheme", Typ = @"DWord", Wert = @"0" },
-            new() { Gruppe = @"Farben", Schluessel = @"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize", Name = @"EnableTransparency", Typ = @"DWord", Wert = @"1" },
-            new() { Gruppe = @"Farben", Schluessel = @"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize", Name = @"ColorPrevalence", Typ = @"DWord", Wert = @"0" },
-            new() { Gruppe = @"Akzentfarbe", Schluessel = @"Software\Microsoft\Windows\CurrentVersion\Explorer\Accent", Name = @"AccentPalette", Typ = @"Binary", Wert = @"mev/AEzC/wAAkfgAAHjUAABnwAAAPpIAABpoAPdjDAA=" },
-            new() { Gruppe = @"Akzentfarbe", Schluessel = @"Software\Microsoft\Windows\CurrentVersion\Explorer\Accent", Name = @"AccentColorMenu", Typ = @"DWord", Wert = @"-2852864" },
-            new() { Gruppe = @"Akzentfarbe", Schluessel = @"Software\Microsoft\Windows\CurrentVersion\Explorer\Accent", Name = @"StartColorMenu", Typ = @"DWord", Wert = @"-4167936" },
-            new() { Gruppe = @"Akzentfarbe", Schluessel = @"Software\Microsoft\Windows\DWM", Name = @"AccentColor", Typ = @"DWord", Wert = @"-2852864" },
-            new() { Gruppe = @"Akzentfarbe", Schluessel = @"Software\Microsoft\Windows\DWM", Name = @"ColorizationColor", Typ = @"DWord", Wert = @"-1006602028" },
-            new() { Gruppe = @"Akzentfarbe", Schluessel = @"Software\Microsoft\Windows\DWM", Name = @"ColorizationAfterglow", Typ = @"DWord", Wert = @"-1006602028" },
-            new() { Gruppe = @"Akzentfarbe", Schluessel = @"Software\Microsoft\Windows\DWM", Name = @"ColorPrevalence", Typ = @"DWord", Wert = @"0" },
-            new() { Gruppe = @"Mauszeiger", Schluessel = @"Control Panel\Cursors", Name = @"", Typ = @"String", Wert = @"Windows-Voreinstellung" },
-            new() { Gruppe = @"Mauszeiger", Schluessel = @"Control Panel\Cursors", Name = @"Scheme Source", Typ = @"DWord", Wert = @"2" },
-            new() { Gruppe = @"Mauszeiger", Schluessel = @"Control Panel\Cursors", Name = @"CursorBaseSize", Typ = @"DWord", Wert = @"32" },
-            new() { Gruppe = @"Mauszeiger", Schluessel = @"Control Panel\Cursors", Name = @"Arrow", Typ = @"String", Wert = @"C:\WINDOWS\cursors\aero_arrow.cur" },
-            new() { Gruppe = @"Mauszeiger", Schluessel = @"Control Panel\Cursors", Name = @"Help", Typ = @"String", Wert = @"C:\WINDOWS\cursors\aero_helpsel.cur" },
-            new() { Gruppe = @"Mauszeiger", Schluessel = @"Control Panel\Cursors", Name = @"AppStarting", Typ = @"String", Wert = @"C:\WINDOWS\cursors\aero_working.ani" },
-            new() { Gruppe = @"Mauszeiger", Schluessel = @"Control Panel\Cursors", Name = @"Wait", Typ = @"String", Wert = @"C:\WINDOWS\cursors\aero_busy.ani" },
-            new() { Gruppe = @"Mauszeiger", Schluessel = @"Control Panel\Cursors", Name = @"Crosshair", Typ = @"String", Wert = @"" },
-            new() { Gruppe = @"Mauszeiger", Schluessel = @"Control Panel\Cursors", Name = @"IBeam", Typ = @"String", Wert = @"" },
-            new() { Gruppe = @"Mauszeiger", Schluessel = @"Control Panel\Cursors", Name = @"NWPen", Typ = @"String", Wert = @"C:\WINDOWS\cursors\aero_pen.cur" },
-            new() { Gruppe = @"Mauszeiger", Schluessel = @"Control Panel\Cursors", Name = @"No", Typ = @"String", Wert = @"C:\WINDOWS\cursors\aero_unavail.cur" },
-            new() { Gruppe = @"Mauszeiger", Schluessel = @"Control Panel\Cursors", Name = @"SizeNS", Typ = @"String", Wert = @"C:\WINDOWS\cursors\aero_ns.cur" },
-            new() { Gruppe = @"Mauszeiger", Schluessel = @"Control Panel\Cursors", Name = @"SizeWE", Typ = @"String", Wert = @"C:\WINDOWS\cursors\aero_ew.cur" },
-            new() { Gruppe = @"Mauszeiger", Schluessel = @"Control Panel\Cursors", Name = @"SizeNWSE", Typ = @"String", Wert = @"C:\WINDOWS\cursors\aero_nwse.cur" },
-            new() { Gruppe = @"Mauszeiger", Schluessel = @"Control Panel\Cursors", Name = @"SizeNESW", Typ = @"String", Wert = @"C:\WINDOWS\cursors\aero_nesw.cur" },
-            new() { Gruppe = @"Mauszeiger", Schluessel = @"Control Panel\Cursors", Name = @"SizeAll", Typ = @"String", Wert = @"C:\WINDOWS\cursors\aero_move.cur" },
-            new() { Gruppe = @"Mauszeiger", Schluessel = @"Control Panel\Cursors", Name = @"UpArrow", Typ = @"String", Wert = @"C:\WINDOWS\cursors\aero_up.cur" },
-            new() { Gruppe = @"Mauszeiger", Schluessel = @"Control Panel\Cursors", Name = @"Hand", Typ = @"String", Wert = @"C:\WINDOWS\cursors\aero_link.cur" },
-            new() { Gruppe = @"Taskleiste", Schluessel = @"Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced", Name = @"ShowTaskViewButton", Typ = @"DWord", Wert = @"0" },
-            new() { Gruppe = @"Taskleiste", Schluessel = @"Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced", Name = @"TaskbarSmallIcons", Typ = @"DWord", Wert = @"0" },
-            new() { Gruppe = @"Taskleiste", Schluessel = @"Software\Microsoft\Windows\CurrentVersion\Search", Name = @"SearchboxTaskbarMode", Typ = @"DWord", Wert = @"0" },
-            new() { Gruppe = @"Start", Schluessel = @"Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced", Name = @"Start_IrisRecommendations", Typ = @"DWord", Wert = @"0" },
+            new() { Group = @"Farben", Key = @"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize", Name = @"SystemUsesLightTheme", Kind = @"DWord", Value = @"0" },
+            new() { Group = @"Farben", Key = @"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize", Name = @"AppsUseLightTheme", Kind = @"DWord", Value = @"0" },
+            new() { Group = @"Farben", Key = @"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize", Name = @"EnableTransparency", Kind = @"DWord", Value = @"1" },
+            new() { Group = @"Farben", Key = @"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize", Name = @"ColorPrevalence", Kind = @"DWord", Value = @"0" },
+            new() { Group = @"Akzentfarbe", Key = @"Software\Microsoft\Windows\CurrentVersion\Explorer\Accent", Name = @"AccentPalette", Kind = @"Binary", Value = @"mev/AEzC/wAAkfgAAHjUAABnwAAAPpIAABpoAPdjDAA=" },
+            new() { Group = @"Akzentfarbe", Key = @"Software\Microsoft\Windows\CurrentVersion\Explorer\Accent", Name = @"AccentColorMenu", Kind = @"DWord", Value = @"-2852864" },
+            new() { Group = @"Akzentfarbe", Key = @"Software\Microsoft\Windows\CurrentVersion\Explorer\Accent", Name = @"StartColorMenu", Kind = @"DWord", Value = @"-4167936" },
+            new() { Group = @"Akzentfarbe", Key = @"Software\Microsoft\Windows\DWM", Name = @"AccentColor", Kind = @"DWord", Value = @"-2852864" },
+            new() { Group = @"Akzentfarbe", Key = @"Software\Microsoft\Windows\DWM", Name = @"ColorizationColor", Kind = @"DWord", Value = @"-1006602028" },
+            new() { Group = @"Akzentfarbe", Key = @"Software\Microsoft\Windows\DWM", Name = @"ColorizationAfterglow", Kind = @"DWord", Value = @"-1006602028" },
+            new() { Group = @"Akzentfarbe", Key = @"Software\Microsoft\Windows\DWM", Name = @"ColorPrevalence", Kind = @"DWord", Value = @"0" },
+            new() { Group = @"Mauszeiger", Key = @"Control Panel\Cursors", Name = @"", Kind = @"String", Value = @"Windows-Voreinstellung" },
+            new() { Group = @"Mauszeiger", Key = @"Control Panel\Cursors", Name = @"Scheme Source", Kind = @"DWord", Value = @"2" },
+            new() { Group = @"Mauszeiger", Key = @"Control Panel\Cursors", Name = @"CursorBaseSize", Kind = @"DWord", Value = @"32" },
+            new() { Group = @"Mauszeiger", Key = @"Control Panel\Cursors", Name = @"Arrow", Kind = @"String", Value = @"C:\WINDOWS\cursors\aero_arrow.cur" },
+            new() { Group = @"Mauszeiger", Key = @"Control Panel\Cursors", Name = @"Help", Kind = @"String", Value = @"C:\WINDOWS\cursors\aero_helpsel.cur" },
+            new() { Group = @"Mauszeiger", Key = @"Control Panel\Cursors", Name = @"AppStarting", Kind = @"String", Value = @"C:\WINDOWS\cursors\aero_working.ani" },
+            new() { Group = @"Mauszeiger", Key = @"Control Panel\Cursors", Name = @"Wait", Kind = @"String", Value = @"C:\WINDOWS\cursors\aero_busy.ani" },
+            new() { Group = @"Mauszeiger", Key = @"Control Panel\Cursors", Name = @"Crosshair", Kind = @"String", Value = @"" },
+            new() { Group = @"Mauszeiger", Key = @"Control Panel\Cursors", Name = @"IBeam", Kind = @"String", Value = @"" },
+            new() { Group = @"Mauszeiger", Key = @"Control Panel\Cursors", Name = @"NWPen", Kind = @"String", Value = @"C:\WINDOWS\cursors\aero_pen.cur" },
+            new() { Group = @"Mauszeiger", Key = @"Control Panel\Cursors", Name = @"No", Kind = @"String", Value = @"C:\WINDOWS\cursors\aero_unavail.cur" },
+            new() { Group = @"Mauszeiger", Key = @"Control Panel\Cursors", Name = @"SizeNS", Kind = @"String", Value = @"C:\WINDOWS\cursors\aero_ns.cur" },
+            new() { Group = @"Mauszeiger", Key = @"Control Panel\Cursors", Name = @"SizeWE", Kind = @"String", Value = @"C:\WINDOWS\cursors\aero_ew.cur" },
+            new() { Group = @"Mauszeiger", Key = @"Control Panel\Cursors", Name = @"SizeNWSE", Kind = @"String", Value = @"C:\WINDOWS\cursors\aero_nwse.cur" },
+            new() { Group = @"Mauszeiger", Key = @"Control Panel\Cursors", Name = @"SizeNESW", Kind = @"String", Value = @"C:\WINDOWS\cursors\aero_nesw.cur" },
+            new() { Group = @"Mauszeiger", Key = @"Control Panel\Cursors", Name = @"SizeAll", Kind = @"String", Value = @"C:\WINDOWS\cursors\aero_move.cur" },
+            new() { Group = @"Mauszeiger", Key = @"Control Panel\Cursors", Name = @"UpArrow", Kind = @"String", Value = @"C:\WINDOWS\cursors\aero_up.cur" },
+            new() { Group = @"Mauszeiger", Key = @"Control Panel\Cursors", Name = @"Hand", Kind = @"String", Value = @"C:\WINDOWS\cursors\aero_link.cur" },
+            new() { Group = @"Taskleiste", Key = @"Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced", Name = @"ShowTaskViewButton", Kind = @"DWord", Value = @"0" },
+            new() { Group = @"Taskleiste", Key = @"Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced", Name = @"TaskbarSmallIcons", Kind = @"DWord", Value = @"0" },
+            new() { Group = @"Taskleiste", Key = @"Software\Microsoft\Windows\CurrentVersion\Search", Name = @"SearchboxTaskbarMode", Kind = @"DWord", Value = @"0" },
+            new() { Group = @"Start", Key = @"Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced", Name = @"Start_IrisRecommendations", Kind = @"DWord", Value = @"0" },
     };
 
     /// <summary>The most common colors on screen and in the desktop window.</summary>
@@ -2906,14 +2906,14 @@ internal static class HintergrundEcht
     public static void State(string wann, Microsoft.Win32.RegistryKey wurzel, string? profil)
     {
         var s = UserWallpaper.Read(wurzel);
-        var c = FarbeEcht.GetSysColor(1);
-        Console.WriteLine($"         [{wann}] Registry: Bild={s.Bild ?? "-"}, Farbe={s.Farbe}, Typ={s.Typ?.ToString() ?? "-"}, Stil={s.Stil ?? "-"}; "
+        var c = ColorReal.GetSysColor(1);
+        Console.WriteLine($"         [{wann}] Registry: Bild={s.Image ?? "-"}, Farbe={s.Color}, Typ={s.BackgroundType?.ToString() ?? "-"}, Stil={s.Style ?? "-"}; "
                           + $"Sitzungsfarbe #{c & 0xFF:X2}{(c >> 8) & 0xFF:X2}{(c >> 16) & 0xFF:X2}");
         try
         {
             var z = Wallpaper.Cache(profil);
             var fi = z is null ? null : new FileInfo(z);
-            using var d = wurzel.OpenSubKey(UserWallpaper.DesktopSchluessel);
+            using var d = wurzel.OpenSubKey(UserWallpaper.DesktopKey);
             Console.WriteLine($"         [{wann}] TranscodedWallpaper: {(fi is { Exists: true } ? $"{fi.Length} Bytes, {fi.LastWriteTime:HH:mm:ss}" : "fehlt")}, "
                               + $"TranscodedImageCache: {(d?.GetValue("TranscodedImageCache") is byte[] tc ? $"{tc.Length} Bytes" : "fehlt")}");
         }
@@ -2932,10 +2932,10 @@ internal static class HintergrundEcht
             Console.WriteLine($"         [{wann}] Blickpunkt EnabledState={sp?.GetValue("EnabledState")?.ToString() ?? "-"}; Design-Datei {design ?? "-"}: {auszug}");
         }
         catch (Exception ex) { Console.WriteLine($"         [{wann}] Blickpunkt/Design: {ex.Message}"); }
-        Console.WriteLine($"         [{wann}] IDesktopWallpaper: {UserWallpaper.Schnittstelle.Snapshot() ?? "nicht erreichbar"}");
+        Console.WriteLine($"         [{wann}] IDesktopWallpaper: {UserWallpaper.ExplorerApi.Snapshot() ?? "nicht erreichbar"}");
         try
         {
-            using var vd = wurzel.OpenSubKey(UserWallpaper.VirtuelleDesktopsSchluessel);
+            using var vd = wurzel.OpenSubKey(UserWallpaper.VirtualDesktopsKey);
             var namen = vd?.GetSubKeyNames() ?? Array.Empty<string>();
             Console.WriteLine($"         [{wann}] virtuelle Desktops: {(namen.Length == 0 ? "keine" : string.Join(", ", namen.Select(n =>
             {
@@ -2960,7 +2960,7 @@ internal static class HintergrundEcht
     }
 }
 
-internal static class FarbeEcht
+internal static class ColorReal
 {
     [System.Runtime.InteropServices.DllImport("user32.dll")]
     public static extern uint GetSysColor(int nIndex);

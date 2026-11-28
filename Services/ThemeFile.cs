@@ -22,11 +22,11 @@ namespace WindowsDaSiTool.Services;
 /// </summary>
 public static class ThemeFile
 {
-    public const string FarbenAbschnitt = @"Control Panel\Colors";
-    public const string DesktopAbschnitt = @"Control Panel\Desktop";
-    public const string ZeigerAbschnitt = @"Control Panel\Cursors";
-    public const string StilAbschnitt = "VisualStyles";
-    public const string DiashowAbschnitt = "Slideshow";
+    public const string ColorsSection = @"Control Panel\Colors";
+    public const string DesktopSection = @"Control Panel\Desktop";
+    public const string CursorsSection = @"Control Panel\Cursors";
+    public const string VisualStylesSection = "VisualStyles";
+    public const string SlideshowSection = "Slideshow";
 
     // ------------------------------------------------------------ Content
 
@@ -37,16 +37,16 @@ public static class ThemeFile
     /// "Wallpaper=" as "Windows Spotlight" when applying the theme.
     /// </summary>
     public static string ForColor(string inhalt, (byte R, byte G, byte B) farbe)
-        => RemoveSection(Set(inhalt, FarbenAbschnitt, "Background", Wallpaper.ColorText(farbe)), DiashowAbschnitt);
+        => RemoveSection(Set(inhalt, ColorsSection, "Background", Wallpaper.ColorText(farbe)), SlideshowSection);
 
     /// <summary>Image: record path, fit mode and edge color, no slideshow.</summary>
-    public static string ForImage(string inhalt, string pfad, HintergrundEinstellung? e)
+    public static string ForImage(string inhalt, string pfad, WallpaperSetting? e)
     {
-        var t = Set(inhalt, DesktopAbschnitt, "Wallpaper", pfad);
-        if (!string.IsNullOrWhiteSpace(e?.Darstellung)) t = Set(t, DesktopAbschnitt, "WallpaperStyle", e.Darstellung);
-        if (!string.IsNullOrWhiteSpace(e?.Kacheln)) t = Set(t, DesktopAbschnitt, "TileWallpaper", e.Kacheln);
-        if (Wallpaper.ReadColor(e?.Farbe) is { } rand) t = Set(t, FarbenAbschnitt, "Background", Wallpaper.ColorText(rand));
-        return RemoveSection(t, DiashowAbschnitt);
+        var t = Set(inhalt, DesktopSection, "Wallpaper", pfad);
+        if (!string.IsNullOrWhiteSpace(e?.Style)) t = Set(t, DesktopSection, "WallpaperStyle", e.Style);
+        if (!string.IsNullOrWhiteSpace(e?.Tile)) t = Set(t, DesktopSection, "TileWallpaper", e.Tile);
+        if (Wallpaper.ReadColor(e?.Color) is { } rand) t = Set(t, ColorsSection, "Background", Wallpaper.ColorText(rand));
+        return RemoveSection(t, SlideshowSection);
     }
 
     /// <summary>
@@ -54,39 +54,39 @@ public static class ThemeFile
     /// "automatic", mouse pointers. Only keys the file already has - what
     /// Windows does not keep there, it does not reset at sign-in either.
     /// </summary>
-    public static string ForDesign(string inhalt, IEnumerable<DesignEintrag> werte)
+    public static string ForDesign(string inhalt, IEnumerable<DesignEntry> werte)
     {
         var t = inhalt;
         foreach (var e in werte)
         {
             var name = e.Name;
-            if (e.Schluessel.EndsWith(@"Themes\Personalize", StringComparison.OrdinalIgnoreCase) && e.Typ == "DWord")
+            if (e.Key.EndsWith(@"Themes\Personalize", StringComparison.OrdinalIgnoreCase) && e.Kind == "DWord")
             {
-                var modus = e.Wert == "0" ? "Dark" : "Light";
-                if (name == "SystemUsesLightTheme") t = OnlyIfPresent(t, StilAbschnitt, "SystemMode", modus);
-                else if (name == "AppsUseLightTheme") t = OnlyIfPresent(t, StilAbschnitt, "AppMode", modus);
+                var modus = e.Value == "0" ? "Dark" : "Light";
+                if (name == "SystemUsesLightTheme") t = OnlyIfPresent(t, VisualStylesSection, "SystemMode", modus);
+                else if (name == "AppsUseLightTheme") t = OnlyIfPresent(t, VisualStylesSection, "AppMode", modus);
             }
-            else if (e.Schluessel.EndsWith(@"Windows\DWM", StringComparison.OrdinalIgnoreCase) && name == "ColorizationColor"
-                     && int.TryParse(e.Wert, NumberStyles.Integer, CultureInfo.InvariantCulture, out var farbe))
+            else if (e.Key.EndsWith(@"Windows\DWM", StringComparison.OrdinalIgnoreCase) && name == "ColorizationColor"
+                     && int.TryParse(e.Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out var farbe))
             {
-                t = OnlyIfPresent(t, StilAbschnitt, "ColorizationColor", "0X" + unchecked((uint)farbe).ToString("X8", CultureInfo.InvariantCulture));
+                t = OnlyIfPresent(t, VisualStylesSection, "ColorizationColor", "0X" + unchecked((uint)farbe).ToString("X8", CultureInfo.InvariantCulture));
             }
-            else if (string.Equals(e.Schluessel, @"Control Panel\Desktop", StringComparison.OrdinalIgnoreCase) && name == "AutoColorization")
+            else if (string.Equals(e.Key, @"Control Panel\Desktop", StringComparison.OrdinalIgnoreCase) && name == "AutoColorization")
             {
-                t = OnlyIfPresent(t, StilAbschnitt, "AutoColorization", e.Wert);
+                t = OnlyIfPresent(t, VisualStylesSection, "AutoColorization", e.Value);
             }
-            else if (string.Equals(e.Schluessel, @"Control Panel\Cursors", StringComparison.OrdinalIgnoreCase)
-                     && e.Typ is "String" or "ExpandString")
+            else if (string.Equals(e.Key, @"Control Panel\Cursors", StringComparison.OrdinalIgnoreCase)
+                     && e.Kind is "String" or "ExpandString")
             {
                 // The unnamed value (scheme name) is called "DefaultValue" in the file.
-                t = OnlyIfPresent(t, ZeigerAbschnitt, name.Length == 0 ? "DefaultValue" : name, e.Wert);
+                t = OnlyIfPresent(t, CursorsSection, name.Length == 0 ? "DefaultValue" : name, e.Value);
             }
         }
         return t;
     }
 
     /// <summary>If the file has no (usable) image for a solid color, this one - like the Settings app.</summary>
-    public const string Ersatzbild = @"%SystemRoot%\web\wallpaper\Windows\img0.jpg";
+    public const string FallbackImage = @"%SystemRoot%\web\wallpaper\Windows\img0.jpg";
 
     /// <summary>
     /// The theme file Windows should apply on restore: the user's current one
@@ -99,15 +99,15 @@ public static class ThemeFile
     /// theme (verified on Windows 11 25H2).
     /// </summary>
     public static string ForRestore(string vorlage, string anzeigename, (byte R, byte G, byte B)? farbe,
-                                               string? bild, HintergrundEinstellung? e, IEnumerable<DesignEintrag> werte)
+                                               string? bild, WallpaperSetting? e, IEnumerable<DesignEntry> werte)
     {
         var t = ForApplying(vorlage, anzeigename);
         if (farbe is { } f)
         {
             t = ForColor(t, f);
-            var b = Read(t, DesktopAbschnitt, "Wallpaper");
+            var b = Read(t, DesktopSection, "Wallpaper");
             if (string.IsNullOrWhiteSpace(b) || b.Contains("DesktopSpotlight", StringComparison.OrdinalIgnoreCase))
-                t = Set(t, DesktopAbschnitt, "Wallpaper", Ersatzbild);
+                t = Set(t, DesktopSection, "Wallpaper", FallbackImage);
         }
         else if (bild is not null)
         {
@@ -195,7 +195,7 @@ public static class ThemeFile
         return JoinLines(zeilen, umbruch, schlussUmbruch);
     }
 
-    private static (List<string> Zeilen, string Umbruch, bool SchlussUmbruch) SplitLines(string inhalt)
+    private static (List<string> Lines, string LineBreak, bool TrailingBreak) SplitLines(string inhalt)
     {
         var umbruch = inhalt.Contains("\r\n") ? "\r\n" : "\n";
         bool schluss = inhalt.EndsWith('\n');
@@ -208,7 +208,7 @@ public static class ThemeFile
         => string.Join(umbruch, zeilen) + (schlussUmbruch ? umbruch : "");
 
     /// <summary>[from, to): header line up to the next section; (-1, -1) if the section does not exist.</summary>
-    private static (int Von, int Bis) Section(List<string> zeilen, string abschnitt)
+    private static (int From, int To) Section(List<string> zeilen, string abschnitt)
     {
         int von = zeilen.FindIndex(z => string.Equals(z.Trim(), $"[{abschnitt}]", StringComparison.OrdinalIgnoreCase));
         if (von < 0) return (-1, -1);
@@ -233,7 +233,7 @@ public static class ThemeFile
     /// Reads the file together with its encoding: Windows usually writes theme
     /// files as UTF-16 with BOM, older or hand-made ones also as ANSI.
     /// </summary>
-    public static (string Inhalt, Encoding Kodierung) ReadFile(string pfad)
+    public static (string Content, Encoding Encoding) ReadFile(string pfad)
     {
         var bytes = File.ReadAllBytes(pfad);
         Encoding kodierung;

@@ -16,9 +16,9 @@ namespace WindowsDaSiTool.Services;
 public static class Shortcut
 {
     /// <summary>What the shortcut contains. Target is empty for shortcuts to shell objects (File Explorer).</summary>
-    public sealed record Inhalt(string Ziel, string Arbeitsordner, string Symbol, int SymbolIndex, string? AppId);
+    public sealed record Content(string Target, string WorkingDirectory, string IconPath, int IconIndex, string? AppId);
 
-    public static Inhalt? Read(string lnk)
+    public static Content? Read(string lnk)
     {
         try
         {
@@ -32,7 +32,7 @@ public static class Shortcut
                 link.GetWorkingDirectory(ordner, ordner.Capacity);
                 var symbol = new StringBuilder(1024);
                 link.GetIconLocation(symbol, symbol.Capacity, out var index);
-                return new Inhalt(ziel.ToString(), ordner.ToString(), symbol.ToString(), index, ReadAppId((IPropertyStore)link));
+                return new Content(ziel.ToString(), ordner.ToString(), symbol.ToString(), index, ReadAppId((IPropertyStore)link));
             }
             finally { Marshal.ReleaseComObject(link); }
         }
@@ -83,7 +83,7 @@ public static class Shortcut
 
     // ------------------------------------------------------------ App ID (System.AppUserModel.ID)
 
-    private static PROPERTYKEY AppIdSchluessel = new() { fmtid = new Guid("9F4C2855-9F79-4B39-A8D0-E1D42DE1D5F3"), pid = 5 };
+    private static PROPERTYKEY AppIdKey = new() { fmtid = new Guid("9F4C2855-9F79-4B39-A8D0-E1D42DE1D5F3"), pid = 5 };
     private const ushort VT_LPWSTR = 31;
 
     private static string? ReadAppId(IPropertyStore store)
@@ -91,7 +91,7 @@ public static class Shortcut
         var wert = new PROPVARIANT();
         try
         {
-            store.GetValue(ref AppIdSchluessel, out wert);
+            store.GetValue(ref AppIdKey, out wert);
             return wert.vt == VT_LPWSTR && wert.p != IntPtr.Zero ? Marshal.PtrToStringUni(wert.p) : null;
         }
         catch { return null; }
@@ -103,7 +103,7 @@ public static class Shortcut
         var wert = new PROPVARIANT { vt = VT_LPWSTR, p = Marshal.StringToCoTaskMemUni(id) };
         try
         {
-            store.SetValue(ref AppIdSchluessel, ref wert);
+            store.SetValue(ref AppIdKey, ref wert);
             store.Commit();
         }
         finally { PropVariantClear(ref wert); }

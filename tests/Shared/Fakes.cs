@@ -3,7 +3,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 
-namespace DaSiPruefung;
+namespace DaSiTesting;
 
 /// <summary>Shared helpers of both test projects.</summary>
 internal static class Fakes

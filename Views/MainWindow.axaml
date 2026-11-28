@@ -197,12 +197,12 @@
                                      changes the choice. -->
                                 <Border Grid.Row="4" Grid.Column="1" Classes="cardHost">
                                     <Grid ColumnDefinitions="*,Auto">
-                                        <CheckBox Classes="card" Content="{Binding TgLaufwerk}" IsChecked="{Binding SelLaufwerk}" IsEnabled="{Binding EnLaufwerk}" ToolTip.Tip="{Binding TipLaufwerk}" ToolTip.ShowOnDisabled="True"/>
+                                        <CheckBox Classes="card" Content="{Binding TgDrive}" IsChecked="{Binding SelDrive}" IsEnabled="{Binding EnDrive}" ToolTip.Tip="{Binding TipDrive}" ToolTip.ShowOnDisabled="True"/>
                                         <Button Grid.Column="1" Classes="secondary" Height="20" Padding="7,0" Margin="6,0,0,0" FontSize="11"
                                                 VerticalAlignment="Center" VerticalContentAlignment="Center"
-                                                Content="{Binding LaufwerkKnopf}" IsVisible="{Binding LaufwerkKnopfSichtbar}"
+                                                Content="{Binding DriveButtonText}" IsVisible="{Binding DriveButtonVisible}"
                                                 Command="{Binding ChangeDriveFoldersCommand}" IsEnabled="{Binding UiEnabled}"
-                                                ToolTip.Tip="{Binding TipLaufwerk}"/>
+                                                ToolTip.Tip="{Binding TipDrive}"/>
                                     </Grid>
                                 </Border>
 
@@ -218,9 +218,9 @@
                                             <WrapPanel.Resources>
                                                 <x:Double x:Key="CheckBoxMinHeight">21</x:Double>
                                             </WrapPanel.Resources>
-                                            <CheckBox Classes="subCard" Margin="0,0,14,0" Content="{Binding TgTeilDesign}" IsChecked="{Binding TeilDesign}" IsEnabled="{Binding EnTeilDesign}" ToolTip.Tip="{Binding TipTeilDesign}" ToolTip.ShowOnDisabled="True"/>
-                                            <CheckBox Classes="subCard" Margin="0,0,14,0" Content="{Binding TgTeilSymbole}" IsChecked="{Binding TeilSymbole}" IsEnabled="{Binding EnTeilSymbole}" ToolTip.Tip="{Binding TipTeilSymbole}" ToolTip.ShowOnDisabled="True"/>
-                                            <CheckBox Classes="subCard" Content="{Binding TgTeilScreenshot}" IsChecked="{Binding TeilScreenshot}" IsEnabled="{Binding EnTeilScreenshot}" ToolTip.Tip="{Binding TipTeilScreenshot}" ToolTip.ShowOnDisabled="True"/>
+                                            <CheckBox Classes="subCard" Margin="0,0,14,0" Content="{Binding TgPartDesign}" IsChecked="{Binding PartDesign}" IsEnabled="{Binding EnPartDesign}" ToolTip.Tip="{Binding TipPartDesign}" ToolTip.ShowOnDisabled="True"/>
+                                            <CheckBox Classes="subCard" Margin="0,0,14,0" Content="{Binding TgPartIcons}" IsChecked="{Binding PartIcons}" IsEnabled="{Binding EnPartIcons}" ToolTip.Tip="{Binding TipPartIcons}" ToolTip.ShowOnDisabled="True"/>
+                                            <CheckBox Classes="subCard" Content="{Binding TgPartScreenshot}" IsChecked="{Binding PartScreenshot}" IsEnabled="{Binding EnPartScreenshot}" ToolTip.Tip="{Binding TipPartScreenshot}" ToolTip.ShowOnDisabled="True"/>
                                         </WrapPanel>
                                     </Grid>
                                 </Border>

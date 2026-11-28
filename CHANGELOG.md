@@ -36,6 +36,14 @@ die Versionierung folgt [Semantic Versioning](https://semver.org/lang/de/).
   `tools/coverage.py`, `docs/RELEASING.md`. Unverändert bleiben die Ordner- und
   Dateinamen in einer Sicherung (`Benutzerprofil`, `C-Ordner`, `Design.json`,
   `Taskleiste.json` …) – ältere Sicherungen lassen sich weiter wiederherstellen.
+- Auch die übrigen deutschen Bezeichner sind englisch: Typen wie `DesignEntry`,
+  `WallpaperSetting` oder `BackupItem`, Eigenschaften, Felder, Konstanten, Enum-Werte,
+  Tupel-Feldnamen und der Namespace der Prüfhilfen (`DaSiTesting`). Was eine Sicherung
+  als JSON speichert, behält per `[JsonPropertyName]` seine bisherigen Namen
+  (`Rechner`, `Erstellt`, `Symbole`, `Anzeige` …). Eine neue Prüfung liest dazu
+  Sicherungsdateien von 1.2.8 und verlangt, dass sie Zeichen für Zeichen gleich
+  zurückgeschrieben werden. Sicherungen bleiben so in beide Richtungen lesbar: alte
+  mit der neuen Version, neue mit älteren Versionen.
 
 ---
 

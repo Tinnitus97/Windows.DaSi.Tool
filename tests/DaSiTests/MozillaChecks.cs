@@ -5,7 +5,7 @@ using System.IO;
 using System.Linq;
 using System.Runtime.InteropServices;
 using System.Runtime.Versioning;
-using DaSiPruefung;
+using DaSiTesting;
 using WindowsDaSiTool.Services;
 
 namespace DaSiTests;
@@ -20,14 +20,14 @@ namespace DaSiTests;
 internal static partial class Program
 {
     /// <summary>Like Firefox - only with a process name of its own, so no real Firefox is closed.</summary>
-    private static readonly AppEintrag Testfuchs =
-        new(Punkt.Firefox, "Testfuchs", @"AppData\Roaming\DaSiTest\Testfuchs", "dasi-testfuchs", "DaSi.Testfuchs", false);
+    private static readonly AppEntry TestFox =
+        new(BackupItem.Firefox, "Testfuchs", @"AppData\Roaming\DaSiTest\Testfuchs", "dasi-testfuchs", "DaSi.Testfuchs", false);
 
     private const string Fx64 = @"C:\Program Files\Mozilla Firefox";
     private const string Fx32 = @"C:\Program Files (x86)\Mozilla Firefox";
 
     /// <summary>profiles.ini as a PC with 32-bit Firefox writes it: two profiles, the newer one belongs to the installation.</summary>
-    private const string ProfilesIniAlt =
+    private const string ProfilesIniOld =
         "[InstallE7CF176E110C211B]\r\nDefault=Profiles/neu0abcd.default\r\nLocked=1\r\n\r\n"
         + "[Profile1]\r\nName=default\r\nIsRelative=1\r\nPath=Profiles/neu0abcd.default\r\n\r\n"
         + "[Profile0]\r\nName=uralt\r\nIsRelative=1\r\nPath=Profiles/alt0abcd.default\r\nDefault=1\r\n\r\n"
@@ -38,13 +38,13 @@ internal static partial class Program
     /// As at the user's: the default profile belongs - locked - to the 32-bit
     /// installation. A 64-bit Firefox must not take it over.
     /// </summary>
-    private const string ProfilesIniGesperrt =
+    private const string ProfilesIniLocked =
         "[InstallE7CF176E110C211B]\r\nDefault=Profiles/neu0abcd.default\r\nLocked=1\r\n\r\n"
         + "[Profile1]\r\nName=alt\r\nIsRelative=1\r\nPath=Profiles/alt0abcd.default\r\n\r\n"
         + "[Profile0]\r\nName=default-esr\r\nIsRelative=1\r\nPath=Profiles/neu0abcd.default\r\nDefault=1\r\n\r\n"
         + "[General]\r\nStartWithLastProfile=1\r\nVersion=2\r\n";
 
-    private static string MozillaData(string ordner, string profilesIni, params (string Profil, DateTime Benutzt)[] profile)
+    private static string MozillaData(string ordner, string profilesIni, params (string Profile, DateTime Used)[] profile)
     {
         Directory.CreateDirectory(ordner);
         File.WriteAllText(Path.Combine(ordner, "profiles.ini"), profilesIni);
@@ -66,7 +66,7 @@ internal static partial class Program
         // appear like this in profiles.ini of real computers; the others cover
         // every length (CityHash computes differently depending on the length) and
         // are checked against a real Firefox on the Windows runner.
-        var erwartet = new (string Pfad, string Schluessel)[]
+        var erwartet = new (string Path, string Key)[]
         {
             (Fx64, "308046B0AF4A39CB"),
             (Fx32, "E7CF176E110C211B"),
@@ -89,11 +89,11 @@ internal static partial class Program
 
         // The user's case: backup from the 32-bit Firefox, 64 bit here.
         var jetzt = DateTime.UtcNow;
-        var daten = MozillaData(Path.Combine(root, "mozilla", "fall"), ProfilesIniAlt,
+        var daten = MozillaData(Path.Combine(root, "mozilla", "fall"), ProfilesIniOld,
                                  ("neu0abcd.default", jetzt.AddDays(-1)), ("alt0abcd.default", jetzt.AddYears(-3)));
         var erg = MozillaProfile.Adjust(daten, new[] { Fx64 });
         var ini = MozillaProfile.Ini.Read(File.ReadAllText(Path.Combine(daten, "profiles.ini")));
-        Check("das Profil der alten Installation gewaehlt", erg.Profil == "Profiles/neu0abcd.default" && erg.Name == "default", erg.Profil);
+        Check("das Profil der alten Installation gewaehlt", erg.Profile == "Profiles/neu0abcd.default" && erg.Name == "default", erg.Profile);
         Check("Eintrag fuer das 64-Bit-Firefox: Profil, gesperrt",
             ini.Value("Install308046B0AF4A39CB", "Default") == "Profiles/neu0abcd.default" && ini.Value("Install308046B0AF4A39CB", "Locked") == "1");
         Check("Eintrag der alten Installation entfernt", ini.Value("InstallE7CF176E110C211B", "Default") is null);
@@ -104,22 +104,22 @@ internal static partial class Program
         Check("Zeilenende bleibt (CRLF)", File.ReadAllText(Path.Combine(daten, "profiles.ini")).Contains("\r\n"));
         var installs = MozillaProfile.Ini.Read(File.ReadAllText(Path.Combine(daten, "installs.ini")));
         Check("installs.ini: dieselbe Installation, nur der Schluessel als Name",
-            installs.Abschnitte.Count == 1 && installs.Value("308046B0AF4A39CB", "Default") == "Profiles/neu0abcd.default" && installs.Value("308046B0AF4A39CB", "Locked") == "1");
-        Check("alte und neue Installationen im Ergebnis", erg.AlteSchluessel.SequenceEqual(new[] { "E7CF176E110C211B" })
-            && erg.Neu.Single() == (Fx64, "308046B0AF4A39CB") && !erg.SchonPassend);
+            installs.Sections.Count == 1 && installs.Value("308046B0AF4A39CB", "Default") == "Profiles/neu0abcd.default" && installs.Value("308046B0AF4A39CB", "Locked") == "1");
+        Check("alte und neue Installationen im Ergebnis", erg.OldKeys.SequenceEqual(new[] { "E7CF176E110C211B" })
+            && erg.Current.Single() == (Fx64, "308046B0AF4A39CB") && !erg.AlreadyMatching);
 
         // The same installation as on the old PC: nothing new - "as before".
-        var gleich = MozillaData(Path.Combine(root, "mozilla", "gleich"), ProfilesIniAlt, ("neu0abcd.default", jetzt));
-        Check("gleiche Installation: schon passend", MozillaProfile.Adjust(gleich, new[] { Fx32 }).SchonPassend);
+        var gleich = MozillaData(Path.Combine(root, "mozilla", "gleich"), ProfilesIniOld, ("neu0abcd.default", jetzt));
+        Check("gleiche Installation: schon passend", MozillaProfile.Adjust(gleich, new[] { Fx32 }).AlreadyMatching);
 
         // Several installations (64 bit and user-only) - both get the profile.
-        var zwei = MozillaData(Path.Combine(root, "mozilla", "zwei"), ProfilesIniAlt, ("neu0abcd.default", jetzt));
+        var zwei = MozillaData(Path.Combine(root, "mozilla", "zwei"), ProfilesIniOld, ("neu0abcd.default", jetzt));
         var nurBenutzer = @"C:\Users\Anwender\AppData\Local\Mozilla Firefox";
         var ergZwei = MozillaProfile.Adjust(zwei, new[] { Fx64, nurBenutzer, Fx64 });
         var iniZwei = MozillaProfile.Ini.Read(File.ReadAllText(Path.Combine(zwei, "profiles.ini")));
         Check("zwei Installationen: beide eingetragen, doppelte einmal",
-            ergZwei.Neu.Count == 2 && iniZwei.Value("InstallC6B16A5DF0475837", "Default") == "Profiles/neu0abcd.default"
-            && iniZwei.Abschnitte.Count(a => a.Name.StartsWith("Install")) == 2);
+            ergZwei.Current.Count == 2 && iniZwei.Value("InstallC6B16A5DF0475837", "Default") == "Profiles/neu0abcd.default"
+            && iniZwei.Sections.Count(a => a.Name.StartsWith("Install")) == 2);
 
         // Several installations on the old PC with different profiles: the most recently used one.
         var mehrere = MozillaData(Path.Combine(root, "mozilla", "mehrere"),
@@ -127,50 +127,50 @@ internal static partial class Program
             + "[Profile0]\nName=a\nIsRelative=1\nPath=Profiles/alt0abcd.default\n\n[Profile1]\nName=b\nIsRelative=1\nPath=Profiles/neu0abcd.default\n\n[General]\nStartWithLastProfile=1\n",
             ("alt0abcd.default", jetzt), ("neu0abcd.default", jetzt.AddDays(-30)));
         Check("mehrere alte Installationen: das zuletzt benutzte Profil",
-            MozillaProfile.Adjust(mehrere, new[] { Fx64 }).Profil == "Profiles/alt0abcd.default");
+            MozillaProfile.Adjust(mehrere, new[] { Fx64 }).Profile == "Profiles/alt0abcd.default");
         Check("Zeilenende bleibt (LF)", !File.ReadAllText(Path.Combine(mehrere, "profiles.ini")).Contains('\r'));
 
         // Before Firefox 67: no installations, Default=1 decides.
         var vor67 = MozillaData(Path.Combine(root, "mozilla", "vor67"),
             "[General]\nStartWithLastProfile=1\n\n[Profile0]\nName=default\nIsRelative=1\nPath=Profiles/alt0abcd.default\nDefault=1\n\n[Profile1]\nName=test\nIsRelative=1\nPath=Profiles/neu0abcd.default\n",
             ("alt0abcd.default", jetzt.AddYears(-1)), ("neu0abcd.default", jetzt));
-        Check("vor Firefox 67: das Profil mit Default=1", MozillaProfile.Adjust(vor67, new[] { Fx64 }).Profil == "Profiles/alt0abcd.default");
+        Check("vor Firefox 67: das Profil mit Default=1", MozillaProfile.Adjust(vor67, new[] { Fx64 }).Profile == "Profiles/alt0abcd.default");
 
         // Neither an installation nor Default=1: the most recently used one.
         var ohne = MozillaData(Path.Combine(root, "mozilla", "ohne"),
             "; von Hand bearbeitet\n[Profile0]\nName=a\nIsRelative=1\nPath=Profiles/alt0abcd.default\nunsinn ohne Gleichheitszeichen\n\n[Profile1]\nName=b\nIsRelative=1\nPath=Profiles/neu0abcd.default\n",
             ("alt0abcd.default", jetzt.AddYears(-1)), ("neu0abcd.default", jetzt));
-        Check("ohne Standard: das zuletzt benutzte Profil", MozillaProfile.Adjust(ohne, new[] { Fx64 }).Profil == "Profiles/neu0abcd.default");
+        Check("ohne Standard: das zuletzt benutzte Profil", MozillaProfile.Adjust(ohne, new[] { Fx64 }).Profile == "Profiles/neu0abcd.default");
 
         // Absolute profile path (IsRelative=0).
         var absolutOrdner = Path.Combine(root, "mozilla", "woanders", "profil");
         WriteFile(Path.Combine(absolutOrdner, "prefs.js"));
         var absolut = MozillaData(Path.Combine(root, "mozilla", "absolut"),
             $"[Profile0]\nName=extern\nIsRelative=0\nPath={absolutOrdner}\nDefault=1\n");
-        Check("absoluter Profilpfad", MozillaProfile.Adjust(absolut, new[] { Fx64 }).Profil == absolutOrdner);
+        Check("absoluter Profilpfad", MozillaProfile.Adjust(absolut, new[] { Fx64 }).Profile == absolutOrdner);
 
         // No Firefox on this PC: register no installation, but make the profile
         // the default - Firefox takes it over at first start.
-        var keiner = MozillaData(Path.Combine(root, "mozilla", "keiner"), ProfilesIniAlt, ("neu0abcd.default", jetzt));
+        var keiner = MozillaData(Path.Combine(root, "mozilla", "keiner"), ProfilesIniOld, ("neu0abcd.default", jetzt));
         var ergKeiner = MozillaProfile.Adjust(keiner, Array.Empty<string>());
         var iniKeiner = MozillaProfile.Ini.Read(File.ReadAllText(Path.Combine(keiner, "profiles.ini")));
         Check("keine Installation: keine Eintraege, installs.ini weg, Profil Standard",
-            ergKeiner.Neu.Count == 0 && !ergKeiner.SchonPassend && !iniKeiner.Abschnitte.Any(a => a.Name.StartsWith("Install"))
+            ergKeiner.Current.Count == 0 && !ergKeiner.AlreadyMatching && !iniKeiner.Sections.Any(a => a.Name.StartsWith("Install"))
             && !File.Exists(Path.Combine(keiner, "installs.ini")) && iniKeiner.Value("Profile1", "Default") == "1");
         File.Delete(Path.Combine(keiner, "profiles.ini"));
-        Check("keine profiles.ini: nichts zu tun", MozillaProfile.Adjust(keiner, new[] { Fx64 }).Profil is null);
+        Check("keine profiles.ini: nichts zu tun", MozillaProfile.Adjust(keiner, new[] { Fx64 }).Profile is null);
 
         // The profile is missing from the data folder: touch nothing.
-        var leer = MozillaData(Path.Combine(root, "mozilla", "leer"), ProfilesIniAlt);
+        var leer = MozillaData(Path.Combine(root, "mozilla", "leer"), ProfilesIniOld);
         var vorher = File.ReadAllText(Path.Combine(leer, "profiles.ini"));
         var ergLeer = MozillaProfile.Adjust(leer, new[] { Fx64 });
-        Check("Profilordner fehlt: unveraendert", ergLeer.Profil is null && ergLeer.AlteSchluessel.Count == 1
+        Check("Profilordner fehlt: unveraendert", ergLeer.Profile is null && ergLeer.OldKeys.Count == 1
             && File.ReadAllText(Path.Combine(leer, "profiles.ini")) == vorher);
     }
 
     /// <summary>Like Thunderbird - a process name of its own, so no real Thunderbird is closed.</summary>
-    private static readonly AppEintrag Testvogel =
-        new(Punkt.Thunderbird, "Testvogel", @"AppData\Roaming\DaSiTest\Testvogel", "dasi-testvogel", "DaSi.Testvogel", false);
+    private static readonly AppEntry TestBird =
+        new(BackupItem.Thunderbird, "Testvogel", @"AppData\Roaming\DaSiTest\Testvogel", "dasi-testvogel", "DaSi.Testvogel", false);
 
     /// <summary>An installation folder with application.ini, the way Firefox creates it.</summary>
     private static string FakeInstallation(string ordner, string version, string buildId)
@@ -190,14 +190,14 @@ internal static partial class Program
         Console.WriteLine("\n== Firefox/Thunderbird: Fassung, Pfade, Mails ausserhalb ==");
         Check("LastVersion zerlegen", MozillaProfile.LastVersion("146.0.1_20261120123456/20261120123456") == ("146.0.1", "20261120123456")
             && MozillaProfile.LastVersion("146.0") == ("146.0", "") && MozillaProfile.LastVersion(null) is null && MozillaProfile.LastVersion(" ") is null);
-        MozillaProfile.Abstand V(string p, string i, string pb = "1", string ib = "1") => MozillaProfile.Compare((p, pb), (i, ib));
-        Check("Fassung: Profil etwas neuer (146.0.1 / 146.0)", V("146.0.1", "146.0") == MozillaProfile.Abstand.Neuer);
-        Check("Fassung: Profil aelter oder gleich", V("146.0", "146.0.1") == MozillaProfile.Abstand.Passt && V("146.0", "146.0") == MozillaProfile.Abstand.Passt);
-        Check("Fassung: neuere Hauptversion", V("147.0", "146.0.1") == MozillaProfile.Abstand.VielNeuer && V("140.0", "128.5.0esr") == MozillaProfile.Abstand.VielNeuer);
-        Check("Fassung: gleiche Version, neuere BuildID", V("146.0", "146.0", "20261121000000", "20261120000000") == MozillaProfile.Abstand.Neuer
-            && V("146.0", "146.0", "20261119000000", "20261120000000") == MozillaProfile.Abstand.Passt);
-        Check("Fassung: Beta gegen fertige Fassung", V("147.0b3", "147.0") == MozillaProfile.Abstand.Passt && V("147.0", "147.0b3") == MozillaProfile.Abstand.Neuer);
-        Check("Fassung: ESR", V("128.5.0esr", "128.6.0esr") == MozillaProfile.Abstand.Passt && V("128.6.0esr", "128.5.0esr") == MozillaProfile.Abstand.Neuer);
+        MozillaProfile.VersionGap V(string p, string i, string pb = "1", string ib = "1") => MozillaProfile.Compare((p, pb), (i, ib));
+        Check("Fassung: Profil etwas neuer (146.0.1 / 146.0)", V("146.0.1", "146.0") == MozillaProfile.VersionGap.Newer);
+        Check("Fassung: Profil aelter oder gleich", V("146.0", "146.0.1") == MozillaProfile.VersionGap.Fits && V("146.0", "146.0") == MozillaProfile.VersionGap.Fits);
+        Check("Fassung: neuere Hauptversion", V("147.0", "146.0.1") == MozillaProfile.VersionGap.MuchNewer && V("140.0", "128.5.0esr") == MozillaProfile.VersionGap.MuchNewer);
+        Check("Fassung: gleiche Version, neuere BuildID", V("146.0", "146.0", "20261121000000", "20261120000000") == MozillaProfile.VersionGap.Newer
+            && V("146.0", "146.0", "20261119000000", "20261120000000") == MozillaProfile.VersionGap.Fits);
+        Check("Fassung: Beta gegen fertige Fassung", V("147.0b3", "147.0") == MozillaProfile.VersionGap.Fits && V("147.0", "147.0b3") == MozillaProfile.VersionGap.Newer);
+        Check("Fassung: ESR", V("128.5.0esr", "128.6.0esr") == MozillaProfile.VersionGap.Fits && V("128.6.0esr", "128.5.0esr") == MozillaProfile.VersionGap.Newer);
 
         var inst = FakeInstallation(Path.Combine(root, "mozpflege", "inst"), "146.0", "20261110094521");
         Check("installierte Fassung aus application.ini", MozillaProfile.InstalledVersion(inst) == ("146.0", "20261110094521")
@@ -240,8 +240,8 @@ internal static partial class Program
             + "user_pref(\"mail.server.server2.directory\", \"D:\\\\Mail\\\\Local Folders\");\n"
             + "user_pref(\"mail.server.server3.directory\", \"\");\n");
         var aussen = MozillaProfile.MailFoldersOutside(tb);
-        Check("Mails ausserhalb: nur das Konto auf D:", aussen.Count == 1 && aussen[0] == new MozillaProfile.Postfach("server2", @"D:\Mail\Local Folders")
-            || !OperatingSystem.IsWindows() && aussen.Any(a => a.Ordner == @"D:\Mail\Local Folders"), string.Join(", ", aussen));
+        Check("Mails ausserhalb: nur das Konto auf D:", aussen.Count == 1 && aussen[0] == new MozillaProfile.Mailbox("server2", @"D:\Mail\Local Folders")
+            || !OperatingSystem.IsWindows() && aussen.Any(a => a.Folder == @"D:\Mail\Local Folders"), string.Join(", ", aussen));
         Check("Mails ausserhalb: ohne prefs.js keine", MozillaProfile.MailFoldersOutside(inst).Count == 0);
         var verlegtNach = Path.Combine(tb, "Mail", "Extern-server2");
         Check("Postfach verlegen: absolut und relativ eingetragen", MozillaProfile.MoveMailFolder(tb, "server2", verlegtNach)
@@ -250,60 +250,60 @@ internal static partial class Program
         Check("Postfach verlegen: unbekanntes Konto, keine prefs.js", !MozillaProfile.MoveMailFolder(tb, "server9", verlegtNach) && !MozillaProfile.MoveMailFolder(inst, "server2", verlegtNach));
 
         // Profile folder according to profiles.ini.
-        var daten = MozillaData(Path.Combine(root, "mozpflege", "daten"), ProfilesIniAlt, ("neu0abcd.default", DateTime.UtcNow));
+        var daten = MozillaData(Path.Combine(root, "mozpflege", "daten"), ProfilesIniOld, ("neu0abcd.default", DateTime.UtcNow));
         Check("Profilordner laut profiles.ini (nur vorhandene)", MozillaProfile.ProfileFolders(daten).Count == 1
             && MozillaProfile.ProfileFolders(daten)[0].EndsWith("neu0abcd.default") && MozillaProfile.ProfileFolders(inst).Count == 0);
     }
 
     /// <summary>Restore Firefox through the service - with the winget fake and fixed installation folders.</summary>
-    private static void MozillaServiceCheck(string basis, Func<string, BackupService> dienst, Protokoll log, string szenario)
+    private static void MozillaServiceCheck(string basis, Func<string, BackupService> dienst, CapturedLog log, string szenario)
     {
         Console.WriteLine("\n== Sicherungsdienst: Firefox-Profil einer anderen Installation ==");
         // "already installed" - otherwise every run would wait to see whether the installer starts the program.
-        Fakes.WriteScenario(szenario, Scenario(("install.*.code", WingetErrors.SchonInstalliert.ToString())));
+        Fakes.WriteScenario(szenario, Scenario(("install.*.code", WingetErrors.AlreadyInstalled.ToString())));
         var sicherung = dienst(basis).BackupPath;
-        var gesichert = Path.Combine(sicherung, Testfuchs.BackupOrdner);
-        MozillaData(gesichert, ProfilesIniAlt, ("neu0abcd.default", DateTime.UtcNow), ("alt0abcd.default", DateTime.UtcNow.AddYears(-3)));
+        var gesichert = Path.Combine(sicherung, TestFox.BackupFolder);
+        MozillaData(gesichert, ProfilesIniOld, ("neu0abcd.default", DateTime.UtcNow), ("alt0abcd.default", DateTime.UtcNow.AddYears(-3)));
         var ziel = Path.Combine(basis, "Fuchs-Anwender");
 
         var d = dienst(ziel);
-        d.TestInstallationen = new List<string> { Fx64 };
+        d.TestInstallations = new List<string> { Fx64 };
         log.Clear();
-        d.RestoreAppProfile(Testfuchs).Wait();
-        var daten = AppCatalog.PathIn(ziel, Testfuchs.ProfilRel);
+        d.RestoreAppProfile(TestFox).Wait();
+        var daten = AppCatalog.PathIn(ziel, TestFox.ProfileRel);
         var ini = MozillaProfile.Ini.Read(File.ReadAllText(Path.Combine(daten, "profiles.ini")));
         Check("Dienst: Profil zurueck und Standard des 64-Bit-Firefox",
             log.Has("[ERFOLG] Testfuchs Profil wiederhergestellt") && ini.Value("Install308046B0AF4A39CB", "Default") == "Profiles/neu0abcd.default", log.Text);
         Check("Dienst: Protokoll nennt Profil, neuen und alten Ort",
             log.Has($"[INFO] Testfuchs: Profil \"default\" (Profiles/neu0abcd.default) ist jetzt Standard für {Fx64}. Auf dem alten PC lief Testfuchs aus {Fx32}"), log.Text);
-        Check("Sicherung selbst bleibt unveraendert", File.ReadAllText(Path.Combine(gesichert, "profiles.ini")) == ProfilesIniAlt);
+        Check("Sicherung selbst bleibt unveraendert", File.ReadAllText(Path.Combine(gesichert, "profiles.ini")) == ProfilesIniOld);
         // No "App Paths" entry (uninstalling a parallel ESR version removes it,
         // for instance), but the program is in the program folder.
         Check("Dienst: im Programmordner gefunden - kein winget", log.Has("[INFO] Testfuchs ist bereits installiert.") && !log.Has("via Winget"), log.Text);
 
-        d.TestInstallationen = new List<string> { Fx32 };
+        d.TestInstallations = new List<string> { Fx32 };
         log.Clear();
-        d.RestoreAppProfile(Testfuchs).Wait();
+        d.RestoreAppProfile(TestFox).Wait();
         Check("Dienst: gleiche Installation wie vorher", log.Has($"ist Standard für {Fx32} - wie auf dem alten PC"), log.Text);
 
-        d.TestInstallationen = new List<string>();
+        d.TestInstallations = new List<string>();
         log.Clear();
-        d.RestoreAppProfile(Testfuchs).Wait();
+        d.RestoreAppProfile(TestFox).Wait();
         Check("Dienst: nicht installiert - Profil trotzdem Standard", log.Has("[WARNUNG] Testfuchs ist auf diesem PC nicht installiert. Das Profil \"default\""), log.Text);
         Check("Dienst: nicht installiert - erst winget versucht", log.Has("Versuche, Testfuchs via Winget zu installieren"), log.Text);
 
         // Without profiles.ini in the backup.
         File.Move(Path.Combine(gesichert, "profiles.ini"), Path.Combine(gesichert, "profiles.bak"));
         log.Clear();
-        d.RestoreAppProfile(Testfuchs).Wait();
+        d.RestoreAppProfile(TestFox).Wait();
         Check("Dienst: ohne profiles.ini - Hinweis", log.Has("[WARNUNG] Testfuchs: In der Sicherung steht kein Profil in profiles.ini"), log.Text);
         File.Move(Path.Combine(gesichert, "profiles.bak"), Path.Combine(gesichert, "profiles.ini"));
 
         // Writing fails (a folder sits where the temporary file should be).
         Directory.CreateDirectory(Path.Combine(gesichert, "profiles.ini.dasi"));
-        d.TestInstallationen = new List<string> { Fx64 };
+        d.TestInstallations = new List<string> { Fx64 };
         log.Clear();
-        d.RestoreAppProfile(Testfuchs).Wait();
+        d.RestoreAppProfile(TestFox).Wait();
         Check("Dienst: Eintragen scheitert - Fehler mit Abhilfe", log.Has("[FEHLER] Testfuchs: Das Profil ließ sich nicht als Standard eintragen") && log.Has("-P"), log.Text);
         Directory.Delete(Path.Combine(gesichert, "profiles.ini.dasi"));
 
@@ -314,9 +314,9 @@ internal static partial class Program
             + "user_pref(\"browser.cache.disk.parent_directory\", \"C:\\\\Users\\\\Besitzer\\\\AppData\\\\Local\\\\Mozilla\");\n");
         File.WriteAllText(Path.Combine(profilDaten, "compatibility.ini"), "[Compatibility]\r\nLastVersion=146.0.1_20261120123456/20261120123456\r\n");
         var instHier = FakeInstallation(Path.Combine(basis, "Programme", "Testfuchs"), "146.0", "20261110094521");
-        d.TestInstallationen = new List<string> { instHier };
+        d.TestInstallations = new List<string> { instHier };
         log.Clear();
-        d.RestoreAppProfile(Testfuchs).Wait();
+        d.RestoreAppProfile(TestFox).Wait();
         var prefsZiel = File.ReadAllText(Path.Combine(daten, "Profiles", "neu0abcd.default", "prefs.js"));
         Check("Dienst: Pfade des alten Benutzers aufs gewaehlte Profil umgestellt",
             log.Has("[INFO] Testfuchs: 2 Einstellungen in neu0abcd.default\\prefs.js zeigten auf den Benutzerordner des alten PCs (C:\\Users\\Besitzer)")
@@ -325,19 +325,19 @@ internal static partial class Program
             !log.Has("lief zuletzt mit") && File.Exists(Path.Combine(daten, "Profiles", "neu0abcd.default", "compatibility.ini")), log.Text);
         File.WriteAllText(Path.Combine(profilDaten, "compatibility.ini"), "[Compatibility]\r\nLastVersion=147.0_20261201000000/20261201000000\r\n");
         log.Clear();
-        d.RestoreAppProfile(Testfuchs).Wait();
+        d.RestoreAppProfile(TestFox).Wait();
         Check("Dienst: neuere Hauptversion - Fehler mit Abhilfe, Pruefung bleibt",
             log.Has("[FEHLER] Testfuchs: Das Profil lief zuletzt mit 147.0, hier ist erst 146.0 installiert") && log.Has("aktualisieren")
             && File.Exists(Path.Combine(daten, "Profiles", "neu0abcd.default", "compatibility.ini")), log.Text);
         File.WriteAllText(Path.Combine(profilDaten, "compatibility.ini"), "[Compatibility]\r\nLastVersion=145.0_20261001000000/20261001000000\r\n");
         log.Clear();
-        d.RestoreAppProfile(Testfuchs).Wait();
+        d.RestoreAppProfile(TestFox).Wait();
         Check("Dienst: aeltere Fassung im Profil - kein Hinweis", !log.Has("lief zuletzt mit"), log.Text);
         File.Delete(Path.Combine(profilDaten, "compatibility.ini"));
 
         // Thunderbird: mail outside the profile - back it up and restore it.
         var vogelBesitzer = Path.Combine(basis, "Vogel-Besitzer");
-        var vogelDaten = AppCatalog.PathIn(vogelBesitzer, Testvogel.ProfilRel);
+        var vogelDaten = AppCatalog.PathIn(vogelBesitzer, TestBird.ProfileRel);
         var vogelProfil = Path.Combine(vogelDaten, "Profiles", "vogel.default");
         var extern1 = Path.Combine(basis, "Mailablage", "Local Folders");
         WriteFile(Path.Combine(extern1, "Inbox"), "From: a@example.com");
@@ -350,20 +350,20 @@ internal static partial class Program
             + $"user_pref(\"mail.server.server3.directory\", \"{imBenutzer.Replace("\\", "\\\\")}\");\n"
             + "user_pref(\"mail.server.server4.directory\", \"Q:\\\\gibt-es-nicht\\\\Mail\");\n");
         log.Clear();
-        dienst(vogelBesitzer).BackupAppProfile(Testvogel).Wait();
-        var liste = Path.Combine(sicherung, BackupService.ThunderbirdExternOrdner, "Postfaecher.json");
+        dienst(vogelBesitzer).BackupAppProfile(TestBird).Wait();
+        var liste = Path.Combine(sicherung, BackupService.ThunderbirdExternalFolder, "Postfaecher.json");
         if (OperatingSystem.IsWindows())
         {
             Check("Thunderbird: Mails ausserhalb des Profils mitgesichert",
                 log.Has("[ERFOLG] Testvogel: Mails von server2 außerhalb des Profils gesichert") && File.Exists(liste)
-                && File.Exists(Path.Combine(sicherung, BackupService.ThunderbirdExternOrdner, "1_server2", "Inbox")), log.Text);
+                && File.Exists(Path.Combine(sicherung, BackupService.ThunderbirdExternalFolder, "1_server2", "Inbox")), log.Text);
             Check("Thunderbird: im Benutzerprofil - Hinweis; fehlender Ordner - Warnung",
                 log.Has("Die Mails von server3 liegen außerhalb des Thunderbird-Profils, aber im Benutzerprofil")
                 && log.Has("[WARNUNG] Testvogel: Der Mailordner von server4 fehlt"), log.Text);
 
             Directory.Delete(extern1, true);
             log.Clear();
-            dienst(Path.Combine(basis, "Vogel-Anwender")).RestoreAppProfile(Testvogel).Wait();
+            dienst(Path.Combine(basis, "Vogel-Anwender")).RestoreAppProfile(TestBird).Wait();
             Check("Thunderbird: Mails an ihren Ort zurueckgeschrieben",
                 log.Has("[ERFOLG] Testvogel: Mails von server2 an ihren Ort außerhalb des Profils zurückgeschrieben") && File.Exists(Path.Combine(extern1, "Inbox")), log.Text);
 
@@ -371,24 +371,24 @@ internal static partial class Program
             File.WriteAllText(liste, File.ReadAllText(liste).Replace(extern1.Replace("\\", "\\\\"), "Q:\\\\gibt-es-nicht\\\\Local Folders"));
             log.Clear();
             var anwender2 = Path.Combine(basis, "Vogel-Anwender2");
-            dienst(anwender2).RestoreAppProfile(Testvogel).Wait();
-            var neuProfil = Path.Combine(AppCatalog.PathIn(anwender2, Testvogel.ProfilRel), "Profiles", "vogel.default");
+            dienst(anwender2).RestoreAppProfile(TestBird).Wait();
+            var neuProfil = Path.Combine(AppCatalog.PathIn(anwender2, TestBird.ProfileRel), "Profiles", "vogel.default");
             Check("Thunderbird: Laufwerk fehlt - Mails im Profil, prefs.js angepasst",
                 log.Has("das Laufwerk von Q:\\gibt-es-nicht\\Local Folders gibt es hier nicht") && File.Exists(Path.Combine(neuProfil, "Mail", "Extern-server2", "Inbox"))
                 && File.ReadAllText(Path.Combine(neuProfil, "prefs.js")).Contains("mail.server.server2.directory-rel\", \"[ProfD]Mail/Extern-server2\""), log.Text);
 
             File.WriteAllText(liste, "{ kaputt");
             log.Clear();
-            dienst(anwender2).RestoreAppProfile(Testvogel).Wait();
+            dienst(anwender2).RestoreAppProfile(TestBird).Wait();
             Check("Thunderbird: Liste unlesbar - Fehler", log.Has("[FEHLER] Testvogel: Die Liste der Mailordner außerhalb des Profils ist unlesbar"), log.Text);
             File.Delete(liste);
         }
 
         // Without fixed folders: the real search for Firefox - there is one
         // installed on the Windows runner, usually not elsewhere.
-        d.TestInstallationen = null;
+        d.TestInstallations = null;
         log.Clear();
-        d.RestoreAppProfile(Testfuchs).Wait();
+        d.RestoreAppProfile(TestFox).Wait();
         var echt = OperatingSystem.IsWindows() ? MozillaProfile.Installations("firefox.exe", "Mozilla Firefox", ziel) : new List<string>();
         Check($"Dienst: echte Suche ({(echt.Count == 0 ? "kein Firefox" : string.Join(", ", echt))})",
             echt.Count == 0 ? log.Has("[WARNUNG] Testfuchs ist auf diesem PC nicht installiert") : log.Has($"ist jetzt Standard für {string.Join(", ", echt)}"), log.Text);
@@ -416,7 +416,7 @@ internal static partial class Program
         Check("echt: Installationsordner wie auf der Platte", string.Equals(MozillaProfile.RealPath(firefox.ToUpperInvariant()), firefox, StringComparison.Ordinal),
             MozillaProfile.RealPath(firefox.ToUpperInvariant()));
 
-        var daten = AppCatalog.PathIn(profil, AppCatalog.Firefox.ProfilRel);
+        var daten = AppCatalog.PathIn(profil, AppCatalog.Firefox.ProfileRel);
         var beiseite = daten + "_dasi_pruefung";
         if (Directory.Exists(daten)) Directory.Move(daten, beiseite);
         var kopien = new List<string>();
@@ -424,13 +424,13 @@ internal static partial class Program
         {
             // 1. Restore through the service - backup from a PC with 32-bit Firefox.
             var sicherung = Path.Combine(root, "firefox-echt");
-            var gesichert = Path.Combine(sicherung, AppCatalog.Firefox.BackupOrdner);
-            MozillaData(gesichert, ProfilesIniGesperrt, ("neu0abcd.default", DateTime.UtcNow), ("alt0abcd.default", DateTime.UtcNow.AddYears(-3)));
+            var gesichert = Path.Combine(sicherung, AppCatalog.Firefox.BackupFolder);
+            MozillaData(gesichert, ProfilesIniLocked, ("neu0abcd.default", DateTime.UtcNow), ("alt0abcd.default", DateTime.UtcNow.AddYears(-3)));
             foreach (var p in new[] { "neu0abcd.default", "alt0abcd.default" })
                 File.WriteAllText(Path.Combine(gesichert, "Profiles", p, "compatibility.ini"),
                     "[Compatibility]\r\nLastVersion=115.18.0_20241104101315/20241104101315\r\nLastOSABI=WINNT_x86-msvc\r\n");
             var c = new CancellationTokenState();
-            var log = new Protokoll();
+            var log = new CapturedLog();
             new BackupService(new ProcessRunner(c), c, log.Write) { SourcePath = profil, BackupPath = sicherung }.RestoreAppProfile(AppCatalog.Firefox).Wait();
             Check("echt: Firefox bereits installiert, Profil zurueck, als Standard eingetragen",
                 log.Has("Firefox ist bereits installiert") && log.Has("[ERFOLG] Firefox Profil wiederhergestellt") && log.Has("ist jetzt Standard für"), log.Text);
@@ -467,7 +467,7 @@ internal static partial class Program
                 {
                     File.WriteAllText(Path.Combine(gesichert, "Profiles", "neu0abcd.default", "compatibility.ini"), $"[Compatibility]\r\nLastVersion={lastVersion}\r\n");
                     DeleteFolder(daten);
-                    var log2 = new Protokoll();
+                    var log2 = new CapturedLog();
                     new BackupService(new ProcessRunner(c), c, log2.Write) { SourcePath = profil, BackupPath = sicherung }.RestoreAppProfile(AppCatalog.Firefox).Wait();
                     foreach (var alt in Directory.GetDirectories(Path.GetDirectoryName(daten)!, "Firefox_alt_*")) DeleteFolder(alt);
                     Check(nimmt ? "echt: gleiche Hauptversion, etwas neuer - kein Hinweis" : "echt: neuere Hauptversion - Fehler mit Abhilfe",
@@ -581,7 +581,7 @@ internal static partial class Program
         {
             var datei = Path.Combine(daten, "profiles.ini");
             return File.Exists(datei)
-                ? MozillaProfile.Ini.Read(File.ReadAllText(datei)).Abschnitte.Select(a => a.Name)
+                ? MozillaProfile.Ini.Read(File.ReadAllText(datei)).Sections.Select(a => a.Name)
                     .Where(n => n.StartsWith("Install")).Select(n => n["Install".Length..]).ToList()
                 : new List<string>();
         }

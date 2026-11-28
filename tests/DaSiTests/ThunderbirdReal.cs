@@ -29,18 +29,18 @@ internal static partial class Program
 {
     private const string Tb32 = @"C:\Program Files (x86)\Mozilla Thunderbird";
     private const string Tb64 = @"C:\Program Files\Mozilla Thunderbird";
-    private const string TbArchiv = @"C:\DaSi-Mail\Archiv";
-    private const string TbMarke = "DaSi-Pruefmail vom alten PC";
+    private const string TbArchive = @"C:\DaSi-Mail\Archiv";
+    private const string TbMarker = "DaSi-Pruefmail vom alten PC";
 
-    private static string TbDaten => AppCatalog.PathIn(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), AppCatalog.Thunderbird.ProfilRel);
+    private static string TbData => AppCatalog.PathIn(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), AppCatalog.Thunderbird.ProfileRel);
 
     private static string Mbox(string betreff)
-        => $"From - Mon Nov 25 10:00:00 2026\r\nFrom: alt@example.com\r\nTo: neu@example.com\r\nSubject: {betreff}\r\nDate: Mon, 25 Nov 2026 10:00:00 +0100\r\n\r\n{TbMarke}\r\n\r\n";
+        => $"From - Mon Nov 25 10:00:00 2026\r\nFrom: alt@example.com\r\nTo: neu@example.com\r\nSubject: {betreff}\r\nDate: Mon, 25 Nov 2026 10:00:00 +0100\r\n\r\n{TbMarker}\r\n\r\n";
 
     /// <summary>The profile folders under Profiles.</summary>
     private static List<string> TbProfiles()
     {
-        var p = Path.Combine(TbDaten, "Profiles");
+        var p = Path.Combine(TbData, "Profiles");
         return Directory.Exists(p) ? Directory.GetDirectories(p).Select(Path.GetFileName).OfType<string>().OrderBy(n => n).ToList() : new List<string>();
     }
 
@@ -54,12 +54,12 @@ internal static partial class Program
     }
 
     private static string TbVersion(string profil)
-        => MozillaProfile.Ini.Read(File.Exists(Path.Combine(TbDaten, "Profiles", profil, "compatibility.ini"))
-            ? File.ReadAllText(Path.Combine(TbDaten, "Profiles", profil, "compatibility.ini")) : "").Value("Compatibility", "LastVersion") ?? "";
+        => MozillaProfile.Ini.Read(File.Exists(Path.Combine(TbData, "Profiles", profil, "compatibility.ini"))
+            ? File.ReadAllText(Path.Combine(TbData, "Profiles", profil, "compatibility.ini")) : "").Value("Compatibility", "LastVersion") ?? "";
 
     private static string TbAbi(string profil)
-        => MozillaProfile.Ini.Read(File.Exists(Path.Combine(TbDaten, "Profiles", profil, "compatibility.ini"))
-            ? File.ReadAllText(Path.Combine(TbDaten, "Profiles", profil, "compatibility.ini")) : "").Value("Compatibility", "LastOSABI") ?? "";
+        => MozillaProfile.Ini.Read(File.Exists(Path.Combine(TbData, "Profiles", profil, "compatibility.ini"))
+            ? File.ReadAllText(Path.Combine(TbData, "Profiles", profil, "compatibility.ini")) : "").Value("Compatibility", "LastOSABI") ?? "";
 
     /// <summary>
     /// Which profile Thunderbird 64 bit opened: the one whose compatibility.ini
@@ -109,24 +109,24 @@ internal static partial class Program
         var sicherung = Environment.GetEnvironmentVariable("DASI_SICHERUNG") ?? throw new InvalidOperationException("DASI_SICHERUNG fehlt");
         Check("alter PC: Thunderbird 32 Bit installiert", File.Exists(Path.Combine(Tb32, "thunderbird.exe")), Tb32);
         if (!File.Exists(Path.Combine(Tb32, "thunderbird.exe"))) return;
-        DeleteFolder(TbDaten);
+        DeleteFolder(TbData);
 
         // First start: Thunderbird creates its profile.
-        StartThunderbird(Tb32, () => TbProfileOf(TbDaten, Tb32) is { } p && TbVersion(p).Length > 0);
-        Dump("profiles.ini (32 Bit)", Path.Combine(TbDaten, "profiles.ini"));
-        var benutzt = TbProfileOf(TbDaten, Tb32);
+        StartThunderbird(Tb32, () => TbProfileOf(TbData, Tb32) is { } p && TbVersion(p).Length > 0);
+        Dump("profiles.ini (32 Bit)", Path.Combine(TbData, "profiles.ini"));
+        var benutzt = TbProfileOf(TbData, Tb32);
         Check("alter PC: Thunderbird hat ein Profil angelegt, der 32-Bit-Installation zugeordnet",
-            benutzt is not null && Directory.Exists(Path.Combine(TbDaten, "Profiles", benutzt)), $"Profile: {string.Join(", ", TbProfiles())}");
+            benutzt is not null && Directory.Exists(Path.Combine(TbData, "Profiles", benutzt)), $"Profile: {string.Join(", ", TbProfiles())}");
         if (benutzt is null) return;
-        var profil = Path.Combine(TbDaten, "Profiles", benutzt);
+        var profil = Path.Combine(TbData, "Profiles", benutzt);
         Dump("compatibility.ini (32 Bit)", Path.Combine(profil, "compatibility.ini"));
 
         // Two accounts: Local Folders inside the profile, an archive outside it.
         var lokal = Path.Combine(profil, "Mail", "Local Folders");
         Directory.CreateDirectory(lokal);
         File.WriteAllText(Path.Combine(lokal, "Inbox"), Mbox("Lokale Ordner"));
-        Directory.CreateDirectory(TbArchiv);
-        File.WriteAllText(Path.Combine(TbArchiv, "Inbox"), Mbox("Archiv ausserhalb des Profils"));
+        Directory.CreateDirectory(TbArchive);
+        File.WriteAllText(Path.Combine(TbArchive, "Inbox"), Mbox("Archiv ausserhalb des Profils"));
         string Js(string pfad) => pfad.Replace(@"\", @"\\");
         File.AppendAllText(Path.Combine(profil, "prefs.js"),
             "\nuser_pref(\"mail.accountmanager.accounts\", \"account1,account2\");\n"
@@ -143,23 +143,23 @@ internal static partial class Program
             + "user_pref(\"mail.server.server2.hostname\", \"Archiv\");\n"
             + "user_pref(\"mail.server.server2.name\", \"DaSi-Archiv\");\n"
             + "user_pref(\"mail.server.server2.userName\", \"nobody\");\n"
-            + $"user_pref(\"mail.server.server2.directory\", \"{Js(TbArchiv)}\");\n");
+            + $"user_pref(\"mail.server.server2.directory\", \"{Js(TbArchive)}\");\n");
 
         // Thunderbird loads the accounts once (as in everyday use), then the backup runs.
         StartThunderbird(Tb32, () => false);
-        DumpFolder("Archiv nach dem Start", TbArchiv);
+        DumpFolder("Archiv nach dem Start", TbArchive);
 
         var c = new CancellationTokenState();
-        var log = new Protokoll();
+        var log = new CapturedLog();
         new BackupService(new ProcessRunner(c), c, log.Write)
         {
             SourcePath = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),
             BackupPath = sicherung,
         }.BackupAppProfile(AppCatalog.Thunderbird).Wait();
-        foreach (var z in log.Zeilen.Where(z => z.Contains("[") && !z.Contains("Beende"))) Console.WriteLine("         Dienst: " + z.Trim());
+        foreach (var z in log.Lines.Where(z => z.Contains("[") && !z.Contains("Beende"))) Console.WriteLine("         Dienst: " + z.Trim());
         Check("alter PC: Profil gesichert", log.Has("[ERFOLG] Thunderbird Profil gesichert"), log.Text);
         Check("alter PC: Archiv ausserhalb des Profils mitgesichert", log.Has("[ERFOLG] Thunderbird: Mails von server2 außerhalb des Profils gesichert")
-            && File.Exists(Path.Combine(sicherung, BackupService.ThunderbirdExternOrdner, "1_server2", "Inbox")), log.Text);
+            && File.Exists(Path.Combine(sicherung, BackupService.ThunderbirdExternalFolder, "1_server2", "Inbox")), log.Text);
     }
 
     // ------------------------------------------------------------ new PC
@@ -172,7 +172,7 @@ internal static partial class Program
         Check("neuer PC: Thunderbird 64 Bit installiert, 32 Bit nicht mehr",
             File.Exists(Path.Combine(Tb64, "thunderbird.exe")) && !File.Exists(Path.Combine(Tb32, "thunderbird.exe")));
         if (!File.Exists(Path.Combine(Tb64, "thunderbird.exe"))) return;
-        var gesichert = Path.Combine(sicherung, AppCatalog.Thunderbird.BackupOrdner);
+        var gesichert = Path.Combine(sicherung, AppCatalog.Thunderbird.BackupFolder);
         var altesProfil = TbProfileOf(gesichert, Tb32);
         var anzahl = MozillaProfile.ProfileFolders(gesichert).Count;
         Check("neuer PC: Sicherung vom alten PC da", altesProfil is not null, gesichert);
@@ -182,17 +182,17 @@ internal static partial class Program
         void NewPc()
         {
             KillAllNamed("thunderbird");
-            DeleteFolder(TbDaten);
-            DeleteFolder(Path.GetDirectoryName(TbArchiv)!);
-            foreach (var alt in Directory.Exists(Path.GetDirectoryName(TbDaten)!) ? Directory.GetDirectories(Path.GetDirectoryName(TbDaten)!, "Thunderbird_alt_*") : Array.Empty<string>())
+            DeleteFolder(TbData);
+            DeleteFolder(Path.GetDirectoryName(TbArchive)!);
+            foreach (var alt in Directory.Exists(Path.GetDirectoryName(TbData)!) ? Directory.GetDirectories(Path.GetDirectoryName(TbData)!, "Thunderbird_alt_*") : Array.Empty<string>())
                 DeleteFolder(alt);
         }
 
         // 1. Cross-check: the backup only copied back.
         NewPc();
-        CopyFolder(gesichert, TbDaten);
+        CopyFolder(gesichert, TbData);
         StartThunderbird(Tb64, () => Tb64Used().Count > 0);
-        Dump("profiles.ini nach dem Start (Gegenprobe)", Path.Combine(TbDaten, "profiles.ini"));
+        Dump("profiles.ini nach dem Start (Gegenprobe)", Path.Combine(TbData, "profiles.ini"));
         var gegenprobe = Tb64Used();
         Console.WriteLine($"         Profile: {string.Join(", ", TbProfiles())}; von Thunderbird 64 Bit geoeffnet: {string.Join(", ", gegenprobe)}");
         // For information only: unlike Firefox, Thunderbird (161, CI) takes over
@@ -205,33 +205,33 @@ internal static partial class Program
         // 2. With the tool.
         NewPc();
         var c = new CancellationTokenState();
-        var log = new Protokoll();
+        var log = new CapturedLog();
         new BackupService(new ProcessRunner(c), c, log.Write)
         {
             SourcePath = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),
             BackupPath = sicherung,
         }.RestoreAppProfile(AppCatalog.Thunderbird).Wait();
-        foreach (var z in log.Zeilen.Where(z => z.Contains("[") && !z.Contains("Beende"))) Console.WriteLine("         Dienst: " + z.Trim());
+        foreach (var z in log.Lines.Where(z => z.Contains("[") && !z.Contains("Beende"))) Console.WriteLine("         Dienst: " + z.Trim());
         Check("Tool: Profil zurueck, Standard fuer Thunderbird 64 Bit, alter Ort erkannt",
             log.Has("[ERFOLG] Thunderbird Profil wiederhergestellt") && log.Has($"ist jetzt Standard für {Tb64}") && log.Has($"lief Thunderbird aus {Tb32}"), log.Text);
         Check("Tool: Archiv ausserhalb des Profils an seinen Ort zurueck",
             log.Has("[ERFOLG] Thunderbird: Mails von server2 an ihren Ort außerhalb des Profils zurückgeschrieben")
-            && File.Exists(Path.Combine(TbArchiv, "Inbox")) && File.ReadAllText(Path.Combine(TbArchiv, "Inbox")).Contains(TbMarke), log.Text);
-        Dump("profiles.ini nach dem Zurueckschreiben", Path.Combine(TbDaten, "profiles.ini"));
+            && File.Exists(Path.Combine(TbArchive, "Inbox")) && File.ReadAllText(Path.Combine(TbArchive, "Inbox")).Contains(TbMarker), log.Text);
+        Dump("profiles.ini nach dem Zurueckschreiben", Path.Combine(TbData, "profiles.ini"));
 
         var vorher = TbAbi(altesProfil);
         Check("vor dem Start: das Profil lief zuletzt mit 32 Bit", vorher.Contains("x86-msvc", StringComparison.OrdinalIgnoreCase), vorher);
         StartThunderbird(Tb64, () => Tb64Used().Count > 0);
-        Dump("compatibility.ini nach dem Start", Path.Combine(TbDaten, "Profiles", altesProfil, "compatibility.ini"));
+        Dump("compatibility.ini nach dem Start", Path.Combine(TbData, "Profiles", altesProfil, "compatibility.ini"));
         var geoeffnet = Tb64Used();
         Check("Thunderbird 64 Bit oeffnet das Profil vom alten PC (32 Bit) - und nur dieses",
             geoeffnet.Count == 1 && geoeffnet[0] == altesProfil, $"geoeffnet: {string.Join(", ", geoeffnet)}, erwartet {altesProfil}; ABI vorher {vorher}, jetzt {TbAbi(altesProfil)}");
         Check("kein neues, leeres Profil", TbProfiles().Count == anzahl, string.Join(", ", TbProfiles()));
-        var prefs = File.ReadAllText(Path.Combine(TbDaten, "Profiles", altesProfil, "prefs.js"));
+        var prefs = File.ReadAllText(Path.Combine(TbData, "Profiles", altesProfil, "prefs.js"));
         Check("Konten und Mails noch da: Lokale Ordner, Archiv",
             prefs.Contains("\"mail.server.server2.directory\", \"C:\\\\DaSi-Mail\\\\Archiv\"")
-            && File.ReadAllText(Path.Combine(TbDaten, "Profiles", altesProfil, "Mail", "Local Folders", "Inbox")).Contains(TbMarke)
-            && File.ReadAllText(Path.Combine(TbArchiv, "Inbox")).Contains(TbMarke));
-        DumpFolder("Archiv nach dem Start (64 Bit)", TbArchiv);
+            && File.ReadAllText(Path.Combine(TbData, "Profiles", altesProfil, "Mail", "Local Folders", "Inbox")).Contains(TbMarker)
+            && File.ReadAllText(Path.Combine(TbArchive, "Inbox")).Contains(TbMarker));
+        DumpFolder("Archiv nach dem Start (64 Bit)", TbArchive);
     }
 }

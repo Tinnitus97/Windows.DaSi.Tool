@@ -32,23 +32,23 @@ namespace WindowsDaSiTool.Services;
 public static class MozillaProfile
 {
     /// <summary>What <see cref="Adjust"/> did.</summary>
-    /// <param name="Profil">Path of the profile as in profiles.ini (e.g. "Profiles/abcd1234.default"); null: none found.</param>
+    /// <param name="Profile">Path of the profile as in profiles.ini (e.g. "Profiles/abcd1234.default"); null: none found.</param>
     /// <param name="Name">Name of the profile (e.g. "default").</param>
-    /// <param name="AlteSchluessel">The installations from the backup (hashes).</param>
-    /// <param name="Neu">The installations on this PC: folder and hash.</param>
-    /// <param name="Verzeichnis">The profile's folder on disk.</param>
-    public sealed record Ergebnis(string? Profil, string? Name, IReadOnlyList<string> AlteSchluessel, IReadOnlyList<(string Ordner, string Schluessel)> Neu,
-                                  string? Verzeichnis = null)
+    /// <param name="OldKeys">The installations from the backup (hashes).</param>
+    /// <param name="Current">The installations on this PC: folder and hash.</param>
+    /// <param name="ProfileDir">The profile's folder on disk.</param>
+    public sealed record Result(string? Profile, string? Name, IReadOnlyList<string> OldKeys, IReadOnlyList<(string Folder, string Key)> Current,
+                                  string? ProfileDir = null)
     {
         /// <summary>Did the profile run on the old PC under one of this PC's installations?</summary>
-        public bool SchonPassend => Neu.Count > 0 && Neu.All(n => AlteSchluessel.Contains(n.Schluessel, StringComparer.OrdinalIgnoreCase));
+        public bool AlreadyMatching => Current.Count > 0 && Current.All(n => OldKeys.Contains(n.Key, StringComparer.OrdinalIgnoreCase));
     }
 
     /// <summary>The programs with Mozilla profile management: executable and usual installation folder.</summary>
-    public static (string Exe, string Ordner)? ProgramOf(AppEintrag app) => app.Punkt switch
+    public static (string Exe, string Folder)? ProgramOf(AppEntry app) => app.Item switch
     {
-        Punkt.Firefox => ("firefox.exe", "Mozilla Firefox"),
-        Punkt.Thunderbird => ("thunderbird.exe", "Mozilla Thunderbird"),
+        BackupItem.Firefox => ("firefox.exe", "Mozilla Firefox"),
+        BackupItem.Thunderbird => ("thunderbird.exe", "Mozilla Thunderbird"),
         _ => null,
     };
 
@@ -168,7 +168,7 @@ public static class MozillaProfile
     /// <summary>An INI file the way Firefox writes it - the order is preserved.</summary>
     internal sealed class Ini
     {
-        public List<(string Name, List<KeyValuePair<string, string>> Werte)> Abschnitte { get; } = new();
+        public List<(string Name, List<KeyValuePair<string, string>> Values)> Sections { get; } = new();
 
         public static Ini Read(string text)
         {
@@ -181,7 +181,7 @@ public static class MozillaProfile
                 if (z.StartsWith('[') && z.EndsWith(']'))
                 {
                     aktuell = new List<KeyValuePair<string, string>>();
-                    ini.Abschnitte.Add((z[1..^1], aktuell));
+                    ini.Sections.Add((z[1..^1], aktuell));
                     continue;
                 }
                 var gl = z.IndexOf('=');
@@ -192,13 +192,13 @@ public static class MozillaProfile
         }
 
         public string? Value(string abschnitt, string schluessel)
-            => Abschnitte.FirstOrDefault(a => a.Name.Equals(abschnitt, StringComparison.OrdinalIgnoreCase)).Werte?
+            => Sections.FirstOrDefault(a => a.Name.Equals(abschnitt, StringComparison.OrdinalIgnoreCase)).Values?
                 .FirstOrDefault(w => w.Key.Equals(schluessel, StringComparison.OrdinalIgnoreCase)).Value;
 
         public string Text(string zeilenende)
         {
             var sb = new StringBuilder();
-            foreach (var (name, werte) in Abschnitte)
+            foreach (var (name, werte) in Sections)
             {
                 sb.Append('[').Append(name).Append(']').Append(zeilenende);
                 foreach (var w in werte) sb.Append(w.Key).Append('=').Append(w.Value).Append(zeilenende);
@@ -251,45 +251,45 @@ public static class MozillaProfile
     /// start instead of creating a new one.
     /// </summary>
     /// <param name="installationen">The installation folders on this PC (spelled as on disk).</param>
-    public static Ergebnis Adjust(string datenOrdner, IEnumerable<string> installationen)
+    public static Result Adjust(string datenOrdner, IEnumerable<string> installationen)
     {
-        var neu = installationen.Select(o => (Ordner: o, Schluessel: InstallHash(o)))
-                                .DistinctBy(n => n.Schluessel).ToList();
+        var neu = installationen.Select(o => (Folder: o, Key: InstallHash(o)))
+                                .DistinctBy(n => n.Key).ToList();
         var datei = Path.Combine(datenOrdner, "profiles.ini");
-        if (!File.Exists(datei)) return new Ergebnis(null, null, Array.Empty<string>(), neu);
+        if (!File.Exists(datei)) return new Result(null, null, Array.Empty<string>(), neu);
 
         var text = File.ReadAllText(datei);
         var zeilenende = text.Contains("\r\n") ? "\r\n" : "\n";
         var ini = Ini.Read(text);
-        var profile = ini.Abschnitte.Where(a => IsProfileSection(a.Name)).ToList();
-        var installs = ini.Abschnitte.Where(a => IsInstallSection(a.Name)).ToList();
+        var profile = ini.Sections.Where(a => IsProfileSection(a.Name)).ToList();
+        var installs = ini.Sections.Where(a => IsInstallSection(a.Name)).ToList();
         var alteSchluessel = installs.Select(a => a.Name["Install".Length..]).ToList();
 
         // Which profile ran on the old PC?
-        var benutzt = installs.Select(a => Value(a.Werte, "Default")).OfType<string>()
-            .Select(p => profile.FirstOrDefault(pr => string.Equals(Value(pr.Werte, "Path"), p, StringComparison.OrdinalIgnoreCase)))
-            .Where(pr => pr.Werte is not null).ToList();
+        var benutzt = installs.Select(a => Value(a.Values, "Default")).OfType<string>()
+            .Select(p => profile.FirstOrDefault(pr => string.Equals(Value(pr.Values, "Path"), p, StringComparison.OrdinalIgnoreCase)))
+            .Where(pr => pr.Values is not null).ToList();
         if (benutzt.Count == 0)
-            benutzt = profile.Where(pr => Value(pr.Werte, "Default") == "1").ToList();
+            benutzt = profile.Where(pr => Value(pr.Values, "Default") == "1").ToList();
         if (benutzt.Count == 0)
             benutzt = profile;
-        var gewaehlt = benutzt.Where(pr => Directory.Exists(ProfileFolder(datenOrdner, pr.Werte)))
-                              .OrderByDescending(pr => LastUsed(ProfileFolder(datenOrdner, pr.Werte)))
+        var gewaehlt = benutzt.Where(pr => Directory.Exists(ProfileFolder(datenOrdner, pr.Values)))
+                              .OrderByDescending(pr => LastUsed(ProfileFolder(datenOrdner, pr.Values)))
                               .FirstOrDefault();
-        if (gewaehlt.Werte is null) return new Ergebnis(null, null, alteSchluessel, neu);
-        var pfad = Value(gewaehlt.Werte, "Path")!;
+        if (gewaehlt.Values is null) return new Result(null, null, alteSchluessel, neu);
+        var pfad = Value(gewaehlt.Values, "Path")!;
 
         // Profiles: only the selected one is the default.
         foreach (var (_, werte) in profile)
         {
             werte.RemoveAll(w => w.Key.Equals("Default", StringComparison.OrdinalIgnoreCase));
-            if (ReferenceEquals(werte, gewaehlt.Werte)) werte.Add(new("Default", "1"));
+            if (ReferenceEquals(werte, gewaehlt.Values)) werte.Add(new("Default", "1"));
         }
 
         // Installations: remove the old PC's, add this PC's at the front.
-        ini.Abschnitte.RemoveAll(a => IsInstallSection(a.Name));
-        var eintraege = neu.Select(n => ($"Install{n.Schluessel}", new List<KeyValuePair<string, string>> { new("Default", pfad), new("Locked", "1") })).ToList();
-        ini.Abschnitte.InsertRange(0, eintraege);
+        ini.Sections.RemoveAll(a => IsInstallSection(a.Name));
+        var eintraege = neu.Select(n => ($"Install{n.Key}", new List<KeyValuePair<string, string>> { new("Default", pfad), new("Locked", "1") })).ToList();
+        ini.Sections.InsertRange(0, eintraege);
         Write(datei, ini.Text(zeilenende));
 
         // installs.ini: the same installations, there just with the hash as the
@@ -299,7 +299,7 @@ public static class MozillaProfile
         if (eintraege.Count > 0)
         {
             var nurInstalls = new Ini();
-            nurInstalls.Abschnitte.AddRange(eintraege.Select(e => (e.Item1["Install".Length..], e.Item2.ToList())));
+            nurInstalls.Sections.AddRange(eintraege.Select(e => (e.Item1["Install".Length..], e.Item2.ToList())));
             Write(installsIni, nurInstalls.Text(zeilenende));
         }
         else if (File.Exists(installsIni))
@@ -307,7 +307,7 @@ public static class MozillaProfile
             File.Delete(installsIni);
         }
 
-        return new Ergebnis(pfad, Value(gewaehlt.Werte, "Name"), alteSchluessel, neu, ProfileFolder(datenOrdner, gewaehlt.Werte));
+        return new Result(pfad, Value(gewaehlt.Values, "Name"), alteSchluessel, neu, ProfileFolder(datenOrdner, gewaehlt.Values));
     }
 
     /// <summary>The profile folders profiles.ini names and that exist.</summary>
@@ -315,22 +315,22 @@ public static class MozillaProfile
     {
         var datei = Path.Combine(datenOrdner, "profiles.ini");
         if (!File.Exists(datei)) return new List<string>();
-        return Ini.Read(File.ReadAllText(datei)).Abschnitte.Where(a => IsProfileSection(a.Name))
-                  .Select(a => ProfileFolder(datenOrdner, a.Werte)).Where(Directory.Exists)
+        return Ini.Read(File.ReadAllText(datei)).Sections.Where(a => IsProfileSection(a.Name))
+                  .Select(a => ProfileFolder(datenOrdner, a.Values)).Where(Directory.Exists)
                   .Distinct(StringComparer.OrdinalIgnoreCase).ToList();
     }
 
     // ------------------------------------------------------------ Versions (protection against older versions)
 
     /// <summary>How far the profile is ahead of the installed version.</summary>
-    public enum Abstand
+    public enum VersionGap
     {
         /// <summary>Same age or older - Firefox accepts the profile.</summary>
-        Passt,
+        Fits,
         /// <summary>Same major version, but newer (146.0.1 instead of 146.0) - Firefox accepts it (it only compares the major version).</summary>
-        Neuer,
+        Newer,
         /// <summary>Newer major version (147 instead of 146) - Firefox rejects the profile and creates a new one.</summary>
-        VielNeuer,
+        MuchNewer,
     }
 
     /// <summary>
@@ -354,7 +354,7 @@ public static class MozillaProfile
     /// Compares the version the profile last ran with against the installed
     /// one - like Firefox at startup: first the version, if equal the BuildID.
     /// </summary>
-    public static Abstand Compare((string Version, string BuildId) profil, (string Version, string BuildId) installiert)
+    public static VersionGap Compare((string Version, string BuildId) profil, (string Version, string BuildId) installiert)
     {
         var p = Numbers(profil.Version);
         var i = Numbers(installiert.Version);
@@ -363,14 +363,14 @@ public static class MozillaProfile
             var a = n < p.Count ? p[n] : 0;
             var b = n < i.Count ? i[n] : 0;
             if (a == b) continue;
-            if (a < b) return Abstand.Passt;
-            return n == 0 ? Abstand.VielNeuer : Abstand.Neuer;
+            if (a < b) return VersionGap.Fits;
+            return n == 0 ? VersionGap.MuchNewer : VersionGap.Newer;
         }
         // A pre-release (147.0b3) against the final one (147.0): the final one is newer.
         var pVorab = profil.Version.Any(char.IsLetter) && !profil.Version.EndsWith("esr", StringComparison.OrdinalIgnoreCase);
         var iVorab = installiert.Version.Any(char.IsLetter) && !installiert.Version.EndsWith("esr", StringComparison.OrdinalIgnoreCase);
-        if (pVorab != iVorab) return pVorab ? Abstand.Passt : Abstand.Neuer;
-        return string.CompareOrdinal(profil.BuildId, installiert.BuildId) > 0 ? Abstand.Neuer : Abstand.Passt;
+        if (pVorab != iVorab) return pVorab ? VersionGap.Fits : VersionGap.Newer;
+        return string.CompareOrdinal(profil.BuildId, installiert.BuildId) > 0 ? VersionGap.Newer : VersionGap.Fits;
     }
 
     /// <summary>The version the profile last ran with (compatibility.ini) - null if unknown.</summary>
@@ -399,7 +399,7 @@ public static class MozillaProfile
 
     // In prefs.js and extensions.json every backslash is written as "\\" - so
     // four in the pattern: "C:\\Users\\Besitzer\\AppData\\Roaming\\...".
-    private static readonly Regex AlterBenutzer = new(@"(?<![A-Za-z])([A-Za-z]:(?:\\\\[^\\""\r\n]+?)+?)\\\\AppData\\\\(?:Roaming|Local)\\\\", RegexOptions.IgnoreCase);
+    private static readonly Regex OldUserPath = new(@"(?<![A-Za-z])([A-Za-z]:(?:\\\\[^\\""\r\n]+?)+?)\\\\AppData\\\\(?:Roaming|Local)\\\\", RegexOptions.IgnoreCase);
 
     /// <summary>
     /// The old PC's user folder ("C:\Users\Besitzer"), read from paths in
@@ -415,7 +415,7 @@ public static class MozillaProfile
             try
             {
                 if (!File.Exists(datei)) continue;
-                foreach (Match m in AlterBenutzer.Matches(File.ReadAllText(datei)))
+                foreach (Match m in OldUserPath.Matches(File.ReadAllText(datei)))
                     funde.Add(m.Groups[1].Value.Replace(@"\\", @"\"));
             }
             catch { /* next one */ }
@@ -439,8 +439,8 @@ public static class MozillaProfile
         string Url(string pfad) => "file:///" + pfad.TrimEnd('\\').Replace('\\', '/');
         var ersetzen = new[]
         {
-            (Alt: Escaped(alt), Neu: Escaped(neu)),
-            (Alt: Url(alt), Neu: Url(neu)),
+            (Old: Escaped(alt), New: Escaped(neu)),
+            (Old: Url(alt), New: Url(neu)),
         };
         int anzahl = 0;
         var zeilen = File.ReadAllLines(datei);
@@ -462,30 +462,30 @@ public static class MozillaProfile
     // ------------------------------------------------------------ Thunderbird: mail outside the profile
 
     /// <summary>An account whose mail lives outside the profile folder.</summary>
-    public sealed record Postfach(string Server, string Ordner);
+    public sealed record Mailbox(string Server, string Folder);
 
-    private static readonly Regex MailOrdner = new(@"^user_pref\(""mail\.server\.(server\d+)\.directory"",\s*""(.*)""\);", RegexOptions.IgnoreCase);
+    private static readonly Regex MailDirectory = new(@"^user_pref\(""mail\.server\.(server\d+)\.directory"",\s*""(.*)""\);", RegexOptions.IgnoreCase);
 
     /// <summary>
     /// The accounts whose folder (mail.server.serverN.directory) is not inside
     /// the profile folder - moved in Thunderbird under Account Settings >
     /// Server Settings > "Local Directory".
     /// </summary>
-    public static List<Postfach> MailFoldersOutside(string profilOrdner)
+    public static List<Mailbox> MailFoldersOutside(string profilOrdner)
     {
-        var erg = new List<Postfach>();
+        var erg = new List<Mailbox>();
         var datei = Path.Combine(profilOrdner, "prefs.js");
         if (!File.Exists(datei)) return erg;
         var profil = Path.TrimEndingDirectorySeparator(Path.GetFullPath(profilOrdner));
         foreach (var zeile in File.ReadAllLines(datei))
         {
-            var m = MailOrdner.Match(zeile);
+            var m = MailDirectory.Match(zeile);
             if (!m.Success) continue;
             var ordner = Regex.Unescape(m.Groups[2].Value);
             if (ordner.Length < 3 || ordner[1] != ':') continue;
             var normal = ordner.Replace('\\', Path.DirectorySeparatorChar).Replace('/', Path.DirectorySeparatorChar);
             if (normal.StartsWith(profil + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase)) continue;
-            erg.Add(new Postfach(m.Groups[1].Value, ordner));
+            erg.Add(new Mailbox(m.Groups[1].Value, ordner));
         }
         return erg;
     }

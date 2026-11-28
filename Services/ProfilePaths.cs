@@ -18,7 +18,7 @@ public static class ProfilePaths
 {
     // "C:\Users\<name>\<rest>" - for backups that did not store the backed-up
     // profile yet.
-    private static readonly Regex UnterUsers =
+    private static readonly Regex UnderUsers =
         new(@"^(?:[A-Za-z]:)?\\Users\\[^\\]+\\(.+)$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
 
     /// <summary>
@@ -44,7 +44,7 @@ public static class ProfilePaths
         }
         if (rest is null)
         {
-            var m = UnterUsers.Match(pfad);
+            var m = UnderUsers.Match(pfad);
             if (m.Success) rest = m.Groups[1].Value;
         }
         if (string.IsNullOrEmpty(rest)) return null;

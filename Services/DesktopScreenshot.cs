@@ -84,14 +84,14 @@ public static class DesktopScreenshot
         bool windowsNummern = nummern.All(n => n > 0) && nummern.Distinct().Count() == nummern.Count;
 
         var reihe = windowsNummern
-            ? areas.Select((a, i) => (a, nr: nummern[i])).ToList()
+            ? areas.Select((a, i) => (a, num: nummern[i])).ToList()
             : areas.OrderByDescending(a => a.Primary).ThenBy(a => a.Left).ThenBy(a => a.Top)
-                   .Select((a, i) => (a, nr: i + 1)).ToList();
+                   .Select((a, i) => (a, num: i + 1)).ToList();
 
         bool mehrere = areas.Count > 1;
-        return reihe.OrderBy(x => x.nr)
-            .Select(x => new MonitorImage(x.a, x.nr,
-                FilePrefix + x.nr.ToString(System.Globalization.CultureInfo.InvariantCulture)
+        return reihe.OrderBy(x => x.num)
+            .Select(x => new MonitorImage(x.a, x.num,
+                FilePrefix + x.num.ToString(System.Globalization.CultureInfo.InvariantCulture)
                 + (mehrere && x.a.Primary ? "-Hauptbildschirm" : "") + ".png"))
             .ToList();
     }
@@ -134,9 +134,9 @@ public static class DesktopScreenshot
     {
         if (!System.IO.Directory.Exists(folder)) return Array.Empty<string>();
         var bilder = System.IO.Directory.GetFiles(folder, FilePrefix + "*.png")
-            .Select(p => (p, nr: LeadingNumber(System.IO.Path.GetFileName(p)[FilePrefix.Length..])))
-            .Where(x => x.nr > 0)
-            .OrderBy(x => x.nr).ThenBy(x => x.p, StringComparer.OrdinalIgnoreCase)
+            .Select(p => (p, num: LeadingNumber(System.IO.Path.GetFileName(p)[FilePrefix.Length..])))
+            .Where(x => x.num > 0)
+            .OrderBy(x => x.num).ThenBy(x => x.p, StringComparer.OrdinalIgnoreCase)
             .Select(x => x.p).ToList();
         if (bilder.Count > 0) return bilder;
         var alt = System.IO.Path.Combine(folder, LegacyFileName);
@@ -281,7 +281,7 @@ public static class DesktopScreenshot
     }
 
     /// <summary>The most common color (rounded to 16 levels per channel) and its share, e.g. ("#6666DD", 0.98).</summary>
-    public static (string Farbe, double Anteil) MostCommonColor(ReadOnlySpan<byte> bgra)
+    public static (string Color, double Share) MostCommonColor(ReadOnlySpan<byte> bgra)
     {
         int pixel = bgra.Length / 4, schritt = Math.Max(1, pixel / 20000), gesamt = 0;
         var zaehler = new Dictionary<int, int>();
@@ -455,7 +455,7 @@ public static class DesktopScreenshot
 
     /// <summary>For the tests: is the window currently minimized / maximized?</summary>
     [SupportedOSPlatform("windows")]
-    internal static (bool Minimiert, bool Maximiert) State(IntPtr h) => (IsIconic(h), IsZoomed(h));
+    internal static (bool Minimized, bool Maximized) State(IntPtr h) => (IsIconic(h), IsZoomed(h));
 
     // ------------------------------------------------------------ Whose desktop?
 

@@ -35,8 +35,8 @@ public partial class MainWindowViewModel : ObservableObject
     /// is kept (up to the limit). The file used to contain only the summary -
     /// too little for troubleshooting after a restore.
     /// </summary>
-    private System.Text.StringBuilder? _laufLog;
-    internal const int LaufLogGrenze = 20_000_000;
+    private System.Text.StringBuilder? _runLog;
+    internal const int RunLogLimit = 20_000_000;
 
     private static string InitialLogText()
         => Tr("Warte auf Eingabe...\r\nBitte wähle zuerst die benötigten Pfade.\r\n",
@@ -159,7 +159,7 @@ public partial class MainWindowViewModel : ObservableObject
     {
         get
         {
-            var basis = string.IsNullOrWhiteSpace(_zielBasis) ? @"G:\" : _zielBasis;
+            var basis = string.IsNullOrWhiteSpace(_targetBase) ? @"G:\" : _targetBase;
             var beispiel = !IsRestoreMode && OwnBackupFolder && !string.IsNullOrWhiteSpace(BackupPath)
                 ? BackupPath
                 : BackupTarget.Resolve(basis, true, Environment.MachineName, DateTime.Now);
@@ -190,20 +190,20 @@ public partial class MainWindowViewModel : ObservableObject
     /// selection is remembered so that switching off and changing the mode can
     /// go back to what was picked.
     /// </summary>
-    private string _zielBasis = "";
+    private string _targetBase = "";
 
     private void SetTarget(string basis)
     {
-        _zielBasis = basis;
+        _targetBase = basis;
         ShowTarget();
     }
 
     private void ShowTarget()
     {
-        if (string.IsNullOrWhiteSpace(_zielBasis)) return;
+        if (string.IsNullOrWhiteSpace(_targetBase)) return;
         BackupPath = !IsRestoreMode && OwnBackupFolder
-            ? BackupTarget.Resolve(_zielBasis, true, Environment.MachineName, DateTime.Now)
-            : _zielBasis;
+            ? BackupTarget.Resolve(_targetBase, true, Environment.MachineName, DateTime.Now)
+            : _targetBase;
     }
 
     [RelayCommand]
@@ -215,7 +215,7 @@ public partial class MainWindowViewModel : ObservableObject
     /// export and the log file must go there - not into the chosen target
     /// above it.
     /// </summary>
-    private string _laufZiel = "";
+    private string _runTarget = "";
 
     private System.Threading.CancellationTokenSource? _autoStorageCts;
 
@@ -252,7 +252,7 @@ public partial class MainWindowViewModel : ObservableObject
     {
         OnPropertyChanged(nameof(OwnFolderTip));
         // Another backup, other folders in it: the selection no longer applies.
-        if (IsRestoreMode && SelLaufwerk) SelLaufwerk = false;
+        if (IsRestoreMode && SelDrive) SelDrive = false;
         CheckAvailability();
         // Show the free space on the target drive right away (lightweight).
         if (string.IsNullOrWhiteSpace(value))
@@ -285,10 +285,10 @@ public partial class MainWindowViewModel : ObservableObject
     [ObservableProperty] private bool _updateAvailable;
     // The offered version; the notice text is built from it in the current
     // language on every read, so it follows a language change as well.
-    private string? _angeboteneVersion;
-    public string UpdateBannerText => _angeboteneVersion is null ? "" : Tr(
-        $"\uD83D\uDD04 Neue Version {_angeboteneVersion} verfügbar  (installiert: {VersionString})",
-        $"\uD83D\uDD04 New version {_angeboteneVersion} available  (installed: {VersionString})");
+    private string? _offeredVersion;
+    public string UpdateBannerText => _offeredVersion is null ? "" : Tr(
+        $"\uD83D\uDD04 Neue Version {_offeredVersion} verfügbar  (installiert: {VersionString})",
+        $"\uD83D\uDD04 New version {_offeredVersion} available  (installed: {VersionString})");
 
     // ---- Language ----
     // IsEnglish drives the switch; true = English.
@@ -385,7 +385,7 @@ public partial class MainWindowViewModel : ObservableObject
     /// <summary>Design &amp; Desktop - formerly two items (Design, Desktop layout), now one with three parts.</summary>
     [ObservableProperty] private bool _selDesignDesktop;
     /// <summary>Folders under C:\ - which ones is picked from a list when the box is checked.</summary>
-    [ObservableProperty] private bool _selLaufwerk;
+    [ObservableProperty] private bool _selDrive;
 
     // ---- Extra options for the user profile ----
     //
@@ -427,30 +427,30 @@ public partial class MainWindowViewModel : ObservableObject
     // backup or restore only runs with "Ausgewählte Aktionen starten" (Start
     // selected actions). The button in the item shows the count and changes
     // the choice.
-    private List<DriveFolders.Eintrag> _laufwerkGewaehlt = new();
-    private bool _laufwerkWaehltGerade;
+    private List<DriveFolders.Entry> _driveFoldersChosen = new();
+    private bool _drivePicking;
 
     /// <summary>The pre-selected folders.</summary>
-    public IReadOnlyList<DriveFolders.Eintrag> LaufwerkGewaehlt => _laufwerkGewaehlt;
-    public string LaufwerkKnopf => Tr($"{_laufwerkGewaehlt.Count} Ordner …", $"{_laufwerkGewaehlt.Count} {(_laufwerkGewaehlt.Count == 1 ? "folder" : "folders")} …");
-    public bool LaufwerkKnopfSichtbar => SelLaufwerk && _laufwerkGewaehlt.Count > 0;
+    public IReadOnlyList<DriveFolders.Entry> ChosenDriveFolders => _driveFoldersChosen;
+    public string DriveButtonText => Tr($"{_driveFoldersChosen.Count} Ordner …", $"{_driveFoldersChosen.Count} {(_driveFoldersChosen.Count == 1 ? "folder" : "folders")} …");
+    public bool DriveButtonVisible => SelDrive && _driveFoldersChosen.Count > 0;
 
-    partial void OnSelLaufwerkChanged(bool value)
+    partial void OnSelDriveChanged(bool value)
     {
-        if (value && _laufwerkGewaehlt.Count == 0 && !_laufwerkWaehltGerade)
+        if (value && _driveFoldersChosen.Count == 0 && !_drivePicking)
             // Only after the click: if the box is unchecked again by then, no list.
-            Dispatcher.UIThread.Post(async () => { if (SelLaufwerk && _laufwerkGewaehlt.Count == 0) await ChooseDriveFolders(); });
-        else if (!value) _laufwerkGewaehlt = new();
+            Dispatcher.UIThread.Post(async () => { if (SelDrive && _driveFoldersChosen.Count == 0) await ChooseDriveFolders(); });
+        else if (!value) _driveFoldersChosen = new();
         NotifyDriveFolders();
         ScheduleAutoStorageCheck();
     }
 
     private void NotifyDriveFolders()
     {
-        OnPropertyChanged(nameof(LaufwerkKnopf));
-        OnPropertyChanged(nameof(LaufwerkKnopfSichtbar));
-        OnPropertyChanged(nameof(LaufwerkGewaehlt));
-        OnPropertyChanged(nameof(TipLaufwerk));
+        OnPropertyChanged(nameof(DriveButtonText));
+        OnPropertyChanged(nameof(DriveButtonVisible));
+        OnPropertyChanged(nameof(ChosenDriveFolders));
+        OnPropertyChanged(nameof(TipDrive));
     }
 
     [RelayCommand]
@@ -463,34 +463,34 @@ public partial class MainWindowViewModel : ObservableObject
     /// </summary>
     private async Task ChooseDriveFolders()
     {
-        if (_laufwerkWaehltGerade) return;
-        _laufwerkWaehltGerade = true;
+        if (_drivePicking) return;
+        _drivePicking = true;
         try
         {
             var eintraege = IsRestoreMode ? DriveFolders.InBackup(BackupPath)
-                                          : DriveFolders.ListFolders(DriveFolders.Wurzel, BackupPath);
-            var vorher = _laufwerkGewaehlt.Select(e => e.Name).ToList();
-            List<DriveFolders.Eintrag>? wahl = null;
-            if (LaufwerkAuswahl is not null) wahl = await LaufwerkAuswahl(eintraege, IsRestoreMode, vorher);
+                                          : DriveFolders.ListFolders(DriveFolders.Root, BackupPath);
+            var vorher = _driveFoldersChosen.Select(e => e.Name).ToList();
+            List<DriveFolders.Entry>? wahl = null;
+            if (PickDriveFolders is not null) wahl = await PickDriveFolders(eintraege, IsRestoreMode, vorher);
             else if (GetMainWindow() is { } win) wahl = await FolderSelectionDialog.Show(win, eintraege, IsRestoreMode, vorher);
             if (wahl is null)
             {
-                if (_laufwerkGewaehlt.Count == 0) SelLaufwerk = false;
+                if (_driveFoldersChosen.Count == 0) SelDrive = false;
                 return;
             }
-            _laufwerkGewaehlt = wahl;
-            if (wahl.Count == 0) { SelLaufwerk = false; return; }
-            SelLaufwerk = true;
+            _driveFoldersChosen = wahl;
+            if (wahl.Count == 0) { SelDrive = false; return; }
+            SelDrive = true;
             var namen = string.Join(", ", wahl.Select(e => e.Name));
             Log(IsRestoreMode
-                ? Tr($"[INFO] Vorgemerkt - Ordner nach {DriveFolders.Wurzel}: {namen}. Zurückgeschrieben wird mit \"Ausgewählte Aktionen starten\".",
-                     $"[INFO] Selected - folders to {DriveFolders.Wurzel}: {namen}. They are written back with \"Start selected actions\".")
-                : Tr($"[INFO] Vorgemerkt - Ordner unter {DriveFolders.Wurzel}: {namen}. Gesichert wird mit \"Ausgewählte Aktionen starten\".",
-                     $"[INFO] Selected - folders under {DriveFolders.Wurzel}: {namen}. They are backed up with \"Start selected actions\"."));
+                ? Tr($"[INFO] Vorgemerkt - Ordner nach {DriveFolders.Root}: {namen}. Zurückgeschrieben wird mit \"Ausgewählte Aktionen starten\".",
+                     $"[INFO] Selected - folders to {DriveFolders.Root}: {namen}. They are written back with \"Start selected actions\".")
+                : Tr($"[INFO] Vorgemerkt - Ordner unter {DriveFolders.Root}: {namen}. Gesichert wird mit \"Ausgewählte Aktionen starten\".",
+                     $"[INFO] Selected - folders under {DriveFolders.Root}: {namen}. They are backed up with \"Start selected actions\"."));
         }
         finally
         {
-            _laufwerkWaehltGerade = false;
+            _drivePicking = false;
             NotifyDriveFolders();
             ScheduleAutoStorageCheck();
         }
@@ -501,9 +501,9 @@ public partial class MainWindowViewModel : ObservableObject
         // Item on but no part selected: the defaults. Item off: all parts off -
         // only what actually runs stays checked. If the change comes from a part
         // (PartChanged), the parts stay as they are.
-        if (!_teileSetzen)
+        if (!_settingParts)
         {
-            if (value && !TeilDesign && !TeilSymbole && !TeilScreenshot) SetParts(_vorgabe);
+            if (value && !PartDesign && !PartIcons && !PartScreenshot) SetParts(_partsDefault);
             else if (!value) SetParts((false, false, false));
         }
         ScheduleAutoStorageCheck();
@@ -515,98 +515,98 @@ public partial class MainWindowViewModel : ObservableObject
     // selected user. Restore: every item the selected backup does not contain
     // is locked. The reason is in the tooltip of the locked item. The rules
     // live in AppCatalog.
-    private readonly System.Collections.Generic.Dictionary<Punkt, (string De, string En)?> _gesperrt = new();
-    private string? _operaFunde;
+    private readonly System.Collections.Generic.Dictionary<BackupItem, (string De, string En)?> _blocked = new();
+    private string? _operaFinds;
 
-    private bool IsAvailable(Punkt p) => !_gesperrt.TryGetValue(p, out var g) || g is null;
-    private string? Reason(Punkt p) => _gesperrt.TryGetValue(p, out var g) && g is { } x ? Tr(x.De, x.En) : null;
+    private bool IsAvailable(BackupItem p) => !_blocked.TryGetValue(p, out var g) || g is null;
+    private string? Reason(BackupItem p) => _blocked.TryGetValue(p, out var g) && g is { } x ? Tr(x.De, x.En) : null;
 
-    public bool EnUser        => UiEnabled && IsAvailable(Punkt.Profil);
-    public bool EnAppData     => UserOptionsEnabled && IsAvailable(Punkt.AppData);
-    public bool EnCloud       => UserOptionsEnabled && IsAvailable(Punkt.Cloud);
-    public bool EnFirefox     => UiEnabled && IsAvailable(Punkt.Firefox);
-    public bool EnEdge        => UiEnabled && IsAvailable(Punkt.Edge);
-    public bool EnChrome      => UiEnabled && IsAvailable(Punkt.Chrome);
-    public bool EnBrave       => UiEnabled && IsAvailable(Punkt.Brave);
-    public bool EnOpera       => UiEnabled && IsAvailable(Punkt.Opera);
-    public bool EnThunderbird => UiEnabled && IsAvailable(Punkt.Thunderbird);
-    public bool EnWinget      => UiEnabled && IsAvailable(Punkt.Winget);
-    public bool EnWlan        => UiEnabled && IsAvailable(Punkt.Wlan);
-    public bool EnPrinter     => UiEnabled && IsAvailable(Punkt.Drucker);
-    public bool EnDesignDesktop => UiEnabled && (IsAvailable(Punkt.Hintergrund) || IsAvailable(Punkt.DesktopShot));
-    public bool EnLaufwerk    => UiEnabled && IsAvailable(Punkt.Laufwerk);
+    public bool EnUser        => UiEnabled && IsAvailable(BackupItem.Profile);
+    public bool EnAppData     => UserOptionsEnabled && IsAvailable(BackupItem.AppData);
+    public bool EnCloud       => UserOptionsEnabled && IsAvailable(BackupItem.Cloud);
+    public bool EnFirefox     => UiEnabled && IsAvailable(BackupItem.Firefox);
+    public bool EnEdge        => UiEnabled && IsAvailable(BackupItem.Edge);
+    public bool EnChrome      => UiEnabled && IsAvailable(BackupItem.Chrome);
+    public bool EnBrave       => UiEnabled && IsAvailable(BackupItem.Brave);
+    public bool EnOpera       => UiEnabled && IsAvailable(BackupItem.Opera);
+    public bool EnThunderbird => UiEnabled && IsAvailable(BackupItem.Thunderbird);
+    public bool EnWinget      => UiEnabled && IsAvailable(BackupItem.Winget);
+    public bool EnWlan        => UiEnabled && IsAvailable(BackupItem.Wlan);
+    public bool EnPrinter     => UiEnabled && IsAvailable(BackupItem.Printer);
+    public bool EnDesignDesktop => UiEnabled && (IsAvailable(BackupItem.Design) || IsAvailable(BackupItem.DesktopShot));
+    public bool EnDrive    => UiEnabled && IsAvailable(BackupItem.Drive);
 
-    public string? TipUser        => Reason(Punkt.Profil);
-    public string? TipAppData     => Reason(Punkt.AppData);
-    public string? TipCloud       => Reason(Punkt.Cloud);
-    public string? TipFirefox     => Reason(Punkt.Firefox);
-    public string? TipEdge        => Reason(Punkt.Edge);
-    public string? TipChrome      => Reason(Punkt.Chrome);
-    public string? TipBrave       => Reason(Punkt.Brave);
-    public string? TipThunderbird => Reason(Punkt.Thunderbird);
-    public string? TipWinget      => Reason(Punkt.Winget);
-    public string? TipWlan        => Reason(Punkt.Wlan);
-    public string? TipPrinter     => Reason(Punkt.Drucker);
+    public string? TipUser        => Reason(BackupItem.Profile);
+    public string? TipAppData     => Reason(BackupItem.AppData);
+    public string? TipCloud       => Reason(BackupItem.Cloud);
+    public string? TipFirefox     => Reason(BackupItem.Firefox);
+    public string? TipEdge        => Reason(BackupItem.Edge);
+    public string? TipChrome      => Reason(BackupItem.Chrome);
+    public string? TipBrave       => Reason(BackupItem.Brave);
+    public string? TipThunderbird => Reason(BackupItem.Thunderbird);
+    public string? TipWinget      => Reason(BackupItem.Winget);
+    public string? TipWlan        => Reason(BackupItem.Wlan);
+    public string? TipPrinter     => Reason(BackupItem.Printer);
     // Also when available: what happens when checking it, or what is
     // pre-selected.
-    public string? TipLaufwerk    => Reason(Punkt.Laufwerk)
-        ?? (_laufwerkGewaehlt.Count > 0
-            ? Tr($"Vorgemerkt: {string.Join(", ", _laufwerkGewaehlt.Select(e => e.Name))}. Ändern über den Knopf rechts.",
-                 $"Selected: {string.Join(", ", _laufwerkGewaehlt.Select(e => e.Name))}. Change with the button on the right.")
+    public string? TipDrive    => Reason(BackupItem.Drive)
+        ?? (_driveFoldersChosen.Count > 0
+            ? Tr($"Vorgemerkt: {string.Join(", ", _driveFoldersChosen.Select(e => e.Name))}. Ändern über den Knopf rechts.",
+                 $"Selected: {string.Join(", ", _driveFoldersChosen.Select(e => e.Name))}. Change with the button on the right.")
             : IsRestoreMode
-            ? Tr($"Beim Anhaken erscheint die Liste der gesicherten Ordner zum Vormerken. Zurückgeschrieben nach {DriveFolders.Wurzel} wird mit \"Ausgewählte Aktionen starten\"; was dort schon liegt, wird ergänzt.",
-                 $"When ticked, the list of the backed-up folders appears for selection. They are written back to {DriveFolders.Wurzel} with \"Start selected actions\"; anything already there is added to.")
-            : Tr($"Beim Anhaken erscheint die Liste der Ordner unter {DriveFolders.Wurzel} (etwa Daten, Scans) zum Vormerken. Gesichert wird mit \"Ausgewählte Aktionen starten\". Die Windows-Ordner (Windows, Programme, Benutzer …) sind in der Liste ausgeblendet.",
-                 $"When ticked, the list of the folders under {DriveFolders.Wurzel} (such as data or scans) appears for selection. They are backed up with \"Start selected actions\". The Windows folders (Windows, Program Files, Users …) are hidden in the list."));
+            ? Tr($"Beim Anhaken erscheint die Liste der gesicherten Ordner zum Vormerken. Zurückgeschrieben nach {DriveFolders.Root} wird mit \"Ausgewählte Aktionen starten\"; was dort schon liegt, wird ergänzt.",
+                 $"When ticked, the list of the backed-up folders appears for selection. They are written back to {DriveFolders.Root} with \"Start selected actions\"; anything already there is added to.")
+            : Tr($"Beim Anhaken erscheint die Liste der Ordner unter {DriveFolders.Root} (etwa Daten, Scans) zum Vormerken. Gesichert wird mit \"Ausgewählte Aktionen starten\". Die Windows-Ordner (Windows, Programme, Benutzer …) sind in der Liste ausgeblendet.",
+                 $"When ticked, the list of the folders under {DriveFolders.Root} (such as data or scans) appears for selection. They are backed up with \"Start selected actions\". The Windows folders (Windows, Program Files, Users …) are hidden in the list."));
     // Also when available: everything that belongs to it.
-    public string? TipDesignDesktop => !IsAvailable(Punkt.Hintergrund) && !IsAvailable(Punkt.DesktopShot)
+    public string? TipDesignDesktop => !IsAvailable(BackupItem.Design) && !IsAvailable(BackupItem.DesktopShot)
         ? Tr("Die gewählte Sicherung enthält weder Design noch Desktop-Symbole oder Screenshot.", "The selected backup contains neither design nor desktop icons or a screenshot.")
         : Tr("Wie der Arbeitsplatz aussieht: Design (Hintergrund, Farben, Mauszeiger, Taskleiste, Start), die Lage der Desktop-Symbole, die angehefteten Taskleisten-Symbole und auf Wunsch ein Foto des Desktops.",
              "How the workspace looks: design (wallpaper, colors, pointer, taskbar, Start), where the desktop icons are, the icons pinned to the taskbar and, if wanted, a picture of the desktop.");
     // For Opera also when available: which editions were found.
-    public string? TipOpera => Reason(Punkt.Opera)
-        ?? (_operaFunde is null ? null : Tr($"Gefunden: {_operaFunde}", $"Found: {_operaFunde}"));
+    public string? TipOpera => Reason(BackupItem.Opera)
+        ?? (_operaFinds is null ? null : Tr($"Gefunden: {_operaFinds}", $"Found: {_operaFinds}"));
 
     /// <summary>Re-evaluates all items and unchecks the locked ones.</summary>
     private void CheckAvailability()
     {
         var sicherung = IsRestoreMode ? AppCatalog.ForRestore(BackupPath) : null;
-        foreach (var p in Enum.GetValues<Punkt>())
-            _gesperrt[p] = sicherung is not null ? sicherung[p] : AppCatalog.ForBackup(p, SourcePath);
+        foreach (var p in Enum.GetValues<BackupItem>())
+            _blocked[p] = sicherung is not null ? sicherung[p] : AppCatalog.ForBackup(p, SourcePath);
 
         // Which Opera editions exist where we are reading right now?
         var operaOrt = IsRestoreMode
-            ? (string.IsNullOrWhiteSpace(BackupPath) ? null : Path.Combine(BackupPath, AppCatalog.Opera.BackupOrdner))
+            ? (string.IsNullOrWhiteSpace(BackupPath) ? null : Path.Combine(BackupPath, AppCatalog.Opera.BackupFolder))
             : (string.IsNullOrWhiteSpace(SourcePath) ? null : AppCatalog.PathIn(SourcePath, AppCatalog.Opera.Rel));
         var funde = operaOrt is null ? new System.Collections.Generic.List<string>() : AppCatalog.Opera.Variants(operaOrt);
-        _operaFunde = funde.Count == 0 ? null : string.Join(", ", funde.Select(AppCatalog.Opera.DisplayName));
+        _operaFinds = funde.Count == 0 ? null : string.Join(", ", funde.Select(AppCatalog.Opera.DisplayName));
 
         // Design & Desktop: which parts are in the backup? When backing up, all of
         // them exist. If that changes (mode, another backup), the parts go back to
         // their defaults - see ApplyPartDefaults.
-        _hatScreenshot = _hatSymbole = true;
+        _hasScreenshot = _hasIcons = true;
         if (IsRestoreMode && !string.IsNullOrWhiteSpace(BackupPath) && Directory.Exists(BackupPath))
         {
-            _hatScreenshot = AppCatalog.HasDesktopScreenshot(BackupPath);
-            _hatSymbole = AppCatalog.HasDesktopIcons(BackupPath);
+            _hasScreenshot = AppCatalog.HasDesktopScreenshot(BackupPath);
+            _hasIcons = AppCatalog.HasDesktopIcons(BackupPath);
         }
         ApplyPartDefaults();
 
         // What is locked cannot stay selected.
-        if (!IsAvailable(Punkt.Profil)) SelUser = false;
-        if (!IsAvailable(Punkt.AppData)) SelUserAppData = false;
-        if (!IsAvailable(Punkt.Cloud)) SelUserCloud = false;
-        if (!IsAvailable(Punkt.Firefox)) SelFirefox = false;
-        if (!IsAvailable(Punkt.Edge)) SelEdge = false;
-        if (!IsAvailable(Punkt.Chrome)) SelChrome = false;
-        if (!IsAvailable(Punkt.Brave)) SelBrave = false;
-        if (!IsAvailable(Punkt.Opera)) SelOpera = false;
-        if (!IsAvailable(Punkt.Thunderbird)) SelThunderbird = false;
-        if (!IsAvailable(Punkt.Winget)) SelWinget = false;
-        if (!IsAvailable(Punkt.Wlan)) SelWlan = false;
-        if (!IsAvailable(Punkt.Drucker)) SelPrinter = false;
-        if (!IsAvailable(Punkt.Hintergrund) && !IsAvailable(Punkt.DesktopShot)) SelDesignDesktop = false;
-        if (!IsAvailable(Punkt.Laufwerk)) SelLaufwerk = false;
+        if (!IsAvailable(BackupItem.Profile)) SelUser = false;
+        if (!IsAvailable(BackupItem.AppData)) SelUserAppData = false;
+        if (!IsAvailable(BackupItem.Cloud)) SelUserCloud = false;
+        if (!IsAvailable(BackupItem.Firefox)) SelFirefox = false;
+        if (!IsAvailable(BackupItem.Edge)) SelEdge = false;
+        if (!IsAvailable(BackupItem.Chrome)) SelChrome = false;
+        if (!IsAvailable(BackupItem.Brave)) SelBrave = false;
+        if (!IsAvailable(BackupItem.Opera)) SelOpera = false;
+        if (!IsAvailable(BackupItem.Thunderbird)) SelThunderbird = false;
+        if (!IsAvailable(BackupItem.Winget)) SelWinget = false;
+        if (!IsAvailable(BackupItem.Wlan)) SelWlan = false;
+        if (!IsAvailable(BackupItem.Printer)) SelPrinter = false;
+        if (!IsAvailable(BackupItem.Design) && !IsAvailable(BackupItem.DesktopShot)) SelDesignDesktop = false;
+        if (!IsAvailable(BackupItem.Drive)) SelDrive = false;
 
         NotifyItemsChanged();
     }
@@ -617,12 +617,12 @@ public partial class MainWindowViewModel : ObservableObject
                  {
                      nameof(EnUser), nameof(EnAppData), nameof(EnCloud), nameof(EnFirefox), nameof(EnEdge),
                      nameof(EnChrome), nameof(EnBrave), nameof(EnOpera), nameof(EnThunderbird), nameof(EnWinget),
-                     nameof(EnWlan), nameof(EnPrinter), nameof(EnDesignDesktop), nameof(EnLaufwerk),
+                     nameof(EnWlan), nameof(EnPrinter), nameof(EnDesignDesktop), nameof(EnDrive),
                      nameof(TipUser), nameof(TipAppData), nameof(TipCloud), nameof(TipFirefox), nameof(TipEdge),
                      nameof(TipChrome), nameof(TipBrave), nameof(TipOpera), nameof(TipThunderbird), nameof(TipWinget),
-                     nameof(TipWlan), nameof(TipPrinter), nameof(TipDesignDesktop), nameof(TipLaufwerk),
-                     nameof(EnTeilDesign), nameof(EnTeilSymbole), nameof(EnTeilScreenshot),
-                     nameof(TipTeilDesign), nameof(TipTeilSymbole), nameof(TipTeilScreenshot),
+                     nameof(TipWlan), nameof(TipPrinter), nameof(TipDesignDesktop), nameof(TipDrive),
+                     nameof(EnPartDesign), nameof(EnPartIcons), nameof(EnPartScreenshot),
+                     nameof(TipPartDesign), nameof(TipPartIcons), nameof(TipPartScreenshot),
                  })
             OnPropertyChanged(n);
     }
@@ -646,9 +646,9 @@ public partial class MainWindowViewModel : ObservableObject
         OnPropertyChanged(nameof(TgWlan));
         OnPropertyChanged(nameof(TgPrinter));
         OnPropertyChanged(nameof(TgDesignDesktop));
-        OnPropertyChanged(nameof(TgLaufwerk));
+        OnPropertyChanged(nameof(TgDrive));
         // The choice only applies to the direction it was made for.
-        SelLaufwerk = false;
+        SelDrive = false;
         OnPropertyChanged(nameof(OwnFolderToggleEnabled));
         ShowTarget();
         CheckAvailability();
@@ -665,9 +665,9 @@ public partial class MainWindowViewModel : ObservableObject
     public string TgPrinter => IsRestoreMode
         ? Tr("Drucker & Treiber wiederherstellen", "Restore printers & drivers")
         : Tr("Drucker & Treiber sichern", "Back up printers & drivers");
-    public string TgLaufwerk => IsRestoreMode
-        ? Tr($"Ordner unter {DriveFolders.Wurzel} wiederherstellen", $"Restore folders under {DriveFolders.Wurzel}")
-        : Tr($"Ordner unter {DriveFolders.Wurzel} sichern", $"Back up folders under {DriveFolders.Wurzel}");
+    public string TgDrive => IsRestoreMode
+        ? Tr($"Ordner unter {DriveFolders.Root} wiederherstellen", $"Restore folders under {DriveFolders.Root}")
+        : Tr($"Ordner unter {DriveFolders.Root} sichern", $"Back up folders under {DriveFolders.Root}");
     public string TgDesignDesktop => IsRestoreMode
         ? Tr("Design & Desktop wiederherstellen", "Restore design & desktop")
         : Tr("Design & Desktop sichern", "Back up design & desktop");
@@ -678,52 +678,52 @@ public partial class MainWindowViewModel : ObservableObject
     // positions). Now one item; the boxes next to it choose what belongs to
     // it - icons AND picture together, too. Item and parts are linked:
     // checking a part checks the item, unchecking the last one unchecks it.
-    [ObservableProperty] private bool _teilDesign;
-    [ObservableProperty] private bool _teilSymbole;
-    [ObservableProperty] private bool _teilScreenshot;
+    [ObservableProperty] private bool _partDesign;
+    [ObservableProperty] private bool _partIcons;
+    [ObservableProperty] private bool _partScreenshot;
 
-    partial void OnTeilDesignChanged(bool value) { PartChanged(value); ScheduleAutoStorageCheck(); }
-    partial void OnTeilSymboleChanged(bool value) => PartChanged(value);
-    partial void OnTeilScreenshotChanged(bool value) => PartChanged(value);
+    partial void OnPartDesignChanged(bool value) { PartChanged(value); ScheduleAutoStorageCheck(); }
+    partial void OnPartIconsChanged(bool value) => PartChanged(value);
+    partial void OnPartScreenshotChanged(bool value) => PartChanged(value);
 
     /// <summary>A part checked: the item too. The last one unchecked: the item off.</summary>
     private void PartChanged(bool an)
     {
-        if (_teileSetzen) return;
-        _teileSetzen = true;
+        if (_settingParts) return;
+        _settingParts = true;
         try
         {
             if (an) SelDesignDesktop = true;
-            else if (!TeilDesign && !TeilSymbole && !TeilScreenshot) SelDesignDesktop = false;
+            else if (!PartDesign && !PartIcons && !PartScreenshot) SelDesignDesktop = false;
         }
-        finally { _teileSetzen = false; }
+        finally { _settingParts = false; }
     }
 
     /// <summary>The parts are being set by code right now - then do not feed back into the item.</summary>
-    private bool _teileSetzen;
+    private bool _settingParts;
 
     /// <summary>The parts that checking the item selects - see ApplyPartDefaults.</summary>
-    private (bool Design, bool Symbole, bool Screenshot) _vorgabe = (true, true, false);
+    private (bool Design, bool Icons, bool Screenshot) _partsDefault = (true, true, false);
 
-    private void SetParts((bool Design, bool Symbole, bool Screenshot) t)
+    private void SetParts((bool Design, bool Icons, bool Screenshot) t)
     {
-        var vorher = _teileSetzen;
-        _teileSetzen = true;
-        try { TeilDesign = t.Design; TeilSymbole = t.Symbole; TeilScreenshot = t.Screenshot; }
-        finally { _teileSetzen = vorher; }
+        var vorher = _settingParts;
+        _settingParts = true;
+        try { PartDesign = t.Design; PartIcons = t.Icons; PartScreenshot = t.Screenshot; }
+        finally { _settingParts = vorher; }
     }
 
-    public string TgTeilDesign => Tr("Design", "Design");
-    public string TgTeilSymbole => Tr("Symbole + Taskleiste", "Icons + taskbar");
-    public string TgTeilScreenshot => Tr("Screenshot", "Screenshot");
+    public string TgPartDesign => Tr("Design", "Design");
+    public string TgPartIcons => Tr("Symbole + Taskleiste", "Icons + taskbar");
+    public string TgPartScreenshot => Tr("Screenshot", "Screenshot");
 
     // On restore: only what is in the backup.
-    private bool _hatScreenshot = true, _hatSymbole = true;
-    private (bool, bool, bool, bool)? _teileStand;
+    private bool _hasScreenshot = true, _hasIcons = true;
+    private (bool, bool, bool, bool)? _partsState;
     // Usable as far as the part exists - even with the item unchecked.
-    public bool EnTeilDesign => EnDesignDesktop && IsAvailable(Punkt.Hintergrund);
-    public bool EnTeilSymbole => EnDesignDesktop && _hatSymbole;
-    public bool EnTeilScreenshot => EnDesignDesktop && _hatScreenshot;
+    public bool EnPartDesign => EnDesignDesktop && IsAvailable(BackupItem.Design);
+    public bool EnPartIcons => EnDesignDesktop && _hasIcons;
+    public bool EnPartScreenshot => EnDesignDesktop && _hasScreenshot;
 
     /// <summary>
     /// The default parts, determined anew as soon as the mode or the content of
@@ -735,25 +735,25 @@ public partial class MainWindowViewModel : ObservableObject
     /// </summary>
     private void ApplyPartDefaults()
     {
-        var design = IsAvailable(Punkt.Hintergrund);
-        var stand = (IsRestoreMode, design, _hatSymbole, _hatScreenshot);
-        if (_teileStand == stand) return;
-        _teileStand = stand;
-        _vorgabe = (design, _hatSymbole, IsRestoreMode && _hatScreenshot && !_hatSymbole);
-        if (SelDesignDesktop) SetParts(_vorgabe);
+        var design = IsAvailable(BackupItem.Design);
+        var stand = (IsRestoreMode, design, _hasIcons, _hasScreenshot);
+        if (_partsState == stand) return;
+        _partsState = stand;
+        _partsDefault = (design, _hasIcons, IsRestoreMode && _hasScreenshot && !_hasIcons);
+        if (SelDesignDesktop) SetParts(_partsDefault);
     }
 
-    public string? TipTeilDesign => Reason(Punkt.Hintergrund)
+    public string? TipPartDesign => Reason(BackupItem.Design)
         ?? Tr("Hintergrund (Bild oder Volltonfarbe), Hell/Dunkel für Windows und Apps, Akzentfarbe, Transparenz, Mauszeiger, Taskleiste und Start",
               "Wallpaper (image or solid color), light/dark mode for Windows and apps, accent color, transparency, mouse pointer, taskbar and Start");
-    public string TipTeilSymbole => !_hatSymbole
+    public string TipPartIcons => !_hasIcons
         ? Tr("Die gewählte Sicherung enthält weder Symbolpositionen noch Taskleisten-Symbole.", "The selected backup contains neither icon positions nor taskbar icons.")
         : IsRestoreMode
             ? Tr("Heftet die gesicherten Symbole wieder an die Taskleiste (der Explorer startet dafür kurz neu) und setzt jedes Desktop-Symbol an seine Stelle (wie DesktopOK).",
                  "Pins the saved icons to the taskbar again (Explorer restarts briefly) and puts every desktop icon back in its place (like DesktopOK).")
             : Tr("Merkt sich, welches Desktop-Symbol wo liegt (wie DesktopOK), und sichert die an die Taskleiste angehefteten Symbole.",
                  "Remembers where each desktop icon is (like DesktopOK) and backs up the icons pinned to the taskbar.");
-    public string TipTeilScreenshot => !_hatScreenshot
+    public string TipPartScreenshot => !_hasScreenshot
         ? Tr("Die gewählte Sicherung enthält keinen Desktop-Screenshot.", "The selected backup contains no desktop screenshot.")
         : IsRestoreMode
             ? Tr("Öffnet das Foto des Desktops - die Symbole danach von Hand anordnen.", "Opens the picture of the desktop - then arrange the icons by hand.")
@@ -762,17 +762,17 @@ public partial class MainWindowViewModel : ObservableObject
     // ---- Hooks for the tests (tests/DaSiGuiTests) ----
 
     /// <summary>Replaces the selection of folders under C:\ - null: the selection window.</summary>
-    internal Func<IReadOnlyList<DriveFolders.Eintrag>, bool, IReadOnlyCollection<string>, Task<List<DriveFolders.Eintrag>?>>? LaufwerkAuswahl { get; set; }
+    internal Func<IReadOnlyList<DriveFolders.Entry>, bool, IReadOnlyCollection<string>, Task<List<DriveFolders.Entry>?>>? PickDriveFolders { get; set; }
 
     /// <summary>Replaces the system's folder dialog - null: the real one.</summary>
-    internal Func<string, Task<string?>>? OrdnerDialog { get; set; }
+    internal Func<string, Task<string?>>? FolderDialog { get; set; }
 
     /// <summary>Opens an address in the browser.</summary>
-    internal Func<string, bool> Oeffnen { get; set; } = SystemHelpers.Open;
+    internal Func<string, bool> OpenUrl { get; set; } = SystemHelpers.Open;
 
     /// <summary>The services behind the UI - for the winget fake and the image viewer.</summary>
     internal WingetService Winget => _winget;
-    internal BackupService Sicherung => _backup;
+    internal BackupService Backup => _backup;
 
     public MainWindowViewModel()
     {
@@ -852,22 +852,22 @@ public partial class MainWindowViewModel : ObservableObject
     /// brackets and do not count; if robocopy really fails, the service reports
     /// the exit code itself anyway.
     /// </summary>
-    private int _aktionsFehler;
+    private int _actionErrors;
 
     private void Log(string text)
     {
-        if (ActionOutcome.IsErrorLine(text)) System.Threading.Interlocked.Increment(ref _aktionsFehler);
+        if (ActionOutcome.IsErrorLine(text)) System.Threading.Interlocked.Increment(ref _actionErrors);
 
         string snapshot;
         lock (_logLock)
         {
             _logUntouched = false;   // from now on the history is kept
             _logBuffer.Append(text).Append("\r\n");
-            if (_laufLog is not null && _laufLog.Length < LaufLogGrenze)
+            if (_runLog is not null && _runLog.Length < RunLogLimit)
             {
-                _laufLog.Append(text).Append("\r\n");
-                if (_laufLog.Length >= LaufLogGrenze)
-                    _laufLog.Append(Tr("... [PROTOKOLL HIER ABGESCHNITTEN] ...\r\n", "... [LOG CUT OFF HERE] ...\r\n"));
+                _runLog.Append(text).Append("\r\n");
+                if (_runLog.Length >= RunLogLimit)
+                    _runLog.Append(Tr("... [PROTOKOLL HIER ABGESCHNITTEN] ...\r\n", "... [LOG CUT OFF HERE] ...\r\n"));
             }
             if (_logBuffer.Length > 40000)
             {
@@ -889,12 +889,12 @@ public partial class MainWindowViewModel : ObservableObject
     private System.Collections.Generic.List<string> SelectedProfileRelPaths()
     {
         var list = new System.Collections.Generic.List<string>();
-        if (SelFirefox)     list.Add(AppCatalog.Firefox.ProfilRel);
-        if (SelEdge)        list.Add(AppCatalog.Edge.ProfilRel);
-        if (SelChrome)      list.Add(AppCatalog.Chrome.ProfilRel);
-        if (SelBrave)       list.Add(AppCatalog.Brave.ProfilRel);
+        if (SelFirefox)     list.Add(AppCatalog.Firefox.ProfileRel);
+        if (SelEdge)        list.Add(AppCatalog.Edge.ProfileRel);
+        if (SelChrome)      list.Add(AppCatalog.Chrome.ProfileRel);
+        if (SelBrave)       list.Add(AppCatalog.Brave.ProfileRel);
         if (SelOpera)       list.Add(AppCatalog.Opera.Rel);
-        if (SelThunderbird) list.Add(AppCatalog.Thunderbird.ProfilRel);
+        if (SelThunderbird) list.Add(AppCatalog.Thunderbird.ProfileRel);
         return list;
     }
 
@@ -908,11 +908,11 @@ public partial class MainWindowViewModel : ObservableObject
         if (SelEdge)        list.Add("Edge-Profil");
         if (SelChrome)      list.Add("Chrome-Profil");
         if (SelBrave)       list.Add("Brave-Profil");
-        if (SelOpera)       list.Add(AppCatalog.Opera.BackupOrdner);
+        if (SelOpera)       list.Add(AppCatalog.Opera.BackupFolder);
         if (SelThunderbird) list.Add("Thunderbird-Profil");
         if (SelWlan)        list.Add("WLAN-Profile");
         if (SelPrinter)     list.Add("Drucker");
-        if (SelDesignDesktop && TeilDesign) { list.Add("Hintergrundbild"); list.Add(DesignSettings.Ordner); }
+        if (SelDesignDesktop && PartDesign) { list.Add("Hintergrundbild"); list.Add(DesignSettings.FolderName); }
         // The winget list is just a small text file; negligible.
         return list;
     }
@@ -969,7 +969,7 @@ public partial class MainWindowViewModel : ObservableObject
             var relPaths = SelectedProfileRelPaths();
             var restoreSubdirs = SelectedBackupSubdirs(); // restore only
             // Folders under C:\: for a backup the folders themselves, for a restore their copy in the backup.
-            var laufwerk = SelLaufwerk ? _laufwerkGewaehlt.Select(e => e.Pfad).ToList() : new List<string>();
+            var laufwerk = SelDrive ? _driveFoldersChosen.Select(e => e.Path).ToList() : new List<string>();
 
             var (dataSize, free) = await Task.Run(() =>
             {
@@ -1157,7 +1157,7 @@ public partial class MainWindowViewModel : ObservableObject
     private void ClearPaths()
     {
         SourcePath = "";
-        _zielBasis = "";
+        _targetBase = "";
         BackupPath = "";
         Log(Tr(">> Pfade wurden geleert.", ">> Paths cleared."));
     }
@@ -1423,19 +1423,19 @@ public partial class MainWindowViewModel : ObservableObject
 
         // Folders under C:\: pre-selected when the item was checked. If the choice
         // is missing (item checked without a list), ask once more now.
-        _laufwerkAuswahl = null;
+        _driveFoldersThisRun = null;
         if (tasks.Contains("Backup-Laufwerk") || tasks.Contains("Restore-Laufwerk"))
         {
-            if (_laufwerkGewaehlt.Count == 0) await ChooseDriveFolders();
-            if (_laufwerkGewaehlt.Count == 0)
+            if (_driveFoldersChosen.Count == 0) await ChooseDriveFolders();
+            if (_driveFoldersChosen.Count == 0)
             {
-                Log(Tr($"[INFO] Start abgebrochen - keine Ordner unter {DriveFolders.Wurzel} gewählt.",
-                       $"[INFO] Start cancelled - no folders under {DriveFolders.Wurzel} selected."));
+                Log(Tr($"[INFO] Start abgebrochen - keine Ordner unter {DriveFolders.Root} gewählt.",
+                       $"[INFO] Start cancelled - no folders under {DriveFolders.Root} selected."));
                 return;
             }
-            _laufwerkAuswahl = _laufwerkGewaehlt.ToList();
-            Log(Tr($"[INFO] Ordner unter {DriveFolders.Wurzel}: {string.Join(", ", _laufwerkAuswahl.Select(e => e.Name))}",
-                   $"[INFO] Folders under {DriveFolders.Wurzel}: {string.Join(", ", _laufwerkAuswahl.Select(e => e.Name))}"));
+            _driveFoldersThisRun = _driveFoldersChosen.ToList();
+            Log(Tr($"[INFO] Ordner unter {DriveFolders.Root}: {string.Join(", ", _driveFoldersThisRun.Select(e => e.Name))}",
+                   $"[INFO] Folders under {DriveFolders.Root}: {string.Join(", ", _driveFoldersThisRun.Select(e => e.Name))}"));
         }
 
         _cancel.Reset();
@@ -1448,45 +1448,45 @@ public partial class MainWindowViewModel : ObservableObject
 
         // The backup goes exactly where the field points - with an own folder it
         // already says "G:\DASI_...". It is only created now.
-        _laufZiel = BackupPath;
-        if (!IsRestoreMode && Directory.Exists(_laufZiel) && BackupTarget.IsBackupFolder(_laufZiel))
+        _runTarget = BackupPath;
+        if (!IsRestoreMode && Directory.Exists(_runTarget) && BackupTarget.IsBackupFolder(_runTarget))
         {
             // Into an existing backup: it is updated (the profile mirrored with
             // /MIR). If it evidently comes from another computer, that computer's
             // state would be lost - ask first.
-            var vonRechner = BackupTarget.MachineOf(_laufZiel);
+            var vonRechner = BackupTarget.MachineOf(_runTarget);
             if (vonRechner is not null
                 && !string.Equals(vonRechner, BackupTarget.SafeMachineName(Environment.MachineName), StringComparison.OrdinalIgnoreCase)
                 && !await ShowYesNo(Tr("Sicherung eines anderen Rechners", "Backup of another computer"),
-                    Tr($"Der gewählte Ordner enthält die Sicherung des Rechners \"{vonRechner}\":\n{_laufZiel}\n\n"
+                    Tr($"Der gewählte Ordner enthält die Sicherung des Rechners \"{vonRechner}\":\n{_runTarget}\n\n"
                        + "Wird hineingesichert, wird sie mit diesem Rechner abgeglichen - was es hier nicht gibt, wird dort gelöscht.\n\nTrotzdem in diesen Ordner sichern?",
-                       $"The selected folder contains the backup of the computer \"{vonRechner}\":\n{_laufZiel}\n\n"
+                       $"The selected folder contains the backup of the computer \"{vonRechner}\":\n{_runTarget}\n\n"
                        + "Backing up into it syncs it with this computer - anything that does not exist here is deleted there.\n\nBack up into this folder anyway?")))
             {
                 Log(Tr("[INFO] Start abgebrochen - bitte ein anderes Ziel wählen.",
                        "[INFO] Start cancelled - please choose another target."));
                 return;
             }
-            Log(Tr($"[INFO] Vorhandene Sicherung wird aktualisiert: {_laufZiel}",
-                   $"[INFO] Updating the existing backup: {_laufZiel}"));
+            Log(Tr($"[INFO] Vorhandene Sicherung wird aktualisiert: {_runTarget}",
+                   $"[INFO] Updating the existing backup: {_runTarget}"));
         }
-        if (!IsRestoreMode && !Directory.Exists(_laufZiel))
+        if (!IsRestoreMode && !Directory.Exists(_runTarget))
         {
             try
             {
-                Directory.CreateDirectory(_laufZiel);
+                Directory.CreateDirectory(_runTarget);
             }
             catch (Exception ex)
             {
                 await ShowInfo(Tr("Fehler", "Error"),
-                    Tr($"Der Sicherungsordner konnte nicht angelegt werden:\n{_laufZiel}\n\n{ex.Message}",
-                       $"The backup folder could not be created:\n{_laufZiel}\n\n{ex.Message}"));
+                    Tr($"Der Sicherungsordner konnte nicht angelegt werden:\n{_runTarget}\n\n{ex.Message}",
+                       $"The backup folder could not be created:\n{_runTarget}\n\n{ex.Message}"));
                 return;
             }
-            Log(Tr($"[INFO] Sicherungsordner angelegt: {_laufZiel}",
-                   $"[INFO] Backup folder created: {_laufZiel}"));
+            Log(Tr($"[INFO] Sicherungsordner angelegt: {_runTarget}",
+                   $"[INFO] Backup folder created: {_runTarget}"));
         }
-        _backup.BackupPath = _laufZiel;
+        _backup.BackupPath = _runTarget;
 
         UiEnabled = false;
         IsActionRunning = true;
@@ -1537,17 +1537,17 @@ public partial class MainWindowViewModel : ObservableObject
             if (SelWinget)      t.Add("Import-Winget");
             if (SelWlan)        t.Add("Import-Wlan");
             if (SelPrinter)     t.Add("Import-Printer");
-            if (SelLaufwerk)    t.Add("Restore-Laufwerk");
+            if (SelDrive)    t.Add("Restore-Laufwerk");
             // Icons and taskbar BEFORE the design: Explorer is restarted for the
             // taskbar. On Windows 11, an Explorer that was killed restores its last
             // saved wallpaper at startup - set before that, the restored color was
             // gone right away and after a Windows restart (even one chosen in
             // Settings).
-            if (SelDesignDesktop && TeilSymbole) t.Add("Restore-DesktopIcons");
-            if (SelDesignDesktop && TeilDesign)  t.Add("Import-Design");
+            if (SelDesignDesktop && PartIcons) t.Add("Restore-DesktopIcons");
+            if (SelDesignDesktop && PartDesign)  t.Add("Import-Design");
             // Last: the picture should be open when everything else is done and it is
             // time to arrange the icons.
-            if (SelDesignDesktop && TeilScreenshot) t.Add("Show-DesktopShot");
+            if (SelDesignDesktop && PartScreenshot) t.Add("Show-DesktopShot");
         }
         else
         {
@@ -1556,8 +1556,8 @@ public partial class MainWindowViewModel : ObservableObject
             // across as a disturbance.
             // The picture before the icons: it should show the desktop before
             // anything touches it.
-            if (SelDesignDesktop && TeilScreenshot) t.Add("Capture-DesktopShot");
-            if (SelDesignDesktop && TeilSymbole)    t.Add("Backup-DesktopIcons");
+            if (SelDesignDesktop && PartScreenshot) t.Add("Capture-DesktopShot");
+            if (SelDesignDesktop && PartIcons)    t.Add("Backup-DesktopIcons");
             if (SelUser)        t.Add("Backup-User");
             else
             {
@@ -1574,14 +1574,14 @@ public partial class MainWindowViewModel : ObservableObject
             if (SelWinget)      t.Add("Export-Winget");
             if (SelWlan)        t.Add("Export-Wlan");
             if (SelPrinter)     t.Add("Export-Printer");
-            if (SelLaufwerk)    t.Add("Backup-Laufwerk");
-            if (SelDesignDesktop && TeilDesign) t.Add("Export-Design");
+            if (SelDrive)    t.Add("Backup-Laufwerk");
+            if (SelDesignDesktop && PartDesign) t.Add("Export-Design");
         }
         return t;
     }
 
     /// <summary>The folders under C:\ chosen for this run.</summary>
-    private List<DriveFolders.Eintrag>? _laufwerkAuswahl;
+    private List<DriveFolders.Entry>? _driveFoldersThisRun;
 
     private async Task RunQueue(List<string> tasks, List<WingetPackage>? wingetSelection)
     {
@@ -1590,7 +1590,7 @@ public partial class MainWindowViewModel : ObservableObject
         ProgressVisible = true;
 
         // For the backup log: start, results per action, all lines.
-        lock (_logLock) _laufLog = new System.Text.StringBuilder();
+        lock (_logLock) _runLog = new System.Text.StringBuilder();
         var startTime = DateTime.Now;
         var results = new List<(string action, bool ok)>();
         var swTotal = System.Diagnostics.Stopwatch.StartNew();
@@ -1602,7 +1602,7 @@ public partial class MainWindowViewModel : ObservableObject
             _currentActionText = Tr($"Aktion {index} von {total}: {FriendlyAction(choice)}",
                                     $"Action {index} of {total}: {FriendlyAction(choice)}");
             ProgressText = _currentActionText;
-            System.Threading.Interlocked.Exchange(ref _aktionsFehler, 0);
+            System.Threading.Interlocked.Exchange(ref _actionErrors, 0);
             Log(Tr($"\r\n--- Führe Aktion {choice} aus ---", $"\r\n--- Running action {choice} ---"));
 
             bool ok = true;
@@ -1619,11 +1619,11 @@ public partial class MainWindowViewModel : ObservableObject
                     case "Backup-Brave":       await _backup.BackupAppProfile(AppCatalog.Brave); break;
                     case "Backup-Opera":       await _backup.BackupOpera(); break;
                     case "Backup-Thunderbird": await _backup.BackupAppProfile(AppCatalog.Thunderbird); break;
-                    case "Export-Winget":      await _winget.ExportAsync(_laufZiel); break;
+                    case "Export-Winget":      await _winget.ExportAsync(_runTarget); break;
                     case "Export-Wlan":        await _backup.ExportWlan(); break;
                     case "Export-Printer":     await _backup.ExportPrinters(); break;
                     case "Export-Design":      await _backup.ExportDesign(); break;
-                    case "Backup-Laufwerk":    await _backup.BackupDriveFolders((_laufwerkAuswahl ?? new()).Select(e => e.Pfad).ToList()); break;
+                    case "Backup-Laufwerk":    await _backup.BackupDriveFolders((_driveFoldersThisRun ?? new()).Select(e => e.Path).ToList()); break;
                     case "Capture-DesktopShot":
                         await _backup.CaptureDesktop();
                         await BringMainWindowToFront();
@@ -1643,7 +1643,7 @@ public partial class MainWindowViewModel : ObservableObject
                     case "Import-Wlan":         await _backup.ImportWlan(); break;
                     case "Import-Printer":      await _backup.ImportPrinters(); break;
                     case "Import-Design":       await _backup.ImportDesign(); break;
-                    case "Restore-Laufwerk":    await _backup.RestoreDriveFolders((_laufwerkAuswahl ?? new()).Select(e => e.Name).ToList()); break;
+                    case "Restore-Laufwerk":    await _backup.RestoreDriveFolders((_driveFoldersThisRun ?? new()).Select(e => e.Name).ToList()); break;
                     case "Show-DesktopShot":    await _backup.ShowDesktopScreenshot(); break;
                     case "Restore-DesktopIcons": await _backup.RestoreDesktopIcons(); break;
                 }
@@ -1657,7 +1657,7 @@ public partial class MainWindowViewModel : ObservableObject
             }
 
             // Successful means: no exception, no error line, no cancellation.
-            if (System.Threading.Volatile.Read(ref _aktionsFehler) > 0 || _cancel.IsCancelled) ok = false;
+            if (System.Threading.Volatile.Read(ref _actionErrors) > 0 || _cancel.IsCancelled) ok = false;
 
             results.Add((choice, ok));
             await Task.Delay(1000);
@@ -1671,7 +1671,7 @@ public partial class MainWindowViewModel : ObservableObject
 
         // Write the summary to the log and the log file.
         WriteRunSummaryAndReport(startTime, swTotal.Elapsed, results);
-        lock (_logLock) _laufLog = null;
+        lock (_logLock) _runLog = null;
     }
 
     /// <summary>
@@ -1698,7 +1698,7 @@ public partial class MainWindowViewModel : ObservableObject
         // Write the log file (only if a valid target exists).
         try
         {
-            if (string.IsNullOrWhiteSpace(_laufZiel) || !Directory.Exists(_laufZiel)) return;
+            if (string.IsNullOrWhiteSpace(_runTarget) || !Directory.Exists(_runTarget)) return;
 
             var modeStr = restore ? Tr("Wiederherstellung", "Restore") : Tr("Sicherung", "Backup");
             // Put the computer name into the file name (remove invalid characters).
@@ -1706,7 +1706,7 @@ public partial class MainWindowViewModel : ObservableObject
             foreach (var ch in Path.GetInvalidFileNameChars())
                 pcName = pcName.Replace(ch, '_');
             var fileName = $"{(restore ? "Wiederherstellung" : "Sicherung")}-Protokoll_{pcName}_{start:yyyy-MM-dd_HH-mm}.txt";
-            var path = Path.Combine(_laufZiel, fileName);
+            var path = Path.Combine(_runTarget, fileName);
 
             var sb = new System.Text.StringBuilder();
             sb.AppendLine("Windows DaSi Tool - " + Tr("Protokoll", "Report"));
@@ -1716,7 +1716,7 @@ public partial class MainWindowViewModel : ObservableObject
             sb.AppendLine($"{Tr("Datum", "Date")}: {start:yyyy-MM-dd HH:mm:ss}");
             sb.AppendLine($"{Tr("Dauer", "Duration")}: {durStr}");
             sb.AppendLine($"{Tr("Benutzerprofil", "User profile")}: {SourcePath}");
-            sb.AppendLine($"{Tr("Backup-Ziel/-Quelle", "Backup target/source")}: {_laufZiel}");
+            sb.AppendLine($"{Tr("Backup-Ziel/-Quelle", "Backup target/source")}: {_runTarget}");
             sb.AppendLine($"{Tr("Version", "Version")}: {VersionString}");
             sb.AppendLine("----------------------------------------");
             sb.AppendLine($"{Tr("Ergebnis", "Result")}: {okCount}/{results.Count} {Tr("erfolgreich", "succeeded")}, {failCount} {Tr("Fehler", "errors")}");
@@ -1728,7 +1728,7 @@ public partial class MainWindowViewModel : ObservableObject
             }
             sb.AppendLine("========================================");
             string? ablauf;
-            lock (_logLock) ablauf = _laufLog?.ToString();
+            lock (_logLock) ablauf = _runLog?.ToString();
             if (!string.IsNullOrEmpty(ablauf))
             {
                 sb.AppendLine();
@@ -1767,7 +1767,7 @@ public partial class MainWindowViewModel : ObservableObject
             "Export-Design" or "Import-Design"            => Tr("Design (Hintergrund, Farben, Mauszeiger, Taskleiste)", "Design (wallpaper, colors, pointer, taskbar)"),
             "Capture-DesktopShot" or "Show-DesktopShot"   => Tr("Desktop-Screenshot", "Desktop screenshot"),
             "Backup-DesktopIcons" or "Restore-DesktopIcons" => Tr("Desktop-Symbole und Taskleiste", "Desktop icons and taskbar"),
-            "Backup-Laufwerk" or "Restore-Laufwerk"       => Tr($"Ordner unter {DriveFolders.Wurzel}", $"Folders under {DriveFolders.Wurzel}"),
+            "Backup-Laufwerk" or "Restore-Laufwerk"       => Tr($"Ordner unter {DriveFolders.Root}", $"Folders under {DriveFolders.Root}"),
             _ => choice
         };
     }
@@ -1795,7 +1795,7 @@ public partial class MainWindowViewModel : ObservableObject
 
         Dispatcher.UIThread.Post(() =>
         {
-            _angeboteneVersion = manifest.Program.Version;
+            _offeredVersion = manifest.Program.Version;
             OnPropertyChanged(nameof(UpdateBannerText));
             UpdateAvailable = true;
         });
@@ -1887,7 +1887,7 @@ public partial class MainWindowViewModel : ObservableObject
             ? UpdateService.ReleasesPageUrl
             : _manifest!.Program.Notes;
 
-        Oeffnen(url);
+        OpenUrl(url);
     }
 
     public void RequestCancelAndKill()
@@ -1920,7 +1920,7 @@ public partial class MainWindowViewModel : ObservableObject
 
     private async Task<string?> PickFolder(string title)
     {
-        if (OrdnerDialog is not null) return await OrdnerDialog(title);
+        if (FolderDialog is not null) return await FolderDialog(title);
         var win = GetMainWindow();
         if (win?.StorageProvider is not { } sp) return null;
 

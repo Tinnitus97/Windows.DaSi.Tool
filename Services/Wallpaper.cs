@@ -2,21 +2,22 @@ using System;
 using System.Globalization;
 using System.IO;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using System.Text.RegularExpressions;
 
 namespace WindowsDaSiTool.Services;
 
 /// <summary>What is set as the desktop wallpaper.</summary>
-public enum HintergrundArt
+public enum WallpaperKind
 {
     /// <summary>An image (file).</summary>
-    Bild,
+    Image,
     /// <summary>A solid color, no image.</summary>
-    Volltonfarbe,
+    SolidColor,
     /// <summary>Slideshow or Windows Spotlight - changing images, nothing fixed to back up.</summary>
-    Wechselnd,
+    Changing,
     /// <summary>Neither image nor color readable.</summary>
-    Unbekannt,
+    Unknown,
 }
 
 /// <summary>
@@ -24,30 +25,34 @@ public enum HintergrundArt
 /// mode ("Fill", "Fit" ...). Kept as Hintergrund.json in the backup folder
 /// "Hintergrundbild" (old format) or inside Design.json.
 /// </summary>
-public sealed class HintergrundEinstellung
+/// <remarks>
+/// The JSON names are the German names of version 1.2.8 and older - backups
+/// written by any version stay readable, and older versions read new ones.
+/// </remarks>
+public sealed class WallpaperSetting
 {
-    public const string DateiName = "Hintergrund.json";
+    public const string FileName = "Hintergrund.json";
 
     /// <summary>"Bild" (image) or "Volltonfarbe" (solid color).</summary>
-    public string Art { get; set; } = "Bild";
+    [JsonPropertyName("Art")] public string Kind { get; set; } = "Bild";
 
     /// <summary>The background color as in the registry: "R G B", e.g. "0 99 177".</summary>
-    public string? Farbe { get; set; }
+    [JsonPropertyName("Farbe")] public string? Color { get; set; }
 
     /// <summary>Control Panel\Desktop\WallpaperStyle - 10 Fill, 6 Fit, 2 Stretch, 0 Center/Tile, 22 Span across monitors.</summary>
-    public string? Darstellung { get; set; }
+    [JsonPropertyName("Darstellung")] public string? Style { get; set; }
 
     /// <summary>Control Panel\Desktop\TileWallpaper - "1" for "Tile".</summary>
-    public string? Kacheln { get; set; }
+    [JsonPropertyName("Kacheln")] public string? Tile { get; set; }
 
     /// <summary>For an image: the file name in the backup (next to Design.json).</summary>
-    public string? Bild { get; set; }
+    [JsonPropertyName("Bild")] public string? Image { get; set; }
 
     /// <summary>For an image: where it was on the old computer.</summary>
-    public string? BildPfad { get; set; }
+    [JsonPropertyName("BildPfad")] public string? ImagePath { get; set; }
 
-    /// <summary>The backed-up profile - so BildPfad can be carried over to another profile.</summary>
-    public string? Profil { get; set; }
+    /// <summary>The backed-up profile - so ImagePath can be carried over to another profile.</summary>
+    [JsonPropertyName("Profil")] public string? Profile { get; set; }
 }
 
 /// <summary>
@@ -95,28 +100,28 @@ public static class Wallpaper
     /// <param name="bildVorhanden">Does the file exist?</param>
     /// <param name="hintergrundTyp">BackgroundType, if set.</param>
     /// <param name="farbe">Control Panel\Colors\Background.</param>
-    public static HintergrundArt Determine(string? bildPfad, bool bildVorhanden, int? hintergrundTyp, string? farbe)
+    public static WallpaperKind Determine(string? bildPfad, bool bildVorhanden, int? hintergrundTyp, string? farbe)
     {
         switch (hintergrundTyp)
         {
             case 1:
-                return ReadColor(farbe) is null ? HintergrundArt.Unbekannt : HintergrundArt.Volltonfarbe;
+                return ReadColor(farbe) is null ? WallpaperKind.Unknown : WallpaperKind.SolidColor;
             case 2:
             case 3:
                 // A slideshow is showing an image right now - it is backed up if it exists.
-                return bildVorhanden ? HintergrundArt.Bild : HintergrundArt.Wechselnd;
+                return bildVorhanden ? WallpaperKind.Image : WallpaperKind.Changing;
         }
         if (!string.IsNullOrWhiteSpace(bildPfad))
-            return bildVorhanden ? HintergrundArt.Bild : HintergrundArt.Unbekannt;
-        return ReadColor(farbe) is null ? HintergrundArt.Unbekannt : HintergrundArt.Volltonfarbe;
+            return bildVorhanden ? WallpaperKind.Image : WallpaperKind.Unknown;
+        return ReadColor(farbe) is null ? WallpaperKind.Unknown : WallpaperKind.SolidColor;
     }
 
     /// <summary>Windows' own copy of the wallpaper, relative to the profile.</summary>
-    public const string ZwischenspeicherRel = @"AppData\Roaming\Microsoft\Windows\Themes\TranscodedWallpaper";
+    public const string TranscodedRel = @"AppData\Roaming\Microsoft\Windows\Themes\TranscodedWallpaper";
 
     /// <summary>The copy of the currently shown wallpaper in a profile.</summary>
     public static string? Cache(string? profil)
-        => string.IsNullOrWhiteSpace(profil) ? null : AppCatalog.PathIn(profil, ZwischenspeicherRel);
+        => string.IsNullOrWhiteSpace(profil) ? null : AppCatalog.PathIn(profil, TranscodedRel);
 
     /// <summary>
     /// Is the image in Windows' cache - "TranscodedWallpaper" or "CachedFiles"
@@ -167,21 +172,21 @@ public static class Wallpaper
 
     private static readonly JsonSerializerOptions Json = new() { WriteIndented = true };
 
-    public static void Save(string ordner, HintergrundEinstellung e)
-        => File.WriteAllText(Path.Combine(ordner, HintergrundEinstellung.DateiName), JsonSerializer.Serialize(e, Json));
+    public static void Save(string ordner, WallpaperSetting e)
+        => File.WriteAllText(Path.Combine(ordner, WallpaperSetting.FileName), JsonSerializer.Serialize(e, Json));
 
     /// <summary>Reads Hintergrund.json - null if it does not exist (older backup) or is broken.</summary>
-    public static HintergrundEinstellung? Load(string ordner)
+    public static WallpaperSetting? Load(string ordner)
     {
         try
         {
-            var datei = Path.Combine(ordner, HintergrundEinstellung.DateiName);
-            return File.Exists(datei) ? JsonSerializer.Deserialize<HintergrundEinstellung>(File.ReadAllText(datei)) : null;
+            var datei = Path.Combine(ordner, WallpaperSetting.FileName);
+            return File.Exists(datei) ? JsonSerializer.Deserialize<WallpaperSetting>(File.ReadAllText(datei)) : null;
         }
         catch { return null; }
     }
 
     /// <summary>true if the backup contains a solid color (and no image is meant).</summary>
-    public static bool IsSolidColor(HintergrundEinstellung? e)
-        => e is not null && string.Equals(e.Art, "Volltonfarbe", StringComparison.OrdinalIgnoreCase) && ReadColor(e.Farbe) is not null;
+    public static bool IsSolidColor(WallpaperSetting? e)
+        => e is not null && string.Equals(e.Kind, "Volltonfarbe", StringComparison.OrdinalIgnoreCase) && ReadColor(e.Color) is not null;
 }

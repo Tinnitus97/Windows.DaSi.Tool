@@ -4,7 +4,7 @@ using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using System.Threading;
-using DaSiPruefung;
+using DaSiTesting;
 using WindowsDaSiTool.Services;
 
 namespace DaSiTests;
@@ -18,12 +18,12 @@ namespace DaSiTests;
 internal static partial class Program
 {
     /// <summary>A program like Firefox or Chrome - only with a name of its own, so nothing real is closed.</summary>
-    private static readonly AppEintrag Testbrowser =
-        new(Punkt.Chrome, "Testbrowser", @"AppData\Local\DaSiTest\Testbrowser\User Data", "dasi-testbrowser", "DaSi.Testbrowser", true);
-    private static readonly AppEintrag OhnePaket =
-        new(Punkt.Edge, "Ohnepaket", @"AppData\Local\DaSiTest\Ohnepaket\User Data", "dasi-ohnepaket", null, true);
-    private static readonly AppEintrag Kaputtpaket =
-        new(Punkt.Brave, "Kaputtpaket", @"AppData\Local\DaSiTest\Kaputtpaket\User Data", "dasi-kaputtpaket", "DaSi.Kaputt", true);
+    private static readonly AppEntry TestBrowser =
+        new(BackupItem.Chrome, "Testbrowser", @"AppData\Local\DaSiTest\Testbrowser\User Data", "dasi-testbrowser", "DaSi.Testbrowser", true);
+    private static readonly AppEntry NoPackage =
+        new(BackupItem.Edge, "Ohnepaket", @"AppData\Local\DaSiTest\Ohnepaket\User Data", "dasi-ohnepaket", null, true);
+    private static readonly AppEntry BrokenPackage =
+        new(BackupItem.Brave, "Kaputtpaket", @"AppData\Local\DaSiTest\Kaputtpaket\User Data", "dasi-kaputtpaket", "DaSi.Kaputt", true);
 
     private static void WriteFile(string pfad, string inhalt = "x")
     {
@@ -41,7 +41,7 @@ internal static partial class Program
         WriteFile(Path.Combine(pfad, @"AppData\Local\Temp\muell.tmp"), "Zwischenspeicher");
         WriteFile(Path.Combine(pfad, "OneDrive", "Vertrag.docx"), "Cloud");
         // A program profile like Chrome's: data folder with "Local State", profile "Default".
-        var daten = Path.Combine(pfad, Testbrowser.ProfilRel);
+        var daten = Path.Combine(pfad, TestBrowser.ProfileRel);
         WriteFile(Path.Combine(daten, "Local State"), "{\"profile\":{}}");
         WriteFile(Path.Combine(daten, "Default", "Preferences"), "{\"homepage\":\"https://example.test\"}");
         WriteFile(Path.Combine(daten, "Default", "Bookmarks"), "{\"roots\":{}}");
@@ -72,7 +72,7 @@ internal static partial class Program
         Console.WriteLine("\n== Sicherungsdienst: Fehlerfaelle ohne Sicherung ==");
         var c = new CancellationTokenState();
         var runner = new ProcessRunner(c);
-        var log = new Protokoll();
+        var log = new CapturedLog();
         var basis = Path.Combine(root, "dienst");
         var profil = CreateTestProfile(Path.Combine(basis, "Besitzer"));
         var leerProfil = Path.Combine(basis, "Leer");
@@ -93,7 +93,7 @@ internal static partial class Program
         RunCase("Cloud sichern ohne Cloud-Ordner", d => d.BackupCloudOnly().Wait(), "kein Cloud-Ordner gefunden");
         RunCase("AppData zurueck ohne Sicherung", d => d.RestoreAppDataOnly().Wait(), "In der Sicherung liegt kein AppData");
         RunCase("Cloud zurueck ohne Sicherung", d => d.RestoreCloudOnly().Wait(), "[FEHLER] Backup-Ordner nicht gefunden");
-        RunCase("Programmprofil sichern, das es nicht gibt", d => d.BackupAppProfile(Testbrowser).Wait(), "[FEHLER] Pfad nicht gefunden");
+        RunCase("Programmprofil sichern, das es nicht gibt", d => d.BackupAppProfile(TestBrowser).Wait(), "[FEHLER] Pfad nicht gefunden");
         RunCase("Opera sichern ohne Opera", d => d.BackupOpera().Wait(), "Kein Opera-Profil gefunden");
         RunCase("Opera zurueck ohne Sicherung", d => d.RestoreOpera().Wait(), "Opera Backup nicht gefunden");
         RunCase("WLAN zurueck ohne Sicherung", d => d.ImportWlan().Wait(), "WLAN Ordner nicht gefunden");
@@ -223,67 +223,67 @@ internal static partial class Program
         Check("Sicherung ohne Cloud-Ordner: Hinweis", log.Has("enthält keine Cloud-Ordner"), log.Text);
 
         // Running "browsers" are closed before AppData is restored.
-        using (var edge = RunningProcess(root, AppCatalog.Edge.Prozess))
+        using (var edge = RunningProcess(root, AppCatalog.Edge.ProcessName))
         {
             log.Clear();
             Service(neu2, nurTeile).RestoreAppDataOnly().Wait();
-            Check("laufender Browser vor AppData-Rueckschreiben geschlossen", log.Has("Vor dem Zurückschreiben von AppData geschlossen: Edge") && !IsRunning(AppCatalog.Edge.Prozess), log.Text);
+            Check("laufender Browser vor AppData-Rueckschreiben geschlossen", log.Has("Vor dem Zurückschreiben von AppData geschlossen: Edge") && !IsRunning(AppCatalog.Edge.ProcessName), log.Text);
         }
 
         ProgramProfilesCheck(root, basis, profil, c, runner, log);
         WifiAndPrintersCheck(basis, c, runner, log);
     }
 
-    private static void ProgramProfilesCheck(string root, string basis, string profil, CancellationTokenState c, ProcessRunner runner, Protokoll log)
+    private static void ProgramProfilesCheck(string root, string basis, string profil, CancellationTokenState c, ProcessRunner runner, CapturedLog log)
     {
         Console.WriteLine("\n== Sicherungsdienst: Programmprofile (Browser, Opera) ==");
         var attrappe = Fakes.WingetFake();
         var ordner = Fakes.WingetScenario(root, Scenario(("install.DaSi.Kaputt.code", "1603"), ("install.Opera.OperaGX.code", "0")));
         var winget = new WingetService(runner, c, log.Write)
         {
-            FesteKandidaten = attrappe is null ? Array.Empty<string>() : new[] { attrappe },
-            Nachinstallation = () => System.Threading.Tasks.Task.FromResult(false),
+            FixedCandidates = attrappe is null ? Array.Empty<string>() : new[] { attrappe },
+            FakeGitHubInstall = () => System.Threading.Tasks.Task.FromResult(false),
         };
         var sicherung = Path.Combine(basis, "Programme");
         BackupService Service(string quelle) => new(runner, c, log.Write) { SourcePath = quelle, BackupPath = sicherung, Winget = winget };
 
-        using (var p = RunningProcess(root, Testbrowser.Prozess))
+        using (var p = RunningProcess(root, TestBrowser.ProcessName))
         {
             log.Clear();
-            Service(profil).BackupAppProfile(Testbrowser).Wait();
+            Service(profil).BackupAppProfile(TestBrowser).Wait();
             Check("Programmprofil gesichert, laufendes Programm vorher beendet",
-                log.Has("[ERFOLG] Testbrowser Profil gesichert.") && log.Has("Beende Testbrowser") && !IsRunning(Testbrowser.Prozess), log.Text);
+                log.Has("[ERFOLG] Testbrowser Profil gesichert.") && log.Has("Beende Testbrowser") && !IsRunning(TestBrowser.ProcessName), log.Text);
         }
-        var gesichert = Path.Combine(sicherung, Testbrowser.BackupOrdner);
+        var gesichert = Path.Combine(sicherung, TestBrowser.BackupFolder);
         Check("Chromium-Zwischenspeicher bleibt draussen", File.Exists(Path.Combine(gesichert, "Default", "Preferences"))
             && !Directory.Exists(Path.Combine(gesichert, "Default", "Cache")));
 
         // Restore into a profile that already has a (fresh) browser profile.
         var ziel = Path.Combine(basis, "Browser-Anwender");
-        var vorhanden = Path.Combine(ziel, Testbrowser.ProfilRel);
+        var vorhanden = Path.Combine(ziel, TestBrowser.ProfileRel);
         WriteFile(Path.Combine(vorhanden, "Local State"), "frisch");
         var d = Service(ziel);
         bool nachgestartet = false;
         // While copying, the browser starts by itself (as after an install).
-        d.OnFilesProgress = _ => { if (!nachgestartet) { nachgestartet = true; RunningProcess(root, Testbrowser.Prozess)?.Dispose(); } };
+        d.OnFilesProgress = _ => { if (!nachgestartet) { nachgestartet = true; RunningProcess(root, TestBrowser.ProcessName)?.Dispose(); } };
         log.Clear();
-        using (var p = RunningProcess(root, Testbrowser.Prozess))
-            d.RestoreAppProfile(Testbrowser).Wait();
+        using (var p = RunningProcess(root, TestBrowser.ProcessName))
+            d.RestoreAppProfile(TestBrowser).Wait();
         Check("nicht installiert: per winget (Attrappe) installiert", log.Has("Testbrowser wurde per winget installiert"), log.Text);
         Check("bisheriges Profil beiseitegelegt, nicht geloescht", log.Has("Bisheriges Testbrowser-Profil gesichert nach")
             && Directory.GetDirectories(Path.GetDirectoryName(vorhanden)!, "User Data_alt_*").Length == 1, log.Text);
-        Check("waehrend des Kopierens gestartet: beendet und erneut kopiert", log.Has("während des Kopierens gestartet") && !IsRunning(Testbrowser.Prozess), log.Text);
+        Check("waehrend des Kopierens gestartet: beendet und erneut kopiert", log.Has("während des Kopierens gestartet") && !IsRunning(TestBrowser.ProcessName), log.Text);
         Check("Profil wiederhergestellt und abgeglichen", log.Has("[ERFOLG] Testbrowser Profil wiederhergestellt (Default)")
             && File.ReadAllText(Path.Combine(vorhanden, "Local State")) != "frisch", log.Text);
 
         // Without a winget package (like Edge) and with a failing install.
-        WriteFile(Path.Combine(sicherung, OhnePaket.BackupOrdner, "Local State"), "{}");
-        WriteFile(Path.Combine(sicherung, OhnePaket.BackupOrdner, "Default", "Preferences"), "{}");
+        WriteFile(Path.Combine(sicherung, NoPackage.BackupFolder, "Local State"), "{}");
+        WriteFile(Path.Combine(sicherung, NoPackage.BackupFolder, "Default", "Preferences"), "{}");
         log.Clear();
-        Service(ziel).RestoreAppProfile(OhnePaket).Wait();
+        Service(ziel).RestoreAppProfile(NoPackage).Wait();
         Check("ohne Paket: nur zurueckschreiben", log.Has("Prüfe, ob Ohnepaket installiert ist") && log.Has("[ERFOLG] Ohnepaket Profil wiederhergestellt"), log.Text);
         log.Clear();
-        Service(ziel).RestoreAppProfile(Kaputtpaket).Wait();
+        Service(ziel).RestoreAppProfile(BrokenPackage).Wait();
         Check("Installation scheitert: Warnung, Backup fehlt: Fehler",
             log.Has("Kaputtpaket ließ sich per winget nicht installieren") && log.Has("[FEHLER] Kaputtpaket Backup nicht gefunden"), log.Text);
 
@@ -294,9 +294,9 @@ internal static partial class Program
             Environment.SetEnvironmentVariable("PATH", Path.GetDirectoryName(attrappe) + ";" + pfad);
             try
             {
-                Fakes.WriteScenario(ordner, Scenario(("install.*.code", WingetErrors.SchonInstalliert.ToString())));
+                Fakes.WriteScenario(ordner, Scenario(("install.*.code", WingetErrors.AlreadyInstalled.ToString())));
                 log.Clear();
-                new BackupService(runner, c, log.Write) { SourcePath = ziel, BackupPath = sicherung }.RestoreAppProfile(Kaputtpaket).Wait();
+                new BackupService(runner, c, log.Write) { SourcePath = ziel, BackupPath = sicherung }.RestoreAppProfile(BrokenPackage).Wait();
                 Check("winget aus dem Suchpfad: 'bereits installiert' erkannt", log.Has("Kaputtpaket ist bereits installiert"), log.Text);
             }
             finally { Environment.SetEnvironmentVariable("PATH", pfad); }
@@ -306,7 +306,7 @@ internal static partial class Program
         var sperre = Path.Combine(vorhanden, "Default", "Preferences");
         log.Clear();
         using (new FileStream(sperre, FileMode.Open, FileAccess.Read, FileShare.None))
-            Service(ziel).RestoreAppProfile(Testbrowser).Wait();
+            Service(ziel).RestoreAppProfile(TestBrowser).Wait();
         Check("gesperrtes Profil: Abbruch, ohne etwas zu veraendern", log.Has("ließ sich nicht beiseitelegen") && File.Exists(sperre), log.Text);
 
         MozillaServiceCheck(basis, Service, log, ordner);
@@ -320,7 +320,7 @@ internal static partial class Program
         var operaZiel = Path.Combine(basis, "Opera-Anwender");
         WriteFile(Path.Combine(operaZiel, @"AppData\Local\Programs\Opera\opera.exe"), "installiert");
         log.Clear();
-        using (RunningProcess(root, AppCatalog.Opera.Prozess))
+        using (RunningProcess(root, AppCatalog.Opera.ProcessName))
             Service(operaZiel).RestoreOpera().Wait();
         Check("Opera: vorhandene Fassung erkannt", log.Has("Opera ist bereits installiert"), log.Text);
         Check("Opera GX: per winget nachinstalliert", log.Has("Opera GX wurde per winget installiert"), log.Text);
@@ -337,7 +337,7 @@ internal static partial class Program
         Environment.SetEnvironmentVariable("DASI_WINGET_FAKE", null);
     }
 
-    private static void WifiAndPrintersCheck(string basis, CancellationTokenState c, ProcessRunner runner, Protokoll log)
+    private static void WifiAndPrintersCheck(string basis, CancellationTokenState c, ProcessRunner runner, CapturedLog log)
     {
         Console.WriteLine("\n== Sicherungsdienst: WLAN (netsh) und Drucker (PrintBrm) ==");
         var sicherung = Path.Combine(basis, "Netz");
@@ -389,12 +389,12 @@ internal static partial class Program
     private static void DesktopIconsViaService(string root, CancellationTokenState c, ProcessRunner runner)
     {
         Console.WriteLine("\n== Sicherungsdienst: Desktop-Symbole (Test-Desktop) ==");
-        var log = new Protokoll();
+        var log = new CapturedLog();
         // The service only works on the desktop of the signed-in user.
         var profil = OperatingSystem.IsWindows() ? Environment.GetFolderPath(Environment.SpecialFolder.UserProfile) : Path.Combine(root, "dienst", "Besitzer");
         var sicherung = Path.Combine(root, "dienst", "Symbole");
         var dieserPc = "::{20D04FE0-3AEA-1069-A2D8-08002B30309D}";
-        var vorher = DesktopIcons.OeffneDesktop;
+        var vorher = DesktopIcons.OpenDesktop;
         try
         {
             var alt = new TestDesktop(1920, 1080, true, true,
@@ -402,7 +402,7 @@ internal static partial class Program
                 new DesktopIcon("Rechnung.pdf", "Rechnung", 10, 110),
                 new DesktopIcon("Programm.lnk", "Programm", 10, 210),
                 new DesktopIcon(dieserPc, "Dieser PC", 110, 10));
-            DesktopIcons.OeffneDesktop = () => alt;
+            DesktopIcons.OpenDesktop = () => alt;
             var d = new BackupService(runner, c, log.Write) { SourcePath = profil, BackupPath = sicherung };
             d.BackupDesktopIcons().Wait();
             Check("Symbolpositionen gesichert (4 Symbole)", log.Has("[ERFOLG] Positionen von 4 Desktop-Symbolen gesichert") && DesktopIcons.Exists(sicherung), log.Text);
@@ -414,17 +414,17 @@ internal static partial class Program
 
             log.Clear();
             var leer = new TestDesktop(1920, 1080, false, false);
-            DesktopIcons.OeffneDesktop = () => leer;
+            DesktopIcons.OpenDesktop = () => leer;
             d.BackupDesktopIcons().Wait();
             Check("leerer Desktop: nichts zu sichern", log.Has("keine Symbole"), log.Text);
 
             // New computer: smaller desktop, "This PC" off, two icons still missing.
             var neu = new TestDesktop(1280, 720, false, true, new DesktopIcon("Brief.lnk", "Brief", 500, 500))
-            { SpaeterDazu = (1, new DesktopIcon(dieserPc, "Dieser PC", 600, 600)) };
-            DesktopIcons.OeffneDesktop = () => neu;
+            { AddedLater = (1, new DesktopIcon(dieserPc, "Dieser PC", 600, 600)) };
+            DesktopIcons.OpenDesktop = () => neu;
             log.Clear();
             d.RestoreDesktopIcons().Wait();
-            Check("Symbole zurueck: vorhandene gesetzt", log.Has("Desktop-Symbolen an ihre gesicherte Stelle gesetzt") && neu.Protokoll.Contains("setzen Brief.lnk"), log.Text);
+            Check("Symbole zurueck: vorhandene gesetzt", log.Has("Desktop-Symbolen an ihre gesicherte Stelle gesetzt") && neu.Log.Contains("setzen Brief.lnk"), log.Text);
             Check("anderer Bildschirm: Positionen umgerechnet", log.Has("im selben Verhältnis umgerechnet"), log.Text);
             Check("fehlendes Symbol aus dem Profil: eigener Hinweis", log.Has("gibt es auf diesem Desktop nicht: Rechnung"), log.Text);
             Check("fehlendes Symbol von aussen: Hinweis auf den oeffentlichen Desktop", log.Has("öffentlichen Desktop") && log.Has("Programm"), log.Text);
@@ -433,19 +433,19 @@ internal static partial class Program
                 Check("Systemsymbol 'Dieser PC' eingeschaltet", log.Has("Systemsymbole eingeschaltet wie auf dem alten Desktop: Dieser PC"), log.Text);
 
             // Nothing matches: error.
-            DesktopIcons.OeffneDesktop = () => new TestDesktop(800, 600, false, false, new DesktopIcon("Fremd.lnk", "Fremd", 1, 1));
+            DesktopIcons.OpenDesktop = () => new TestDesktop(800, 600, false, false, new DesktopIcon("Fremd.lnk", "Fremd", 1, 1));
             var nurFremd = Path.Combine(root, "dienst", "SymboleFremd");
             DesktopIcons.Save(Path.Combine(nurFremd, DesktopIcons.FolderName), new DesktopLayout
             {
-                Rechner = "ALT", Benutzer = "x", Erstellt = DateTime.Now, Breite = 800, Hoehe = 600,
-                Symbole = { new DesktopIcon("Weg.lnk", "Weg", 5, 5) },
+                Computer = "ALT", User = "x", Created = DateTime.Now, Width = 800, Height = 600,
+                Icons = { new DesktopIcon("Weg.lnk", "Weg", 5, 5) },
             });
             log.Clear();
             new BackupService(runner, c, log.Write) { SourcePath = profil, BackupPath = nurFremd }.RestoreDesktopIcons().Wait();
             Check("kein Symbol zuzuordnen: Fehler", log.Has("[FEHLER] Kein gesichertes Symbol"), log.Text);
 
             // The desktop cannot be opened.
-            DesktopIcons.OeffneDesktop = () => throw new InvalidOperationException("Explorer laeuft nicht");
+            DesktopIcons.OpenDesktop = () => throw new InvalidOperationException("Explorer laeuft nicht");
             log.Clear();
             new BackupService(runner, c, log.Write) { SourcePath = profil, BackupPath = nurFremd }.RestoreDesktopIcons().Wait();
             Check("Desktop nicht erreichbar beim Setzen: Fehler mit Grund", log.Has("Symbolpositionen ließen sich nicht setzen: Explorer laeuft nicht"), log.Text);
@@ -455,7 +455,7 @@ internal static partial class Program
         }
         finally
         {
-            DesktopIcons.OeffneDesktop = vorher;
+            DesktopIcons.OpenDesktop = vorher;
         }
     }
 
@@ -470,7 +470,7 @@ internal static partial class Program
         Console.WriteLine("\n== Sicherungsdienst am echten Desktop: Design, Desktop-Foto ==");
         var c = new CancellationTokenState();
         var runner = new ProcessRunner(c);
-        var log = new Protokoll();
+        var log = new CapturedLog();
         var profil = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
         var sicherung = Path.Combine(root, "echt", "Sicherung");
         var d = new BackupService(runner, c, log.Write) { SourcePath = profil, BackupPath = sicherung };
@@ -479,11 +479,11 @@ internal static partial class Program
         d.CaptureDesktop().Wait();
         Check("Desktop-Foto ueber den Dienst gespeichert", log.Has("[ERFOLG] Desktop-Screenshot gespeichert") && AppCatalog.HasDesktopScreenshot(sicherung), log.Text);
         var geoeffnet = new List<string>();
-        d.BildOeffnen = geoeffnet.Add;
+        d.OpenImage = geoeffnet.Add;
         log.Clear();
         d.ShowDesktopScreenshot().Wait();
         Check("Desktop-Foto oeffnen: jedes Bild einmal", geoeffnet.Count >= 1 && log.Has("[ERFOLG] Desktop-Screenshot geöffnet"), log.Text);
-        d.BildOeffnen = _ => throw new InvalidOperationException("keine Bildanzeige");
+        d.OpenImage = _ => throw new InvalidOperationException("keine Bildanzeige");
         log.Clear();
         d.ShowDesktopScreenshot().Wait();
         Check("Desktop-Foto oeffnen scheitert: Fehler mit Ablageort", log.Has("konnte nicht geöffnet werden (keine Bildanzeige)"), log.Text);
@@ -496,7 +496,7 @@ internal static partial class Program
         var alt = Path.Combine(root, "echt", "AlteSicherung");
         var bildAlt = Path.Combine(alt, "Hintergrundbild", "Urlaub.png");
         Directory.CreateDirectory(Path.GetDirectoryName(bildAlt)!);
-        HintergrundEcht.SolidColorPng(bildAlt, (0x20, 0x60, 0xA0));
+        WallpaperReal.SolidColorPng(bildAlt, (0x20, 0x60, 0xA0));
         File.WriteAllText(Path.Combine(alt, "Hintergrundbild", "Hintergrundbild-Pfad.txt"), @"C:\Users\Besitzer\Pictures\Urlaub.png");
         File.WriteAllText(Path.Combine(alt, "Hintergrundbild", "Hintergrundbild-Profil.txt"), @"C:\Users\Besitzer");
         log.Clear();
@@ -508,23 +508,23 @@ internal static partial class Program
 
         // A backup with a solid color instead of an image.
         var farbig = Path.Combine(root, "echt", "Volltonfarbe");
-        DesignSettings.Save(farbig, new DesignSicherung
+        DesignSettings.Save(farbig, new DesignBackup
         {
-            Rechner = "ALT", Erstellt = DateTime.Now,
-            Hintergrund = new HintergrundEinstellung { Art = "Volltonfarbe", Farbe = "30 90 150" },
+            Computer = "ALT", Created = DateTime.Now,
+            Wallpaper = new WallpaperSetting { Kind = "Volltonfarbe", Color = "30 90 150" },
         });
         log.Clear();
         new BackupService(runner, c, log.Write) { SourcePath = profil, BackupPath = farbig }.ImportDesign().Wait();
-        Check("Volltonfarbe aus der Sicherung gesetzt", log.Has("Volltonfarbe RGB 30, 90, 150") && Wallpaper.ReadColor(UserWallpaper.Read(Microsoft.Win32.Registry.CurrentUser).Farbe) == (30, 90, 150), log.Text);
+        Check("Volltonfarbe aus der Sicherung gesetzt", log.Has("Volltonfarbe RGB 30, 90, 150") && Wallpaper.ReadColor(UserWallpaper.Read(Microsoft.Win32.Registry.CurrentUser).Color) == (30, 90, 150), log.Text);
 
         // If the tool runs under another account: only register it, Windows shows it after sign-in.
         var fremd = UserWallpaper.SetColor(Microsoft.Win32.Registry.CurrentUser, eigenerBenutzer: false, (40, 40, 40), profil);
-        Check("anderes Konto: eingetragen, ohne den Weg ueber den Explorer", fremd.Eingetragen && fremd.ExplorerFehler == "Tool läuft unter einem anderen Konto", fremd.ExplorerFehler);
+        Check("anderes Konto: eingetragen, ohne den Weg ueber den Explorer", fremd.Registered && fremd.ExplorerError == "Tool läuft unter einem anderen Konto", fremd.ExplorerError);
 
         // Black desktop where an image was expected: Verify also looks at the screen.
         UserWallpaper.SetColor(Microsoft.Win32.Registry.CurrentUser, eigenerBenutzer: true, (0, 0, 0), profil);
         Thread.Sleep(1500);
-        var schwarz = UserWallpaper.Verify(new HintergrundStand(@"C:\Bilder\Urlaub.png", "0 0 0", 0, "10", "0", Array.Empty<string>()), German);
+        var schwarz = UserWallpaper.Verify(new WallpaperState(@"C:\Bilder\Urlaub.png", "0 0 0", 0, "10", "0", Array.Empty<string>()), German);
         Console.WriteLine($"         Kontrolle bei schwarzem Desktop: {schwarz ?? "(Bildschirm nicht ueberwiegend schwarz)"}");
         Check("schwarzer Desktop statt Bild: erkannt (oder Bildschirm nicht schwarz)", schwarz is null || schwarz.Contains("schwarz statt des Bildes"), schwarz);
         var schirm = DesktopScreenshot.CaptureVirtualScreen();
@@ -558,7 +558,7 @@ internal static partial class Program
         if (!OperatingSystem.IsWindows()) return;
         Console.WriteLine("\n== Sicherungsdienst am echten Desktop: Symbole und Taskleiste ==");
         var c = new CancellationTokenState();
-        var log = new Protokoll();
+        var log = new CapturedLog();
         var d = new BackupService(new ProcessRunner(c), c, log.Write)
         {
             SourcePath = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),
@@ -574,13 +574,13 @@ internal static partial class Program
         var ordner = Path.Combine(d.BackupPath, DesktopIcons.FolderName);
         var layout = DesktopIcons.Load(DesktopIcons.FilePath(d.BackupPath)) ?? new DesktopLayout
         {
-            Rechner = Environment.MachineName, Benutzer = Environment.UserName, Erstellt = DateTime.Now, Breite = 1024, Hoehe = 768,
-            Symbole = { new DesktopIcon("::{645FF040-5081-101B-9F08-00AA002F954E}", "Papierkorb", 20, 20) },
+            Computer = Environment.MachineName, User = Environment.UserName, Created = DateTime.Now, Width = 1024, Height = 768,
+            Icons = { new DesktopIcon("::{645FF040-5081-101B-9F08-00AA002F954E}", "Papierkorb", 20, 20) },
         };
         DesktopIcons.Save(Path.Combine(root, "echt", "SymboleOriginal", DesktopIcons.FolderName), layout);
-        layout.AmRasterAusrichten = !layout.AmRasterAusrichten;
-        layout.AutomatischAnordnen = true;
-        layout.Symbole.Add(new DesktopIcon("::{F02C1A0D-BE21-4350-88B0-7367FC96EF3C}", "Netzwerk", 120, 20));
+        layout.SnapToGrid = !layout.SnapToGrid;
+        layout.AutoArrange = true;
+        layout.Icons.Add(new DesktopIcon("::{F02C1A0D-BE21-4350-88B0-7367FC96EF3C}", "Netzwerk", 120, 20));
         DesktopIcons.Save(ordner, layout);
 
         log.Clear();
@@ -599,20 +599,20 @@ internal static partial class Program
         // What the taskbar shows: an icon is missing although the program is
         // there - or the taskbar cannot be read.
         if (Taskbar.Load(d.BackupPath) is { Taskband.Count: > 0 } tl
-            && Taskbar.Entries(Taskbar.Favorites(tl.Taskband), tl.Verknuepfungen) is { Count: > 1 } eintraege
-            && eintraege[0].Kennung is { } nurDiese)
+            && Taskbar.Entries(Taskbar.Favorites(tl.Taskband), tl.Shortcuts) is { Count: > 1 } eintraege
+            && eintraege[0].AppId is { } nurDiese)
         {
-            d.TaskleistenKontrolle = TimeSpan.FromSeconds(1);
-            d.TaskleistenSicht = () => new HashSet<string> { nurDiese };
+            d.TaskbarCheckDelay = TimeSpan.FromSeconds(1);
+            d.ReadTaskbarView = () => new HashSet<string> { nurDiese };
             log.Clear();
             d.RestoreDesktopIcons().Wait();
             Check("Taskleiste zeigt ein Symbol nicht: Fehler mit Namen und Kennung statt Erfolg",
                 log.Has("[FEHLER] Die Taskleiste zeigt diese angehefteten Symbole nicht") && !log.Has("[ERFOLG] Taskleiste wiederhergestellt"), log.Text);
-            d.TaskleistenSicht = () => null;
+            d.ReadTaskbarView = () => null;
             log.Clear();
             d.RestoreDesktopIcons().Wait();
             Check("Taskleiste nicht lesbar: Hinweis, trotzdem Erfolg", log.Has("ließ sich nicht nachsehen") && log.Has("[ERFOLG] Taskleiste wiederhergestellt"), log.Text);
-            d.TaskleistenSicht = null;
+            d.ReadTaskbarView = null;
         }
 
         // Windows fills the taskbar by itself after the restart (as at one user's):
@@ -620,10 +620,10 @@ internal static partial class Program
         if (Taskbar.Load(d.BackupPath) is { Taskband.Count: > 0 })
         {
             log.Clear();
-            d.TaskleistenKontrolle = TimeSpan.FromSeconds(1);
-            d.FavoritesNachlesen = () => null;
+            d.TaskbarCheckDelay = TimeSpan.FromSeconds(1);
+            d.RereadFavorites = () => null;
             d.RestoreDesktopIcons().Wait();
-            d.FavoritesNachlesen = null;
+            d.RereadFavorites = null;
             Check("Taskleiste nicht behalten: erneut geschrieben, dann Fehler statt Erfolg",
                 log.Has("[WARNUNG] Windows hat die Taskleiste nach dem Neustart selbst neu belegt") && log.Count("Explorer startet kurz neu") == 1
                 && log.Has("[FEHLER] Windows übernimmt die gesicherten Taskleisten-Symbole nicht") && !log.Has("[ERFOLG] Taskleiste wiederhergestellt"), log.Text);

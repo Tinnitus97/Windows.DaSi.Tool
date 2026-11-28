@@ -9,27 +9,27 @@ using Microsoft.Win32;
 namespace WindowsDaSiTool.Services;
 
 /// <summary>What a user's registry says about the desktop wallpaper.</summary>
-/// <param name="Bild">Control Panel\Desktop\WallPaper - empty for a solid color.</param>
-/// <param name="Farbe">Control Panel\Colors\Background ("R G B"), otherwise the color of the running session.</param>
-/// <param name="Typ">Explorer\Wallpapers\BackgroundType: 0 image, 1 solid color, 2 slideshow, 3 Spotlight.</param>
-/// <param name="Stil">WallpaperStyle ("10" Fill, "6" Fit ...).</param>
-/// <param name="Kacheln">TileWallpaper.</param>
-/// <param name="DesktopBilder">Wallpapers of the individual virtual desktops (Windows 11).</param>
-public sealed record HintergrundStand(string? Bild, string? Farbe, int? Typ, string? Stil, string? Kacheln,
-                                      IReadOnlyList<string> DesktopBilder);
+/// <param name="Image">Control Panel\Desktop\WallPaper - empty for a solid color.</param>
+/// <param name="Color">Control Panel\Colors\Background ("R G B"), otherwise the color of the running session.</param>
+/// <param name="BackgroundType">Explorer\Wallpapers\BackgroundType: 0 image, 1 solid color, 2 slideshow, 3 Spotlight.</param>
+/// <param name="Style">WallpaperStyle ("10" Fill, "6" Fit ...).</param>
+/// <param name="Tile">TileWallpaper.</param>
+/// <param name="DesktopImages">Wallpapers of the individual virtual desktops (Windows 11).</param>
+public sealed record WallpaperState(string? Image, string? Color, int? BackgroundType, string? Style, string? Tile,
+                                      IReadOnlyList<string> DesktopImages);
 
-/// <param name="Eingetragen">Is the wallpaper in the user's registry afterwards?</param>
-/// <param name="Angezeigt">Did Windows take it over for the running session?</param>
-/// <param name="VirtuelleDesktops">This many virtual desktops had a wallpaper of their own - aligned.</param>
-/// <param name="DesignDatei">What happened to Windows' theme file (Custom.theme).</param>
-/// <param name="ExplorerFehler">null: set through Explorer (IDesktopWallpaper); otherwise why not - then through SystemParametersInfo.</param>
-public sealed record HintergrundGesetzt(bool Eingetragen, bool Angezeigt, int VirtuelleDesktops, DesignDateiErgebnis? DesignDatei = null,
-                                        string? ExplorerFehler = null);
+/// <param name="Registered">Is the wallpaper in the user's registry afterwards?</param>
+/// <param name="Displayed">Did Windows take it over for the running session?</param>
+/// <param name="VirtualDesktops">This many virtual desktops had a wallpaper of their own - aligned.</param>
+/// <param name="Theme">What happened to Windows' theme file (Custom.theme).</param>
+/// <param name="ExplorerError">null: set through Explorer (IDesktopWallpaper); otherwise why not - then through SystemParametersInfo.</param>
+public sealed record WallpaperApplied(bool Registered, bool Displayed, int VirtualDesktops, ThemeFileResult? Theme = null,
+                                        string? ExplorerError = null);
 
-/// <param name="Datei">The current theme file, if known.</param>
-/// <param name="Geaendert">Was it adjusted?</param>
-/// <param name="Grund">Why not - null if it already matched or was adjusted.</param>
-public sealed record DesignDateiErgebnis(string? Datei, bool Geaendert, string? Grund);
+/// <param name="FilePath">The current theme file, if known.</param>
+/// <param name="Changed">Was it adjusted?</param>
+/// <param name="Reason">Why not - null if it already matched or was adjusted.</param>
+public sealed record ThemeFileResult(string? FilePath, bool Changed, string? Reason);
 
 /// <summary>
 /// Reads and sets a user's desktop wallpaper.
@@ -58,10 +58,10 @@ public sealed record DesignDateiErgebnis(string? Datei, bool Geaendert, string? 
 [SupportedOSPlatform("windows")]
 public static class UserWallpaper
 {
-    public const string DesktopSchluessel = @"Control Panel\Desktop";
-    public const string FarbenSchluessel = @"Control Panel\Colors";
-    public const string WallpapersSchluessel = @"Software\Microsoft\Windows\CurrentVersion\Explorer\Wallpapers";
-    public const string VirtuelleDesktopsSchluessel = @"Software\Microsoft\Windows\CurrentVersion\Explorer\VirtualDesktops\Desktops";
+    public const string DesktopKey = @"Control Panel\Desktop";
+    public const string ColorsKey = @"Control Panel\Colors";
+    public const string WallpapersKey = @"Software\Microsoft\Windows\CurrentVersion\Explorer\Wallpapers";
+    public const string VirtualDesktopsKey = @"Software\Microsoft\Windows\CurrentVersion\Explorer\VirtualDesktops\Desktops";
 
     /// <summary>Does the tool run as the user with this SID? (null: unknown - then the process counts.)</summary>
     public static bool IsProcessUser(string? sid)
@@ -75,13 +75,13 @@ public static class UserWallpaper
         catch { return true; }
     }
 
-    public static HintergrundStand Read(RegistryKey wurzel)
+    public static WallpaperState Read(RegistryKey wurzel)
     {
         string? bild = null, farbe = null, stil = null, kacheln = null;
         int? typ = null;
         try
         {
-            using var k = wurzel.OpenSubKey(DesktopSchluessel);
+            using var k = wurzel.OpenSubKey(DesktopKey);
             bild = k?.GetValue("WallPaper") as string;
             stil = k?.GetValue("WallpaperStyle") as string;
             kacheln = k?.GetValue("TileWallpaper") as string;
@@ -89,7 +89,7 @@ public static class UserWallpaper
         catch { /* stays empty */ }
         try
         {
-            using var k = wurzel.OpenSubKey(FarbenSchluessel);
+            using var k = wurzel.OpenSubKey(ColorsKey);
             farbe = k?.GetValue("Background") as string;
         }
         catch { /* then from the session */ }
@@ -104,11 +104,11 @@ public static class UserWallpaper
         }
         try
         {
-            using var k = wurzel.OpenSubKey(WallpapersSchluessel);
+            using var k = wurzel.OpenSubKey(WallpapersKey);
             if (k?.GetValue("BackgroundType") is int t) typ = t;
         }
         catch { /* older Windows */ }
-        return new HintergrundStand(string.IsNullOrWhiteSpace(bild) ? null : bild, farbe, typ, stil, kacheln,
+        return new WallpaperState(string.IsNullOrWhiteSpace(bild) ? null : bild, farbe, typ, stil, kacheln,
                                     ReadDesktopImages(wurzel));
     }
 
@@ -118,16 +118,16 @@ public static class UserWallpaper
     /// </summary>
     /// <param name="eigenerBenutzer">Does the tool run as the user who owns <paramref name="wurzel"/>?</param>
     /// <param name="profil">The user's profile folder - for the user's cache.</param>
-    public static HintergrundGesetzt SetImage(RegistryKey wurzel, bool eigenerBenutzer, string pfad, HintergrundEinstellung? e, string? profil = null)
+    public static WallpaperApplied SetImage(RegistryKey wurzel, bool eigenerBenutzer, string pfad, WallpaperSetting? e, string? profil = null)
     {
         int vd = WriteImage(wurzel, pfad, e);
         if (!eigenerBenutzer) DiscardCache(wurzel, profil);
         // Like the Settings app, through Explorer (IDesktopWallpaper) - then it
         // remembers the change itself. Otherwise, or if that does not work:
         // SystemParametersInfo.
-        var explorer = eigenerBenutzer ? ViaExplorer(() => Schnittstelle.SetImage(pfad, e)) : Loc.Tr("Tool läuft unter einem anderen Konto", "the tool runs under another account");
+        var explorer = eigenerBenutzer ? ViaExplorer(() => ExplorerApi.SetImage(pfad, e)) : Loc.Tr("Tool läuft unter einem anderen Konto", "the tool runs under another account");
         bool angezeigt = explorer is null || SystemParametersInfo(SPI_SETDESKWALLPAPER, 0, pfad, Flags(eigenerBenutzer));
-        if (Wallpaper.ReadColor(e?.Farbe) is { } rand) SessionColor(rand);
+        if (Wallpaper.ReadColor(e?.Color) is { } rand) SessionColor(rand);
 
         // With SPIF_UPDATEINIFILE, Windows writes the path once more itself -
         // what is there in the end is what counts.
@@ -138,26 +138,26 @@ public static class UserWallpaper
             eingetragen = IsRegistered(wurzel, pfad);
         }
         var datei = AlignThemeFile(wurzel, profil, t => ThemeFile.ForImage(t, pfad, e));
-        return new HintergrundGesetzt(eingetragen, angezeigt, vd, datei, explorer);
+        return new WallpaperApplied(eingetragen, angezeigt, vd, datei, explorer);
     }
 
     /// <summary>
     /// Only the registry - the way Explorer reads it at its next start.
     /// </summary>
     /// <returns>How many virtual desktops had a wallpaper of their own.</returns>
-    public static int WriteImage(RegistryKey wurzel, string pfad, HintergrundEinstellung? e)
+    public static int WriteImage(RegistryKey wurzel, string pfad, WallpaperSetting? e)
     {
-        using (var k = wurzel.CreateSubKey(DesktopSchluessel))
+        using (var k = wurzel.CreateSubKey(DesktopKey))
         {
-            if (!string.IsNullOrWhiteSpace(e?.Darstellung)) k.SetValue("WallpaperStyle", e.Darstellung);
-            if (!string.IsNullOrWhiteSpace(e?.Kacheln)) k.SetValue("TileWallpaper", e.Kacheln);
+            if (!string.IsNullOrWhiteSpace(e?.Style)) k.SetValue("WallpaperStyle", e.Style);
+            if (!string.IsNullOrWhiteSpace(e?.Tile)) k.SetValue("TileWallpaper", e.Tile);
             k.SetValue("WallPaper", pfad);
         }
-        if (Wallpaper.ReadColor(e?.Farbe) is { } rand)
+        if (Wallpaper.ReadColor(e?.Color) is { } rand)
         {
             try
             {
-                using var c = wurzel.CreateSubKey(FarbenSchluessel);
+                using var c = wurzel.CreateSubKey(ColorsKey);
                 c.SetValue("Background", Wallpaper.ColorText(rand));
             }
             catch { /* the edge color is a minor matter */ }
@@ -167,7 +167,7 @@ public static class UserWallpaper
     }
 
     /// <summary>A solid color as the wallpaper - like Settings > Personalization > Background.</summary>
-    public static HintergrundGesetzt SetColor(RegistryKey wurzel, bool eigenerBenutzer, (byte R, byte G, byte B) farbe, string? profil = null)
+    public static WallpaperApplied SetColor(RegistryKey wurzel, bool eigenerBenutzer, (byte R, byte G, byte B) farbe, string? profil = null)
     {
         int vd = WriteColor(wurzel, farbe);
         if (!eigenerBenutzer) DiscardCache(wurzel, profil);
@@ -175,7 +175,7 @@ public static class UserWallpaper
         // Windows 11 it remembers the color itself and would otherwise write the
         // old one back at restart. Otherwise, or if that does not work: without
         // an image the desktop shows the session's color.
-        var explorer = eigenerBenutzer ? ViaExplorer(() => Schnittstelle.SetColor(farbe, abschalten: false)) : Loc.Tr("Tool läuft unter einem anderen Konto", "the tool runs under another account");
+        var explorer = eigenerBenutzer ? ViaExplorer(() => ExplorerApi.SetColor(farbe, abschalten: false)) : Loc.Tr("Tool läuft unter einem anderen Konto", "the tool runs under another account");
         if (explorer is not null) SystemParametersInfo(SPI_SETDESKWALLPAPER, 0, "", Flags(eigenerBenutzer));
         bool angezeigt = SessionColor(farbe);
 
@@ -186,7 +186,7 @@ public static class UserWallpaper
             eingetragen = IsColorRegistered(wurzel, farbe);
         }
         var datei = AlignThemeFile(wurzel, profil, t => ThemeFile.ForColor(t, farbe));
-        return new HintergrundGesetzt(eingetragen, angezeigt, vd, datei, explorer);
+        return new WallpaperApplied(eingetragen, angezeigt, vd, datei, explorer);
     }
 
     /// <summary>null if the call through IDesktopWallpaper worked - otherwise the reason.</summary>
@@ -204,34 +204,34 @@ public static class UserWallpaper
     /// touched, never a Windows theme under C:\Windows.
     /// </summary>
     /// <param name="profil">The user's profile folder; null: the process's.</param>
-    public static DesignDateiErgebnis AlignThemeFile(RegistryKey wurzel, string? profil, Func<string, string> anpassen)
+    public static ThemeFileResult AlignThemeFile(RegistryKey wurzel, string? profil, Func<string, string> anpassen)
     {
         profil ??= Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
         var p = profil.TrimEnd('\\', '/');
         string? pfad;
         try { pfad = ThemeFilePath(wurzel, profil); }
-        catch (Exception ex) { return new DesignDateiErgebnis(null, false, ex.Message); }
-        if (pfad is null) return new DesignDateiErgebnis(null, false, Loc.Tr("kein aktuelles Design eingetragen", "no current theme registered"));
+        catch (Exception ex) { return new ThemeFileResult(null, false, ex.Message); }
+        if (pfad is null) return new ThemeFileResult(null, false, Loc.Tr("kein aktuelles Design eingetragen", "no current theme registered"));
         if (!pfad.StartsWith(p + "\\", StringComparison.OrdinalIgnoreCase))
-            return new DesignDateiErgebnis(pfad, false, Loc.Tr("Windows-Design außerhalb des Profils - bleibt unverändert", "Windows theme outside the profile - left unchanged"));
-        if (!System.IO.File.Exists(pfad)) return new DesignDateiErgebnis(pfad, false, Loc.Tr("Datei fehlt", "file missing"));
+            return new ThemeFileResult(pfad, false, Loc.Tr("Windows-Design außerhalb des Profils - bleibt unverändert", "Windows theme outside the profile - left unchanged"));
+        if (!System.IO.File.Exists(pfad)) return new ThemeFileResult(pfad, false, Loc.Tr("Datei fehlt", "file missing"));
         try
         {
             var (inhalt, kodierung) = ThemeFile.ReadFile(pfad);
             var neu = anpassen(inhalt);
-            if (neu == inhalt) return new DesignDateiErgebnis(pfad, false, null);
+            if (neu == inhalt) return new ThemeFileResult(pfad, false, null);
             ThemeFile.WriteFile(pfad, neu, kodierung);
-            return new DesignDateiErgebnis(pfad, true, null);
+            return new ThemeFileResult(pfad, true, null);
         }
-        catch (Exception ex) { return new DesignDateiErgebnis(pfad, false, ex.Message); }
+        catch (Exception ex) { return new ThemeFileResult(pfad, false, ex.Message); }
     }
 
     /// <summary>Only the registry: color, no image, kind "solid color".</summary>
     public static int WriteColor(RegistryKey wurzel, (byte R, byte G, byte B) farbe)
     {
-        using (var c = wurzel.CreateSubKey(FarbenSchluessel))
+        using (var c = wurzel.CreateSubKey(ColorsKey))
             c.SetValue("Background", Wallpaper.ColorText(farbe));
-        using (var k = wurzel.CreateSubKey(DesktopSchluessel))
+        using (var k = wurzel.CreateSubKey(DesktopKey))
             k.SetValue("WallPaper", "");
         WriteKind(wurzel, 1);
         return AlignDesktopImages(wurzel, null);
@@ -248,7 +248,7 @@ public static class UserWallpaper
     {
         try
         {
-            using var k = wurzel.OpenSubKey(DesktopSchluessel, writable: true);
+            using var k = wurzel.OpenSubKey(DesktopKey, writable: true);
             k?.DeleteValue("TranscodedImageCache", throwOnMissingValue: false);
         }
         catch { /* then just the file */ }
@@ -266,7 +266,7 @@ public static class UserWallpaper
     /// Solid color: does the color dominate? Image: is the desktop not black?
     /// </summary>
     /// <returns>null if so or if it cannot be checked - otherwise what is wrong.</returns>
-    public static string? Verify(HintergrundStand soll, Func<string, string, string> tr)
+    public static string? Verify(WallpaperState soll, Func<string, string, string> tr)
     {
         var bild = DesktopScreenshot.CaptureDesktopWindow();
         if (bild is null) return null;
@@ -274,16 +274,16 @@ public static class UserWallpaper
         // If the capture of the desktop window stays black, PrintWindow may be the
         // cause - then it only counts if the screen is mostly black as well.
         bool schwarz = DesktopScreenshot.IsBlank(bild);
-        if (soll.Bild is null)
+        if (soll.Image is null)
         {
-            if (Wallpaper.ReadColor(soll.Farbe) is not { } f) return null;
+            if (Wallpaper.ReadColor(soll.Color) is not { } f) return null;
             if (DesktopScreenshot.ColorShare(bild, f) >= 0.5) return null;
             if (schwarz && !IsScreenBlack()) return null;
             return tr($"Der Desktop zeigt nicht die Farbe {Wallpaper.Hex(f)}, sondern meist {meist} ({anteil:P0})",
                       $"The desktop does not show the color {Wallpaper.Hex(f)} but mostly {meist} ({anteil:P0})");
         }
         return schwarz && IsScreenBlack()
-            ? tr($"Der Desktop ist schwarz statt des Bildes {soll.Bild}", $"The desktop is black instead of the image {soll.Bild}")
+            ? tr($"Der Desktop ist schwarz statt des Bildes {soll.Image}", $"The desktop is black instead of the image {soll.Image}")
             : null;
     }
 
@@ -295,24 +295,24 @@ public static class UserWallpaper
     }
 
     /// <summary>What changed in the registry compared to <paramref name="soll"/> - null if nothing.</summary>
-    public static string? Difference(HintergrundStand soll, HintergrundStand jetzt, Func<string, string, string> tr)
+    public static string? Difference(WallpaperState soll, WallpaperState jetzt, Func<string, string, string> tr)
     {
-        if (!string.Equals(soll.Bild ?? "", jetzt.Bild ?? "", StringComparison.OrdinalIgnoreCase))
-            return tr($"Windows hat das Bild geändert: {soll.Bild ?? "(keins)"} -> {jetzt.Bild ?? "(keins)"}",
-                      $"Windows changed the image: {soll.Bild ?? "(none)"} -> {jetzt.Bild ?? "(none)"}");
-        if (soll.Bild is null && Wallpaper.ReadColor(soll.Farbe) != Wallpaper.ReadColor(jetzt.Farbe))
-            return tr($"Windows hat die Farbe geändert: {soll.Farbe} -> {jetzt.Farbe}", $"Windows changed the color: {soll.Farbe} -> {jetzt.Farbe}");
-        if (soll.Typ is { } t && jetzt.Typ != t)
-            return tr($"Windows hat die Art geändert: {t} -> {jetzt.Typ?.ToString() ?? "-"} (0 Bild, 1 Farbe, 2 Diashow, 3 Blickpunkt)",
-                      $"Windows changed the type: {t} -> {jetzt.Typ?.ToString() ?? "-"} (0 image, 1 color, 2 slideshow, 3 Spotlight)");
+        if (!string.Equals(soll.Image ?? "", jetzt.Image ?? "", StringComparison.OrdinalIgnoreCase))
+            return tr($"Windows hat das Bild geändert: {soll.Image ?? "(keins)"} -> {jetzt.Image ?? "(keins)"}",
+                      $"Windows changed the image: {soll.Image ?? "(none)"} -> {jetzt.Image ?? "(none)"}");
+        if (soll.Image is null && Wallpaper.ReadColor(soll.Color) != Wallpaper.ReadColor(jetzt.Color))
+            return tr($"Windows hat die Farbe geändert: {soll.Color} -> {jetzt.Color}", $"Windows changed the color: {soll.Color} -> {jetzt.Color}");
+        if (soll.BackgroundType is { } t && jetzt.BackgroundType != t)
+            return tr($"Windows hat die Art geändert: {t} -> {jetzt.BackgroundType?.ToString() ?? "-"} (0 Bild, 1 Farbe, 2 Diashow, 3 Blickpunkt)",
+                      $"Windows changed the type: {t} -> {jetzt.BackgroundType?.ToString() ?? "-"} (0 image, 1 color, 2 slideshow, 3 Spotlight)");
         return null;
     }
 
     /// <summary>Set the state <paramref name="soll"/> once more.</summary>
-    public static HintergrundGesetzt Retry(RegistryKey wurzel, bool eigenerBenutzer, HintergrundStand soll, string? profil)
-        => soll.Bild is { } b
-            ? SetImage(wurzel, eigenerBenutzer, b, new HintergrundEinstellung { Darstellung = soll.Stil, Kacheln = soll.Kacheln }, profil)
-            : SetColor(wurzel, eigenerBenutzer, Wallpaper.ReadColor(soll.Farbe) ?? ((byte)0, (byte)0, (byte)0), profil);
+    public static WallpaperApplied Retry(RegistryKey wurzel, bool eigenerBenutzer, WallpaperState soll, string? profil)
+        => soll.Image is { } b
+            ? SetImage(wurzel, eigenerBenutzer, b, new WallpaperSetting { Style = soll.Style, Tile = soll.Tile }, profil)
+            : SetColor(wurzel, eigenerBenutzer, Wallpaper.ReadColor(soll.Color) ?? ((byte)0, (byte)0, (byte)0), profil);
 
     /// <summary>What can dictate or change the wallpaper from outside - policies, Spotlight, slideshow.</summary>
     /// <param name="mitWechsel">Also name Spotlight and slideshow (Windows normally turns those off itself when the wallpaper is set).</param>
@@ -349,7 +349,7 @@ public static class UserWallpaper
                 l.Add(tr("Windows-Blickpunkt für den Desktop ist noch eingeschaltet", "Windows Spotlight for the desktop is still on"));
         }
         catch { /* carry on */ }
-        if (Schnittstelle.Slideshow() == true)
+        if (ExplorerApi.Slideshow() == true)
             l.Add(tr("Eine Diashow wechselt den Hintergrund", "A slideshow changes the background"));
         return l;
     }
@@ -373,12 +373,12 @@ public static class UserWallpaper
     }
 
     private static bool IsRegistered(RegistryKey wurzel, string pfad)
-        => string.Equals(Read(wurzel).Bild, pfad, StringComparison.OrdinalIgnoreCase);
+        => string.Equals(Read(wurzel).Image, pfad, StringComparison.OrdinalIgnoreCase);
 
     private static bool IsColorRegistered(RegistryKey wurzel, (byte R, byte G, byte B) farbe)
     {
         var s = Read(wurzel);
-        return s.Bild is null && Wallpaper.ReadColor(s.Farbe) == farbe;
+        return s.Image is null && Wallpaper.ReadColor(s.Color) == farbe;
     }
 
     private static uint Flags(bool eigenerBenutzer)
@@ -396,7 +396,7 @@ public static class UserWallpaper
     {
         try
         {
-            using var k = wurzel.CreateSubKey(WallpapersSchluessel);
+            using var k = wurzel.CreateSubKey(WallpapersKey);
             k.SetValue("BackgroundType", typ, RegistryValueKind.DWord);
         }
         catch { /* older Windows */ }
@@ -414,7 +414,7 @@ public static class UserWallpaper
         var bilder = new List<string>();
         try
         {
-            using var k = wurzel.OpenSubKey(VirtuelleDesktopsSchluessel);
+            using var k = wurzel.OpenSubKey(VirtualDesktopsKey);
             if (k is null) return bilder;
             foreach (var name in k.GetSubKeyNames())
             {
@@ -436,7 +436,7 @@ public static class UserWallpaper
         int n = 0;
         try
         {
-            using var k = wurzel.OpenSubKey(VirtuelleDesktopsSchluessel, writable: true);
+            using var k = wurzel.OpenSubKey(VirtualDesktopsKey, writable: true);
             if (k is null) return 0;
             foreach (var name in k.GetSubKeyNames())
             {
@@ -461,7 +461,7 @@ public static class UserWallpaper
     /// The interface the Settings app uses to set the wallpaper as well
     /// (Explorer). Affects the running session and the user the tool runs as.
     /// </summary>
-    public static class Schnittstelle
+    public static class ExplorerApi
     {
         /// <summary>State according to Explorer, as text - for the log and the tests; null if not reachable.</summary>
         public static string? Snapshot()
@@ -490,11 +490,11 @@ public static class UserWallpaper
         }
 
         /// <summary>One image for all monitors, including fit mode.</summary>
-        public static void SetImage(string pfad, HintergrundEinstellung? e)
+        public static void SetImage(string pfad, WallpaperSetting? e)
             => OnSta(dw =>
             {
                 if (Position(e) is { } pos) dw.SetPosition(pos);
-                if (Wallpaper.ReadColor(e?.Farbe) is { } rand) dw.SetBackgroundColor((uint)Wallpaper.ColorRef(rand));
+                if (Wallpaper.ReadColor(e?.Color) is { } rand) dw.SetBackgroundColor((uint)Wallpaper.ColorRef(rand));
                 dw.SetWallpaper(null, pfad);
                 return true;
             });
@@ -513,10 +513,10 @@ public static class UserWallpaper
         public static void Enable() => OnSta(dw => { dw.Enable(true); return true; });
 
         /// <summary>WallpaperStyle/TileWallpaper -> DESKTOP_WALLPAPER_POSITION.</summary>
-        public static int? Position(HintergrundEinstellung? e)
+        public static int? Position(WallpaperSetting? e)
         {
-            if (e?.Kacheln == "1") return 1;               // Tile
-            return e?.Darstellung switch
+            if (e?.Tile == "1") return 1;               // Tile
+            return e?.Style switch
             {
                 "0" => 0,   // Center
                 "2" => 2,   // Stretch

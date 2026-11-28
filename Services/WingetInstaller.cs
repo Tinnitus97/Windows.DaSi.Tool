@@ -29,8 +29,8 @@ public static class WingetInstaller
     public const string BundleFile = "Microsoft.DesktopAppInstaller_8wekyb3d8bbwe.msixbundle";
     public const string DependenciesFile = "DesktopAppInstaller_Dependencies.zip";
 
-    private static readonly TimeSpan DownloadZeitgrenze = TimeSpan.FromMinutes(20);
-    private static readonly TimeSpan InstallZeitgrenze = TimeSpan.FromMinutes(10);
+    private static readonly TimeSpan DownloadTimeout = TimeSpan.FromMinutes(20);
+    private static readonly TimeSpan InstallTimeout = TimeSpan.FromMinutes(10);
 
     /// <summary>Folder in the dependency package for this Windows architecture.</summary>
     public static string ArchFolder(Architecture arch) => arch switch
@@ -99,7 +99,7 @@ public static class WingetInstaller
 
             var zip = Path.Combine(ordner, DependenciesFile);
             var bundle = Path.Combine(ordner, BundleFile);
-            using (var client = new HttpClient { Timeout = DownloadZeitgrenze })
+            using (var client = new HttpClient { Timeout = DownloadTimeout })
             {
                 client.DefaultRequestHeaders.UserAgent.ParseAdd("WindowsDaSiTool");
                 if (!await Load(client, quelle + DependenciesFile, zip, Loc.Tr("Abhängigkeiten", "dependencies"), log, abgebrochen, ct)) return false;
@@ -168,7 +168,7 @@ public static class WingetInstaller
     }
 
     /// <summary>Windows PowerShell 5.1 - Add-AppxPackage is reliably available there (unlike in pwsh 7).</summary>
-    private static async Task<(int Code, string Ausgabe)> PowerShell(string skript, CancellationToken ct)
+    private static async Task<(int Code, string Output)> PowerShell(string skript, CancellationToken ct)
     {
         var psi = new ProcessStartInfo("powershell.exe",
             "-NoProfile -NonInteractive -ExecutionPolicy Bypass -EncodedCommand " + Encode(skript))
@@ -182,7 +182,7 @@ public static class WingetInstaller
         var aus = p.StandardOutput.ReadToEndAsync(ct);
         var err = p.StandardError.ReadToEndAsync(ct);
         using var zeit = CancellationTokenSource.CreateLinkedTokenSource(ct);
-        zeit.CancelAfter(InstallZeitgrenze);
+        zeit.CancelAfter(InstallTimeout);
         try { await p.WaitForExitAsync(zeit.Token); }
         catch (OperationCanceledException)
         {

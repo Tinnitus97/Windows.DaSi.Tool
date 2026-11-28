@@ -90,10 +90,10 @@ public static class UpdateService
     public const string UrlOverrideFileName = "Update-Url.txt";
 
     /// <summary>How long to wait for update.json.</summary>
-    private static readonly TimeSpan AbfrageZeitgrenze = TimeSpan.FromSeconds(20);
+    private static readonly TimeSpan QueryTimeout = TimeSpan.FromSeconds(20);
 
     /// <summary>How long the download of the EXE may take.</summary>
-    private static readonly TimeSpan DownloadZeitgrenze = TimeSpan.FromMinutes(10);
+    private static readonly TimeSpan DownloadTimeout = TimeSpan.FromMinutes(10);
 
     /// <summary>
     /// Working folder for the downloaded EXE and the swap script.
@@ -137,7 +137,7 @@ public static class UpdateService
     {
         try
         {
-            using var client = new HttpClient { Timeout = AbfrageZeitgrenze };
+            using var client = new HttpClient { Timeout = QueryTimeout };
             client.DefaultRequestHeaders.UserAgent.ParseAdd("WindowsDaSiTool");
 
             // Without this suffix a computer may report the cached old version for
@@ -228,7 +228,7 @@ public static class UpdateService
         {
             Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(targetFile))!);
 
-            using (var client = new HttpClient { Timeout = DownloadZeitgrenze })
+            using (var client = new HttpClient { Timeout = DownloadTimeout })
             {
                 client.DefaultRequestHeaders.UserAgent.ParseAdd("WindowsDaSiTool");
 

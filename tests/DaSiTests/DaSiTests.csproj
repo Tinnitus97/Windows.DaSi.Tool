@@ -29,7 +29,7 @@
        Linux the tests stay startable without the Windows desktop runtime. -->
   <PropertyGroup Condition="'$(OS)' == 'Windows_NT'">
     <UseWPF>true</UseWPF>
-    <DefineConstants>$(DefineConstants);MIT_UIA</DefineConstants>
+    <DefineConstants>$(DefineConstants);WITH_UIA</DefineConstants>
   </PropertyGroup>
   <ItemGroup Condition="'$(OS)' == 'Windows_NT'">
     <Compile Include="TaskbarTrial.cs" />

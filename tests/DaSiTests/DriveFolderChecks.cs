@@ -45,7 +45,7 @@ internal static partial class Program
             string.Join(",", namen));
         Check("Windows-Ordner in der Liste markiert", liste.Where(e => e.Windows).Select(e => e.Name).OrderBy(n => n).SequenceEqual(new[] { "$Recycle.Bin", "PerfLogs", "Program Files", "Users", "Windows" }),
             string.Join(",", liste.Where(e => e.Windows).Select(e => e.Name)));
-        Check("voller Pfad je Eintrag", liste.First(e => e.Name == "Daten").Pfad == Path.Combine(c, "Daten"), liste.First(e => e.Name == "Daten").Pfad);
+        Check("voller Pfad je Eintrag", liste.First(e => e.Name == "Daten").Path == Path.Combine(c, "Daten"), liste.First(e => e.Name == "Daten").Path);
         if (verknuepft) Check("Verknuepfung (Junction/Link) nie in der Liste", !namen.Contains("Verknuepfung"), string.Join(",", namen));
         Check("Ziel woanders: DaSi-Ordner erscheint", DriveFolders.ListFolders(c, Path.Combine(root, "anderswo")).Any(e => e.Name == "DaSi")
             && DriveFolders.ListFolders(c, null).Any(e => e.Name == "DaSi"));
@@ -66,25 +66,25 @@ internal static partial class Program
         // In the backup.
         var sicherung = Path.Combine(root, "laufwerk", "Sicherung");
         Check("Sicherung ohne C-Ordner: nichts", !DriveFolders.Exists(sicherung) && DriveFolders.InBackup(sicherung).Count == 0 && !DriveFolders.Exists(null));
-        WriteFile(Path.Combine(sicherung, DriveFolders.BackupOrdner, "Daten", "liste.txt"));
-        Directory.CreateDirectory(Path.Combine(sicherung, DriveFolders.BackupOrdner, "Program Files"));
+        WriteFile(Path.Combine(sicherung, DriveFolders.BackupFolder, "Daten", "liste.txt"));
+        Directory.CreateDirectory(Path.Combine(sicherung, DriveFolders.BackupFolder, "Program Files"));
         var gesichert = DriveFolders.InBackup(sicherung);
         Check("Sicherung: Ordner darin, Windows-Ordner markiert", DriveFolders.Exists(sicherung) && gesichert.Count == 2
             && gesichert.Single(e => e.Name == "Program Files").Windows && !gesichert.Single(e => e.Name == "Daten").Windows);
 
         // Availability of the item.
-        var vorher = DriveFolders.Wurzel;
+        var vorher = DriveFolders.Root;
         try
         {
-            DriveFolders.Wurzel = c;
-            Check("Sichern: Laufwerk da - Kachel frei", AppCatalog.ForBackup(Punkt.Laufwerk, null) is null);
-            DriveFolders.Wurzel = Path.Combine(root, "gibtsnicht") + Path.DirectorySeparatorChar;
-            Check("Sichern: Laufwerk fehlt - Grund", AppCatalog.ForBackup(Punkt.Laufwerk, null)?.De.Contains("gibt es hier nicht") == true);
+            DriveFolders.Root = c;
+            Check("Sichern: Laufwerk da - Kachel frei", AppCatalog.ForBackup(BackupItem.Drive, null) is null);
+            DriveFolders.Root = Path.Combine(root, "gibtsnicht") + Path.DirectorySeparatorChar;
+            Check("Sichern: Laufwerk fehlt - Grund", AppCatalog.ForBackup(BackupItem.Drive, null)?.De.Contains("gibt es hier nicht") == true);
         }
-        finally { DriveFolders.Wurzel = vorher; }
-        Check("Wiederherstellen: Ordner in der Sicherung - frei", AppCatalog.ForRestore(Punkt.Laufwerk, sicherung) is null);
+        finally { DriveFolders.Root = vorher; }
+        Check("Wiederherstellen: Ordner in der Sicherung - frei", AppCatalog.ForRestore(BackupItem.Drive, sicherung) is null);
         WriteFile(Path.Combine(root, "laufwerk", "NurWlan", "WLAN-Profile", "a.xml"));
-        Check("Wiederherstellen: keine Ordner in der Sicherung - Grund", AppCatalog.ForRestore(Punkt.Laufwerk, Path.Combine(root, "laufwerk", "NurWlan"))?.De.Contains("keine Ordner von") == true);
+        Check("Wiederherstellen: keine Ordner in der Sicherung - Grund", AppCatalog.ForRestore(BackupItem.Drive, Path.Combine(root, "laufwerk", "NurWlan"))?.De.Contains("keine Ordner von") == true);
         Check("Ordner unter C:\\ allein machen einen Ordner zur Sicherung", AppCatalog.IsBackup(sicherung));
 
         if (OperatingSystem.IsWindows()) DriveFoldersWithRobocopy(root, c, ziel);
@@ -96,16 +96,16 @@ internal static partial class Program
         Console.WriteLine("\n== Ordner unter C:\\: sichern und wiederherstellen (robocopy) ==");
         var abbruch = new CancellationTokenState();
         var runner = new ProcessRunner(abbruch);
-        var log = new Protokoll();
+        var log = new CapturedLog();
         var sicherung = Path.Combine(root, "laufwerk", "Lauf");
         var d = new BackupService(runner, abbruch, log.Write) { SourcePath = root, BackupPath = sicherung };
 
         d.BackupDriveFolders(new List<string>()).Wait();
-        Check("nichts gewaehlt: Hinweis, kein Ordner", log.Has("Keine Ordner gewählt") && !Directory.Exists(Path.Combine(sicherung, DriveFolders.BackupOrdner)), log.Text);
+        Check("nichts gewaehlt: Hinweis, kein Ordner", log.Has("Keine Ordner gewählt") && !Directory.Exists(Path.Combine(sicherung, DriveFolders.BackupFolder)), log.Text);
 
         log.Clear();
         d.BackupDriveFolders(new[] { Path.Combine(c, "Daten"), Path.Combine(c, "scans"), Path.Combine(c, "Weg") }).Wait();
-        var gesichert = Path.Combine(sicherung, DriveFolders.BackupOrdner);
+        var gesichert = Path.Combine(sicherung, DriveFolders.BackupFolder);
         Check("zwei Ordner gesichert, samt Unterordnern", log.Has("Daten gesichert") && log.Has("scans gesichert")
             && File.Exists(Path.Combine(gesichert, "Daten", "Rechnungen", "2026.pdf")) && File.Exists(Path.Combine(gesichert, "scans", "scan1.pdf")), log.Text);
         Check("fehlender Ordner: Warnung, die anderen trotzdem", log.Has("Weg gibt es nicht") && !Directory.Exists(Path.Combine(gesichert, "Weg")), log.Text);
@@ -114,17 +114,17 @@ internal static partial class Program
         log.Clear();
         new BackupService(runner, abbruch, log.Write) { SourcePath = root, BackupPath = zielInC }.BackupDriveFolders(new[] { Path.Combine(c, "DaSi") }).Wait();
         Check("Sicherung im gewaehlten Ordner: nicht in sich selbst kopiert", log.Has("DaSi gesichert")
-            && !Directory.Exists(Path.Combine(zielInC, DriveFolders.BackupOrdner, "DaSi", "DASI_PC_01_01_2026")), log.Text);
+            && !Directory.Exists(Path.Combine(zielInC, DriveFolders.BackupFolder, "DaSi", "DASI_PC_01_01_2026")), log.Text);
 
         // Restore onto a new "C:" - once empty, once with a newer file.
         var neu = Path.Combine(root, "laufwerk", "NeuesC");
         WriteFile(Path.Combine(neu, "scans", "scan1.pdf"), "neuer auf dem neuen PC");
         File.SetLastWriteTimeUtc(Path.Combine(neu, "scans", "scan1.pdf"), DateTime.UtcNow.AddDays(1));
         WriteFile(Path.Combine(neu, "scans", "nur-hier.txt"), "bleibt");
-        var vorher = DriveFolders.Wurzel;
+        var vorher = DriveFolders.Root;
         try
         {
-            DriveFolders.Wurzel = neu + Path.DirectorySeparatorChar;
+            DriveFolders.Root = neu + Path.DirectorySeparatorChar;
             log.Clear();
             d.RestoreDriveFolders(new[] { "Daten", "scans", "Fehlt" }).Wait();
             Check("Daten zurueck", log.Has("Daten wiederhergestellt") && File.Exists(Path.Combine(neu, "Daten", "Rechnungen", "2026.pdf")), log.Text);
@@ -145,6 +145,6 @@ internal static partial class Program
             abbruch.Reset();
             Check("Abbruch: nichts mehr kopiert", !log.Has("gesichert") && !log.Has("wiederhergestellt"), log.Text);
         }
-        finally { DriveFolders.Wurzel = vorher; }
+        finally { DriveFolders.Root = vorher; }
     }
 }

@@ -21,10 +21,10 @@ namespace WindowsDaSiTool.Services;
 public static class ProfileComparison
 {
     /// <summary>Files directly in the data folder: Chromium ("Local State"), Firefox/Thunderbird ("profiles.ini").</summary>
-    private static readonly string[] Oben = { "Local State", "profiles.ini", "installs.ini" };
+    private static readonly string[] TopLevel = { "Local State", "profiles.ini", "installs.ini" };
 
     /// <summary>Files per profile: Chromium (Preferences, Bookmarks ...), Firefox/Thunderbird (prefs.js, places.sqlite ...).</summary>
-    private static readonly string[] JeProfil =
+    private static readonly string[] PerProfile =
     {
         "Preferences", "Bookmarks", "History", "Login Data", "Web Data",
         "prefs.js", "places.sqlite", "logins.json", "key4.db",
@@ -77,9 +77,9 @@ public static class ProfileComparison
             catch { erg.Add(rel); }
         }
 
-        foreach (var datei in Oben) Compare(datei);
+        foreach (var datei in TopLevel) Compare(datei);
         foreach (var profil in Profiles(quelle))
-            foreach (var datei in JeProfil)
+            foreach (var datei in PerProfile)
                 Compare(Path.Combine(profil, datei));
         return erg;
     }

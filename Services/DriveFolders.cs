@@ -19,10 +19,10 @@ namespace WindowsDaSiTool.Services;
 public static class DriveFolders
 {
     /// <summary>Subfolder in the backup - holding one folder per backed-up folder.</summary>
-    public const string BackupOrdner = "C-Ordner";
+    public const string BackupFolder = "C-Ordner";
 
     /// <summary>The system drive ("C:\"). Replaceable for the tests.</summary>
-    public static string Wurzel { get; set; } = DefaultRoot();
+    public static string Root { get; set; } = DefaultRoot();
 
     public static string DefaultRoot()
         => (Environment.GetEnvironmentVariable("SystemDrive") is { Length: > 0 } d ? d.TrimEnd('\\', '/') : "C:") + @"\";
@@ -35,7 +35,7 @@ public static class DriveFolders
     /// copy of it is no use), and the Update Assistant creates
     /// "Windows10Upgrade".
     /// </summary>
-    public static readonly IReadOnlySet<string> WindowsOrdner = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+    public static readonly IReadOnlySet<string> WindowsFolders = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
     {
         "Windows", "Windows.old", "Program Files", "Program Files (x86)", "ProgramData", "Users",
         "Documents and Settings", "PerfLogs", "Recovery", "System Volume Information", "Boot",
@@ -44,11 +44,11 @@ public static class DriveFolders
 
     /// <summary>A folder in the list.</summary>
     /// <param name="Windows">Belongs to the Windows installation - hidden as long as the box is checked.</param>
-    public sealed record Eintrag(string Name, string Pfad, bool Windows);
+    public sealed record Entry(string Name, string Path, bool Windows);
 
     /// <summary>Does Windows create this folder itself?</summary>
     public static bool IsWindowsFolder(string name, FileAttributes attribute = 0)
-        => WindowsOrdner.Contains(name)
+        => WindowsFolders.Contains(name)
            || name.StartsWith('$')
            || (attribute.HasFlag(FileAttributes.Hidden) && attribute.HasFlag(FileAttributes.System));
 
@@ -58,9 +58,9 @@ public static class DriveFolders
     /// points to Users) and the folder that holds the backup itself - the
     /// backup would otherwise copy itself.
     /// </summary>
-    public static List<Eintrag> ListFolders(string wurzel, string? sicherungsZiel)
+    public static List<Entry> ListFolders(string wurzel, string? sicherungsZiel)
     {
-        var liste = new List<Eintrag>();
+        var liste = new List<Entry>();
         try
         {
             foreach (var d in new DirectoryInfo(wurzel).EnumerateDirectories())
@@ -69,7 +69,7 @@ public static class DriveFolders
                 {
                     if (d.Attributes.HasFlag(FileAttributes.ReparsePoint)) continue;
                     if (!string.IsNullOrWhiteSpace(sicherungsZiel) && Contains(d.FullName, sicherungsZiel)) continue;
-                    liste.Add(new Eintrag(d.Name, d.FullName, IsWindowsFolder(d.Name, d.Attributes)));
+                    liste.Add(new Entry(d.Name, d.FullName, IsWindowsFolder(d.Name, d.Attributes)));
                 }
                 catch { /* not readable - skip it */ }
             }
@@ -79,16 +79,16 @@ public static class DriveFolders
     }
 
     /// <summary>The folders contained in the backup.</summary>
-    public static List<Eintrag> InBackup(string? sicherung)
+    public static List<Entry> InBackup(string? sicherung)
     {
-        var liste = new List<Eintrag>();
+        var liste = new List<Entry>();
         try
         {
             if (string.IsNullOrWhiteSpace(sicherung)) return liste;
-            var ort = Path.Combine(sicherung, BackupOrdner);
+            var ort = Path.Combine(sicherung, BackupFolder);
             if (!Directory.Exists(ort)) return liste;
             foreach (var d in new DirectoryInfo(ort).EnumerateDirectories())
-                liste.Add(new Eintrag(d.Name, d.FullName, IsWindowsFolder(d.Name)));
+                liste.Add(new Entry(d.Name, d.FullName, IsWindowsFolder(d.Name)));
         }
         catch { /* not readable - then there are none */ }
         return liste.OrderBy(e => e.Name, StringComparer.OrdinalIgnoreCase).ToList();

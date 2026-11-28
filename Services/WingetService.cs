@@ -30,10 +30,10 @@ public sealed class WingetService
     private (string Exe, string Mode)? _launcher;
 
     /// <summary>Try installing from GitHub only once per program run.</summary>
-    private bool _githubVersucht;
+    private bool _githubTried;
 
     /// <summary>Reset the package sources after a source error only once per program run.</summary>
-    private bool _quellenZurueckgesetzt;
+    private bool _sourcesReset;
 
     public WingetService(ProcessRunner runner, CancellationTokenState cancel, Action<string> log)
     {
@@ -47,19 +47,19 @@ public sealed class WingetService
     /// like winget. That way every path of this service runs without installing
     /// anything on the test machine.
     /// </summary>
-    internal IReadOnlyList<string>? FesteKandidaten { get; set; }
+    internal IReadOnlyList<string>? FixedCandidates { get; set; }
 
     /// <summary>
     /// For the tests: replaces installing App Installer from GitHub (about
     /// 300 MB).
     /// </summary>
-    internal Func<Task<bool>>? Nachinstallation { get; set; }
+    internal Func<Task<bool>>? FakeGitHubInstall { get; set; }
 
     // ---------------------------------------------------------------- Launcher
 
     private IEnumerable<string> GetCandidatePaths()
     {
-        if (FesteKandidaten is not null) return FesteKandidaten;
+        if (FixedCandidates is not null) return FixedCandidates;
         var list = new List<string>();
 
         // 1) PATH
@@ -225,12 +225,12 @@ public sealed class WingetService
     /// </summary>
     private async Task<bool> InstallFromGitHub()
     {
-        if (_githubVersucht || !OperatingSystem.IsWindows()) return false;
-        _githubVersucht = true;
+        if (_githubTried || !OperatingSystem.IsWindows()) return false;
+        _githubTried = true;
         _log(Loc.Tr("[INFO] winget ist nicht installiert oder nicht nutzbar - versuche, den App-Installer von GitHub zu installieren.",
                     "[INFO] winget is not installed or not usable - trying to install the App Installer from GitHub."));
-        return Nachinstallation is not null
-            ? await Nachinstallation()
+        return FakeGitHubInstall is not null
+            ? await FakeGitHubInstall()
             : await WingetInstaller.InstallAsync(_log, () => _cancel.IsCancelled);
     }
 
@@ -679,9 +679,9 @@ public sealed class WingetService
             switch (r.ExitCode)
             {
                 case WingetErrors.Ok:               ok++;   _log(Loc.Tr("    -> Erfolgreich installiert.", "    -> Installed successfully.")); break;
-                case WingetErrors.SchonAktuell:     skip++; _log(Loc.Tr("    -> Bereits installiert und aktuell.", "    -> Already installed and up to date.")); break;
-                case WingetErrors.SchonInstalliert: skip++; _log(Loc.Tr("    -> Bereits installiert.", "    -> Already installed.")); break;
-                case WingetErrors.NichtGefunden:    fail++; _log(Loc.Tr("    -> [FEHLER] Paket wurde im Winget-Katalog nicht gefunden.", "    -> [ERROR] Package was not found in the winget catalog.")); break;
+                case WingetErrors.AlreadyUpToDate:     skip++; _log(Loc.Tr("    -> Bereits installiert und aktuell.", "    -> Already installed and up to date.")); break;
+                case WingetErrors.AlreadyInstalled: skip++; _log(Loc.Tr("    -> Bereits installiert.", "    -> Already installed.")); break;
+                case WingetErrors.NotFound:    fail++; _log(Loc.Tr("    -> [FEHLER] Paket wurde im Winget-Katalog nicht gefunden.", "    -> [ERROR] Package was not found in the winget catalog.")); break;
                 default:
                     fail++;
                     _log(Loc.Tr($"    -> [FEHLER] {DescribeResult(r)}", $"    -> [ERROR] {DescribeResult(r)}"));
@@ -736,9 +736,9 @@ public sealed class WingetService
                     $"[WARNING] winget reports {WingetErrors.Hex(r.ExitCode)}{(erklaerung is null ? "" : ": " + erklaerung)} "
                     + "This affects every package - winget is being repaired, then it continues."));
 
-        if (!_quellenZurueckgesetzt)
+        if (!_sourcesReset)
         {
-            _quellenZurueckgesetzt = true;
+            _sourcesReset = true;
             await RepairSources();
             if (_cancel.IsCancelled) return r;
             r = await InstallOnce(id);

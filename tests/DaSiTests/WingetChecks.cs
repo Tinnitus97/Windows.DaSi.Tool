@@ -3,7 +3,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Text.Json;
-using DaSiPruefung;
+using DaSiTesting;
 using WindowsDaSiTool.Services;
 
 namespace DaSiTests;
@@ -32,9 +32,9 @@ internal static partial class Program
 
         var c = new CancellationTokenState();
         var runner = new ProcessRunner(c);
-        var log = new Protokoll();
+        var log = new CapturedLog();
         WingetService NewService(Func<System.Threading.Tasks.Task<bool>>? nach = null)
-            => new(runner, c, log.Write) { FesteKandidaten = new[] { attrappe }, Nachinstallation = nach ?? (() => System.Threading.Tasks.Task.FromResult(false)) };
+            => new(runner, c, log.Write) { FixedCandidates = new[] { attrappe }, FakeGitHubInstall = nach ?? (() => System.Threading.Tasks.Task.FromResult(false)) };
 
         // ---- Readiness ----
         var ordner = Fakes.WingetScenario(root, Scenario());
@@ -112,7 +112,7 @@ internal static partial class Program
         // Without the fake: look for this computer's winget (search path, alias, App Installer folder).
         log.Clear();
         Environment.SetEnvironmentVariable("DASI_WINGET_FAKE", null);
-        var echt = new WingetService(runner, c, log.Write) { Nachinstallation = () => System.Threading.Tasks.Task.FromResult(false) };
+        var echt = new WingetService(runner, c, log.Write) { FakeGitHubInstall = () => System.Threading.Tasks.Task.FromResult(false) };
         var echtStand = echt.CheckReadinessAsync().GetAwaiter().GetResult();
         Console.WriteLine($"         winget dieses Rechners: {(echtStand.Ready ? "bereit, " + echtStand.Version : echtStand.Problem)}");
         Check("winget dieses Rechners: gefunden und bereit - oder nicht bereit mit Grund",
@@ -209,9 +209,9 @@ internal static partial class Program
         log.Clear();
         ordner = Fakes.WingetScenario(root, Scenario(
             ("install.Neu.Paket.code", "0"),
-            ("install.Schon.Aktuell.code", WingetErrors.SchonAktuell.ToString()),
-            ("install.Schon.Da.code", WingetErrors.SchonInstalliert.ToString()),
-            ("install.Gibt.Esnicht.code", WingetErrors.NichtGefunden.ToString()),
+            ("install.Schon.Aktuell.code", WingetErrors.AlreadyUpToDate.ToString()),
+            ("install.Schon.Da.code", WingetErrors.AlreadyInstalled.ToString()),
+            ("install.Gibt.Esnicht.code", WingetErrors.NotFound.ToString()),
             ("install.Geht.Schief.code", "1603"),
             ("install.Geht.Schief.ausgabe", "Installer failed with exit code: 1603")));
         var auswahl = new[] { "Neu.Paket", "Schon.Aktuell", "Schon.Da", "Gibt.Esnicht", "Geht.Schief", "" }

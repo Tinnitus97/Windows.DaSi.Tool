@@ -51,10 +51,10 @@ internal static partial class Program
 
             // 1. Back up through the service.
             var c = new CancellationTokenState();
-            var log = new Protokoll();
+            var log = new CapturedLog();
             var sicherung = Path.Combine(root, "tl-sicherung");
             new BackupService(new ProcessRunner(c), c, log.Write) { SourcePath = profil, BackupPath = sicherung }.BackupDesktopIcons().Wait();
-            foreach (var z in log.Zeilen.Where(z => z.Contains("Taskleiste", StringComparison.OrdinalIgnoreCase))) Console.WriteLine("         Dienst: " + z.Trim());
+            foreach (var z in log.Lines.Where(z => z.Contains("Taskleiste", StringComparison.OrdinalIgnoreCase))) Console.WriteLine("         Dienst: " + z.Trim());
             // Keep it for another runner: restore on another PC.
             if (Environment.GetEnvironmentVariable("DASI_TASKLEISTE_ABLAGE") is { Length: > 0 } ablage && Directory.Exists(sicherung))
             {
@@ -74,7 +74,7 @@ internal static partial class Program
             // 3. Restore through the service.
             log.Clear();
             new BackupService(new ProcessRunner(c), c, log.Write) { SourcePath = profil, BackupPath = sicherung }.RestoreDesktopIcons().Wait();
-            foreach (var z in log.Zeilen.Where(z => z.Contains("Taskleiste", StringComparison.OrdinalIgnoreCase) || z.Contains("Explorer"))) Console.WriteLine("         Dienst: " + z.Trim());
+            foreach (var z in log.Lines.Where(z => z.Contains("Taskleiste", StringComparison.OrdinalIgnoreCase) || z.Contains("Explorer"))) Console.WriteLine("         Dienst: " + z.Trim());
             var geschrieben = ReadTaskband();
             var knoepfeDanach = DumpTaskbar("wiederhergestellt", pinOrdner, mitInhalt: false);
             System.Threading.Thread.Sleep(10000);
@@ -115,7 +115,7 @@ internal static partial class Program
                     ClearTaskbar(pinOrdner);
                     log.Clear();
                     new BackupService(new ProcessRunner(c), c, log.Write) { SourcePath = profil, BackupPath = sicherung }.RestoreDesktopIcons().Wait();
-                    foreach (var z in log.Zeilen.Where(z => z.Contains("Taskleiste", StringComparison.OrdinalIgnoreCase) || z.Contains("fehlen"))) Console.WriteLine("         Dienst: " + z.Trim());
+                    foreach (var z in log.Lines.Where(z => z.Contains("Taskleiste", StringComparison.OrdinalIgnoreCase) || z.Contains("fehlen"))) Console.WriteLine("         Dienst: " + z.Trim());
                     var geschrieben3 = ReadTaskband();
                     DumpTaskbar("Verknuepfung fehlt", pinOrdner, mitInhalt: false);
                     System.Threading.Thread.Sleep(10000);
@@ -139,15 +139,15 @@ internal static partial class Program
                     File.Copy(datei, z, true);
                 }
                 var umgebaut = Taskbar.Load(unbekannt)!;
-                foreach (var e in umgebaut.Taskband.Where(e => e.Typ == "Binary"))
+                foreach (var e in umgebaut.Taskband.Where(e => e.Kind == "Binary"))
                 {
-                    var b = Convert.FromBase64String(e.Wert);
+                    var b = Convert.FromBase64String(e.Value);
                     var alt2 = System.Text.Encoding.Unicode.GetBytes("MSEdge");
                     var neu2 = System.Text.Encoding.Unicode.GetBytes("DaSiXY");
                     int n2 = 0;
                     for (int i = 0; i + alt2.Length <= b.Length; i++)
                         if (b.AsSpan(i, alt2.Length).SequenceEqual(alt2)) { neu2.CopyTo(b, i); n2++; }
-                    e.Wert = Convert.ToBase64String(b);
+                    e.Value = Convert.ToBase64String(b);
                     Console.WriteLine($"         {e.Name}: MSEdge -> DaSiXY ({n2}x)");
                 }
                 Taskbar.Save(unbekannt, umgebaut);
@@ -155,14 +155,14 @@ internal static partial class Program
                 ClearTaskbar(pinOrdner);
                 log.Clear();
                 new BackupService(new ProcessRunner(c), c, log.Write) { SourcePath = profil, BackupPath = unbekannt }.RestoreDesktopIcons().Wait();
-                foreach (var z in log.Zeilen.Where(z => z.Contains("Taskleiste", StringComparison.OrdinalIgnoreCase))) Console.WriteLine("         Dienst: " + z.Trim());
+                foreach (var z in log.Lines.Where(z => z.Contains("Taskleiste", StringComparison.OrdinalIgnoreCase))) Console.WriteLine("         Dienst: " + z.Trim());
                 var geschrieben6 = ReadTaskband();
                 DumpTaskbar("App-Kennung unbekannt", pinOrdner, mitInhalt: false);
                 System.Threading.Thread.Sleep(10000);
                 var danach6 = ReadTaskband();
                 var fav6 = danach6.FirstOrDefault(e => e.Name == "Favorites");
                 Console.WriteLine($"         Favorites 10 s spaeter: {(SameValue(geschrieben6, danach6, "Favorites") ? "unveraendert" : "VOM EXPLORER GEAENDERT")}, "
-                    + $"nennt DaSiXY: {(fav6 is not null && System.Text.Encoding.Unicode.GetString(Convert.FromBase64String(fav6.Wert)).Contains("DaSiXY"))}");
+                    + $"nennt DaSiXY: {(fav6 is not null && System.Text.Encoding.Unicode.GetString(Convert.FromBase64String(fav6.Value)).Contains("DaSiXY"))}");
                 DumpTaskbar("App-Kennung unbekannt, 10 s spaeter", pinOrdner, mitInhalt: true);
 
                 // A program with that ID in the Start menu.
@@ -212,13 +212,13 @@ internal static partial class Program
                     Directory.CreateDirectory(Path.GetDirectoryName(z)!);
                     File.Copy(datei, z, true);
                 }
-                tl7.Taskband.First(e => e.Name == "Favorites").Wert = Convert.ToBase64String(alt7.ToArray());
+                tl7.Taskband.First(e => e.Name == "Favorites").Value = Convert.ToBase64String(alt7.ToArray());
                 Taskbar.Save(ordner7, tl7);
                 Console.WriteLine($"   == altes Format: {umgebaut7} Eintraege umgebaut, {fav7.Length} -> {alt7.Count} Bytes ==");
                 ClearTaskbar(pinOrdner);
                 log.Clear();
                 new BackupService(new ProcessRunner(c), c, log.Write) { SourcePath = profil, BackupPath = ordner7 }.RestoreDesktopIcons().Wait();
-                foreach (var z in log.Zeilen.Where(z => z.Contains("Taskleiste", StringComparison.OrdinalIgnoreCase))) Console.WriteLine("         Dienst: " + z.Trim());
+                foreach (var z in log.Lines.Where(z => z.Contains("Taskleiste", StringComparison.OrdinalIgnoreCase))) Console.WriteLine("         Dienst: " + z.Trim());
                 DumpTaskbar("altes Format", pinOrdner, mitInhalt: false);
             }
 
@@ -227,11 +227,11 @@ internal static partial class Program
             {
                 Console.WriteLine($"   == Sicherung eines anderen PCs: {fremd} ==");
                 var tl = Taskbar.Load(fremd);
-                Console.WriteLine($"         gesichert auf {tl?.Rechner}: {string.Join(", ", tl?.Verknuepfungen ?? new List<string>())}, Taskband: {string.Join(", ", tl?.Taskband.Select(e => e.Name) ?? Array.Empty<string>())}");
+                Console.WriteLine($"         gesichert auf {tl?.Computer}: {string.Join(", ", tl?.Shortcuts ?? new List<string>())}, Taskband: {string.Join(", ", tl?.Taskband.Select(e => e.Name) ?? Array.Empty<string>())}");
                 ClearTaskbar(pinOrdner);
                 log.Clear();
                 new BackupService(new ProcessRunner(c), c, log.Write) { SourcePath = profil, BackupPath = fremd }.RestoreDesktopIcons().Wait();
-                foreach (var z in log.Zeilen.Where(z => z.Contains("Taskleiste", StringComparison.OrdinalIgnoreCase) || z.Contains("Explorer"))) Console.WriteLine("         Dienst: " + z.Trim());
+                foreach (var z in log.Lines.Where(z => z.Contains("Taskleiste", StringComparison.OrdinalIgnoreCase) || z.Contains("Explorer"))) Console.WriteLine("         Dienst: " + z.Trim());
                 var geschriebenFremd = ReadTaskband();
                 DumpTaskbar("fremde Sicherung wiederhergestellt", pinOrdner, mitInhalt: true);
                 System.Threading.Thread.Sleep(10000);
@@ -253,7 +253,7 @@ internal static partial class Program
             {
                 foreach (var alt in Directory.GetFiles(pinOrdner, "*.lnk")) File.Delete(alt);
                 foreach (var n in Directory.GetFiles(originalLnk)) File.Copy(n, Path.Combine(pinOrdner, Path.GetFileName(n)), true);
-                using (var k = Registry.CurrentUser.CreateSubKey(Taskbar.TaskbandSchluessel))
+                using (var k = Registry.CurrentUser.CreateSubKey(Taskbar.TaskbandKey))
                     foreach (var n in k.GetValueNames()) k.DeleteValue(n, false);
                 foreach (var e in original) DesignRegistry.Write(Registry.CurrentUser, e);
                 ExplorerRestart.Restart(TimeSpan.FromSeconds(20)).GetAwaiter().GetResult();
@@ -264,24 +264,24 @@ internal static partial class Program
     }
 
     [SupportedOSPlatform("windows")]
-    private static List<DesignEintrag> ReadTaskband()
+    private static List<DesignEntry> ReadTaskband()
     {
-        var erg = new List<DesignEintrag>();
-        using var k = Registry.CurrentUser.OpenSubKey(Taskbar.TaskbandSchluessel);
+        var erg = new List<DesignEntry>();
+        using var k = Registry.CurrentUser.OpenSubKey(Taskbar.TaskbandKey);
         foreach (var name in k?.GetValueNames() ?? Array.Empty<string>())
-            if (DesignRegistry.Read(Registry.CurrentUser, Taskbar.TaskbandSchluessel, name) is { } v)
-                erg.Add(new DesignEintrag { Gruppe = "Taskleiste", Schluessel = Taskbar.TaskbandSchluessel, Name = name, Typ = v.Typ, Wert = v.Wert });
+            if (DesignRegistry.Read(Registry.CurrentUser, Taskbar.TaskbandKey, name) is { } v)
+                erg.Add(new DesignEntry { Group = "Taskleiste", Key = Taskbar.TaskbandKey, Name = name, Kind = v.Kind, Value = v.Data });
         return erg;
     }
 
-    private static bool SameValue(List<DesignEintrag> a, List<DesignEintrag> b, string name)
-        => a.FirstOrDefault(e => e.Name == name)?.Wert == b.FirstOrDefault(e => e.Name == name)?.Wert;
+    private static bool SameValue(List<DesignEntry> a, List<DesignEntry> b, string name)
+        => a.FirstOrDefault(e => e.Name == name)?.Value == b.FirstOrDefault(e => e.Name == name)?.Value;
 
     [SupportedOSPlatform("windows")]
     private static void ClearTaskbar(string pinOrdner)
     {
         foreach (var alt in Directory.GetFiles(pinOrdner, "*.lnk")) File.Delete(alt);
-        using (var k = Registry.CurrentUser.CreateSubKey(Taskbar.TaskbandSchluessel))
+        using (var k = Registry.CurrentUser.CreateSubKey(Taskbar.TaskbandKey))
             foreach (var n in k.GetValueNames()) k.DeleteValue(n, false);
         var (ok, _) = ExplorerRestart.Restart(TimeSpan.FromSeconds(20)).GetAwaiter().GetResult();
         Console.WriteLine($"         geleert, Explorer neu gestartet: {ok}");
@@ -295,11 +295,11 @@ internal static partial class Program
         Console.WriteLine($"   -- {wann} --");
         foreach (var e in ReadTaskband())
         {
-            var laenge = e.Typ == "Binary" ? Convert.FromBase64String(e.Wert).Length + " Bytes" : e.Wert;
-            Console.WriteLine($"         Taskband {e.Name} ({e.Typ}): {laenge}");
-            if (mitInhalt && e.Typ == "Binary")
+            var laenge = e.Kind == "Binary" ? Convert.FromBase64String(e.Value).Length + " Bytes" : e.Value;
+            Console.WriteLine($"         Taskband {e.Name} ({e.Kind}): {laenge}");
+            if (mitInhalt && e.Kind == "Binary")
             {
-                var b = Convert.FromBase64String(e.Wert);
+                var b = Convert.FromBase64String(e.Value);
                 Console.WriteLine($"           Texte (UTF-16): {string.Join(" | ", ExtractStrings(b, unicode: true))}");
                 Console.WriteLine($"           Texte (ASCII):  {string.Join(" | ", ExtractStrings(b, unicode: false))}");
                 for (int i = 0; i < Math.Min(b.Length, 1024); i += 32)

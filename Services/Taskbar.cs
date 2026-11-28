@@ -3,19 +3,24 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 
 namespace WindowsDaSiTool.Services;
 
 /// <summary>The file Desktop-Symbole\Taskleiste\Taskleiste.json.</summary>
-public sealed class TaskleistenSicherung
+/// <remarks>
+/// The JSON names are the German names of version 1.2.8 and older - backups
+/// written by any version stay readable, and older versions read new ones.
+/// </remarks>
+public sealed class TaskbarBackup
 {
     public int Version { get; set; } = 1;
-    public string Rechner { get; set; } = "";
-    public DateTime Erstellt { get; set; }
+    [JsonPropertyName("Rechner")] public string Computer { get; set; } = "";
+    [JsonPropertyName("Erstellt")] public DateTime Created { get; set; }
     /// <summary>The pinned shortcuts (file names), as they were in the folder.</summary>
-    public List<string> Verknuepfungen { get; set; } = new();
+    [JsonPropertyName("Verknuepfungen")] public List<string> Shortcuts { get; set; } = new();
     /// <summary>The values of the Taskband key - order and references of the icons.</summary>
-    public List<DesignEintrag> Taskband { get; set; } = new();
+    public List<DesignEntry> Taskband { get; set; } = new();
 }
 
 /// <summary>
@@ -31,11 +36,11 @@ public sealed class TaskleistenSicherung
 /// </summary>
 public static class Taskbar
 {
-    public const string Ordner = "Taskleiste";
-    public const string DateiName = "Taskleiste.json";
+    public const string FolderName = "Taskleiste";
+    public const string FileName = "Taskleiste.json";
 
     /// <summary>Below HKEY_CURRENT_USER.</summary>
-    public const string TaskbandSchluessel = @"Software\Microsoft\Windows\CurrentVersion\Explorer\Taskband";
+    public const string TaskbandKey = @"Software\Microsoft\Windows\CurrentVersion\Explorer\Taskband";
 
     /// <summary>The folder of the pinned shortcuts, relative to the profile.</summary>
     public const string PinRel = @"AppData\Roaming\Microsoft\Internet Explorer\Quick Launch\User Pinned\TaskBar";
@@ -43,9 +48,9 @@ public static class Taskbar
     public static string PinFolder(string profil) => AppCatalog.PathIn(profil, PinRel);
 
     /// <summary>Desktop-Symbole\Taskleiste in the backup.</summary>
-    public static string BackupFolder(string sicherung) => Path.Combine(sicherung, DesktopIcons.FolderName, Ordner);
+    public static string BackupFolder(string sicherung) => Path.Combine(sicherung, DesktopIcons.FolderName, FolderName);
 
-    public static string FilePath(string sicherung) => Path.Combine(BackupFolder(sicherung), DateiName);
+    public static string FilePath(string sicherung) => Path.Combine(BackupFolder(sicherung), FileName);
 
     /// <summary>The shortcuts in a folder, sorted by name.</summary>
     public static List<string> Shortcuts(string ordner)
@@ -67,21 +72,21 @@ public static class Taskbar
 
     private static readonly JsonSerializerOptions Json = new() { WriteIndented = true };
 
-    public static void Save(string sicherung, TaskleistenSicherung s)
+    public static void Save(string sicherung, TaskbarBackup s)
     {
         Directory.CreateDirectory(BackupFolder(sicherung));
         File.WriteAllText(FilePath(sicherung), JsonSerializer.Serialize(s, Json));
     }
 
     /// <summary>null if there is no (readable) file or it is empty.</summary>
-    public static TaskleistenSicherung? Load(string sicherung)
+    public static TaskbarBackup? Load(string sicherung)
     {
         try
         {
             var d = FilePath(sicherung);
             if (!File.Exists(d)) return null;
-            var s = JsonSerializer.Deserialize<TaskleistenSicherung>(File.ReadAllText(d));
-            return s is not null && (s.Taskband.Count > 0 || s.Verknuepfungen.Count > 0) ? s : null;
+            var s = JsonSerializer.Deserialize<TaskbarBackup>(File.ReadAllText(d));
+            return s is not null && (s.Taskband.Count > 0 || s.Shortcuts.Count > 0) ? s : null;
         }
         catch { return null; }
     }
@@ -89,10 +94,10 @@ public static class Taskbar
     public static bool Exists(string sicherung) => Load(sicherung) is not null;
 
     /// <summary>The Favorites value from the backup (binary data), if present.</summary>
-    public static byte[]? Favorites(IEnumerable<DesignEintrag> taskband)
+    public static byte[]? Favorites(IEnumerable<DesignEntry> taskband)
     {
-        var e = taskband.FirstOrDefault(t => t.Name == "Favorites" && t.Typ == "Binary");
-        try { return e is null ? null : Convert.FromBase64String(e.Wert); }
+        var e = taskband.FirstOrDefault(t => t.Name == "Favorites" && t.Kind == "Binary");
+        try { return e is null ? null : Convert.FromBase64String(e.Value); }
         catch { return null; }
     }
 
@@ -113,9 +118,9 @@ public static class Taskbar
     // ------------------------------------------------------------ App IDs in Favorites
 
     /// <summary>Known folders Windows builds the ID of a program without its own ID from.</summary>
-    public const string OrdnerProgramme86 = "{7C5A40EF-A0FB-4BFC-874A-C0F2E0B9FA8E}";
-    public const string OrdnerProgramme64 = "{6D809377-6AF0-444B-8957-A3773F02200E}";
-    public const string OrdnerProgramme = "{905E63B6-C1BF-494E-B29C-65B732D3D21A}";
+    public const string KnownFolderProgramFilesX86 = "{7C5A40EF-A0FB-4BFC-874A-C0F2E0B9FA8E}";
+    public const string KnownFolderProgramFilesX64 = "{6D809377-6AF0-444B-8957-A3773F02200E}";
+    public const string KnownFolderProgramFiles = "{905E63B6-C1BF-494E-B29C-65B732D3D21A}";
 
     /// <summary>
     /// The app IDs (AppUserModelID) in Taskband\Favorites - one per entry, in
@@ -142,16 +147,16 @@ public static class Taskbar
     }
 
     /// <summary>A pinned entry from Favorites: its shortcut (if known) and app ID.</summary>
-    public sealed record Eintrag(string? Verknuepfung, string? Kennung);
+    public sealed record Entry(string? ShortcutFile, string? AppId);
 
     /// <summary>
     /// The entries of Taskband\Favorites: each a 0 byte, the length (4 bytes)
     /// and the data; 0xFF at the end. Shortcut: which of the named files the
     /// entry refers to (Store apps have none).
     /// </summary>
-    public static List<Eintrag> Entries(byte[]? favorites, IEnumerable<string> verknuepfungen)
+    public static List<Entry> Entries(byte[]? favorites, IEnumerable<string> verknuepfungen)
     {
-        var erg = new List<Eintrag>();
+        var erg = new List<Entry>();
         if (favorites is null) return erg;
         var namen = verknuepfungen.ToList();
         int pos = 0;
@@ -160,7 +165,7 @@ public static class Taskbar
             var laenge = BitConverter.ToUInt32(favorites, pos + 1);
             if (laenge == 0 || laenge > favorites.Length - pos - 5) break;
             var daten = favorites.AsSpan(pos + 5, (int)laenge).ToArray();
-            erg.Add(new Eintrag(PinnedNames(daten, namen).FirstOrDefault(), AppIds(daten).FirstOrDefault()));
+            erg.Add(new Entry(PinnedNames(daten, namen).FirstOrDefault(), AppIds(daten).FirstOrDefault()));
             pos += 5 + (int)laenge;
         }
         return erg;
@@ -187,7 +192,7 @@ public static class Taskbar
     /// (or no ID of the same length fits).
     /// </summary>
     /// <param name="mozilla">Firefox/Thunderbird: ID (hash) of the installation on the old PC -> on this one.</param>
-    /// <param name="ordner">Known folder (e.g. <see cref="OrdnerProgramme86"/>) -> its path on this PC.</param>
+    /// <param name="ordner">Known folder (e.g. <see cref="KnownFolderProgramFilesX86"/>) -> its path on this PC.</param>
     /// <param name="gibtEs">Is there a file at that path?</param>
     public static string? NewAppId(string kennung, IReadOnlyDictionary<string, string> mozilla,
                                       IReadOnlyDictionary<string, string> ordner, Func<string, bool> gibtEs)

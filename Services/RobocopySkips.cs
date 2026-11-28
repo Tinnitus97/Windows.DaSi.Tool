@@ -50,52 +50,52 @@ public sealed class RobocopySkips
     // Header line of an error, built the same way in every language:
     // "<date> <time> <ERROR|FEHLER|...> <number> (0x<number in hex>) <operation> <path>".
     // Recognized by the number followed by the same number in hex - not by the word.
-    private static readonly Regex Kopf =
+    private static readonly Regex Header =
         new(@"\s(\d{1,10}) \(0x([0-9A-Fa-f]{8})\)\s+(.*)$", RegexOptions.CultureInvariant);
 
     // The path at the end of the header line. robocopy writes Windows paths
     // (drive or UNC); "/..." only so it works the same in the test environment.
-    private static readonly Regex PfadAmEnde =
+    private static readonly Regex PathAtEnd =
         new(@"(?:[A-Za-z]:\\|\\\\|/).*$", RegexOptions.CultureInvariant);
 
     // "ERROR: RETRY LIMIT EXCEEDED." or
     // "FEHLER: Die maximale Anzahl von Wiederholungsversuchen wurde ueberschritten."
-    private static readonly Regex Abschluss =
+    private static readonly Regex FinalLine =
         new(@"^\s*(?:ERROR|FEHLER)\s*:", RegexOptions.CultureInvariant | RegexOptions.IgnoreCase);
 
     // With /R:1 and more, robocopy announces the next attempt instead of the
     // final line: "Waiting 1 seconds... Retrying..." - in every language with
     // the wait time as a number and an ellipsis. Then either a new block for
     // the same file follows - or the file is copied on the second attempt.
-    private static readonly Regex Wiederholung =
+    private static readonly Regex Retry =
         new(@"\d.*\.\.\.\s*$", RegexOptions.CultureInvariant);
 
     /// <summary>A message whose reason or final line is still pending.</summary>
-    private sealed class Offen
+    private sealed class Pending
     {
         /// <summary>The file is inside the folder - the message's lines are swallowed.</summary>
-        public bool Innen;
+        public bool Inside;
         public int Code;
         /// <summary>Counted for the first time with this message (otherwise null).</summary>
-        public string? Gezaehlt;
-        public bool HatGrund;
+        public string? CountedNow;
+        public bool HasReason;
     }
 
     /// <summary>At most this many messages are kept open at the same time.</summary>
-    private const int MaxOffen = 64;
+    private const int MaxPending = 64;
 
-    private readonly string _rootAnzeige;
+    private readonly string _rootDisplay;
     private readonly string _root;
-    private readonly bool _zurueck;
-    private readonly Dictionary<int, int> _anzahl = new();
-    private readonly Dictionary<int, string> _grund = new();
-    private readonly List<(int Code, string Path)> _pfade = new();
-    private readonly HashSet<string> _gesehen = new(StringComparer.OrdinalIgnoreCase);
+    private readonly bool _restore;
+    private readonly Dictionary<int, int> _count = new();
+    private readonly Dictionary<int, string> _reason = new();
+    private readonly List<(int Code, string Path)> _paths = new();
+    private readonly HashSet<string> _seen = new(StringComparer.OrdinalIgnoreCase);
     // Messages in the order of their header lines. With /MT:32, 32 threads
     // copy at once, and their messages can interleave: header A, header B,
     // reason A, reason B ... So reason and final lines are assigned to the
     // oldest message still waiting for one.
-    private readonly List<Offen> _offen = new();
+    private readonly List<Pending> _pending = new();
 
     /// <param name="root">The folder whose messages are summarized, e.g. "C:\Users\Max\AppData".</param>
     /// <param name="zurueck">
@@ -106,13 +106,13 @@ public sealed class RobocopySkips
     /// </param>
     public RobocopySkips(string root, bool zurueck = false)
     {
-        _rootAnzeige = root;
+        _rootDisplay = root;
         _root = Normal(root);
-        _zurueck = zurueck;
+        _restore = zurueck;
     }
 
     /// <summary>true when restoring into the profile.</summary>
-    public bool Zurueck => _zurueck;
+    public bool IsRestore => _restore;
 
     /// <summary>Skipped files in the folder.</summary>
     public int Count { get; private set; }
@@ -120,12 +120,12 @@ public sealed class RobocopySkips
     /// <summary>Error messages about files outside the folder (they stay in the log).</summary>
     public int OtherErrors { get; private set; }
 
-    public IReadOnlyDictionary<int, int> CountByCode => _anzahl;
-    public IReadOnlyDictionary<int, string> ReasonByCode => _grund;
-    public IReadOnlyList<(int Code, string Path)> Paths => _pfade;
+    public IReadOnlyDictionary<int, int> CountByCode => _count;
+    public IReadOnlyDictionary<int, string> ReasonByCode => _reason;
+    public IReadOnlyList<(int Code, string Path)> Paths => _paths;
 
     /// <summary>true if every skipped file was only locked or gone.</summary>
-    public bool AllExpected => _anzahl.Keys.All(Expected.Contains);
+    public bool AllExpected => _count.Keys.All(Expected.Contains);
 
     /// <summary>
     /// Takes one output line of robocopy. true means: it belongs to a message
@@ -138,28 +138,28 @@ public sealed class RobocopySkips
 
         if (TryParseHeader(line, out var code, out var pfad))
         {
-            var meldung = new Offen { Innen = pfad is not null && IsUnder(pfad, _root), Code = code };
-            if (meldung.Innen)
+            var meldung = new Pending { Inside = pfad is not null && IsUnder(pfad, _root), Code = code };
+            if (meldung.Inside)
             {
                 // Each file only once - even if robocopy reports it several times.
-                if (_gesehen.Add(pfad!))
+                if (_seen.Add(pfad!))
                 {
                     Count++;
-                    _anzahl[code] = _anzahl.TryGetValue(code, out var n) ? n + 1 : 1;
-                    if (_pfade.Count < MaxPaths) _pfade.Add((code, pfad!));
-                    meldung.Gezaehlt = pfad;
+                    _count[code] = _count.TryGetValue(code, out var n) ? n + 1 : 1;
+                    if (_paths.Count < MaxPaths) _paths.Add((code, pfad!));
+                    meldung.CountedNow = pfad;
                 }
             }
             else
             {
                 OtherErrors++;
             }
-            _offen.Add(meldung);
-            if (_offen.Count > MaxOffen) _offen.RemoveAt(0);
-            return meldung.Innen;
+            _pending.Add(meldung);
+            if (_pending.Count > MaxPending) _pending.RemoveAt(0);
+            return meldung.Inside;
         }
 
-        if (_offen.Count == 0) return false;
+        if (_pending.Count == 0) return false;
 
         // File lines of other copy threads (/MT) are indented and can slip in
         // between - they do not belong to the message.
@@ -168,47 +168,47 @@ public sealed class RobocopySkips
         // The separator line before the summary: nothing more is added after it.
         if (line.StartsWith("---", StringComparison.Ordinal))
         {
-            _offen.Clear();
+            _pending.Clear();
             return false;
         }
 
-        bool abschluss = Abschluss.IsMatch(line);
-        if (abschluss || Wiederholung.IsMatch(line))
+        bool abschluss = FinalLine.IsMatch(line);
+        if (abschluss || Retry.IsMatch(line))
         {
-            var fertig = _offen.FirstOrDefault(o => o.HatGrund) ?? _offen[0];
-            _offen.Remove(fertig);
+            var fertig = _pending.FirstOrDefault(o => o.HasReason) ?? _pending[0];
+            _pending.Remove(fertig);
             // With /R:1 and more: not given up yet - undo the count. If the next
             // attempt fails as well, a new message follows; if it succeeds, the file
             // was copied and does not belong in the list.
-            if (!abschluss && fertig.Innen) Undo(fertig);
-            return fertig.Innen;
+            if (!abschluss && fertig.Inside) Undo(fertig);
+            return fertig.Inside;
         }
 
-        var ohneGrund = _offen.FirstOrDefault(o => !o.HatGrund);
+        var ohneGrund = _pending.FirstOrDefault(o => !o.HasReason);
         if (ohneGrund is null)
         {
             // Something else came instead of the final line - it no longer belongs to
             // the message.
-            _offen.Clear();
+            _pending.Clear();
             return false;
         }
-        ohneGrund.HatGrund = true;
-        if (ohneGrund.Innen && !_grund.ContainsKey(ohneGrund.Code)) _grund[ohneGrund.Code] = line.Trim();
-        return ohneGrund.Innen;
+        ohneGrund.HasReason = true;
+        if (ohneGrund.Inside && !_reason.ContainsKey(ohneGrund.Code)) _reason[ohneGrund.Code] = line.Trim();
+        return ohneGrund.Inside;
     }
 
-    private void Undo(Offen meldung)
+    private void Undo(Pending meldung)
     {
-        if (meldung.Gezaehlt is null) return;
-        _gesehen.Remove(meldung.Gezaehlt);
+        if (meldung.CountedNow is null) return;
+        _seen.Remove(meldung.CountedNow);
         Count--;
-        if (_anzahl.TryGetValue(meldung.Code, out var n))
+        if (_count.TryGetValue(meldung.Code, out var n))
         {
-            if (n <= 1) _anzahl.Remove(meldung.Code); else _anzahl[meldung.Code] = n - 1;
+            if (n <= 1) _count.Remove(meldung.Code); else _count[meldung.Code] = n - 1;
         }
-        for (int i = _pfade.Count - 1; i >= 0; i--)
+        for (int i = _paths.Count - 1; i >= 0; i--)
         {
-            if (string.Equals(_pfade[i].Path, meldung.Gezaehlt, StringComparison.OrdinalIgnoreCase)) { _pfade.RemoveAt(i); break; }
+            if (string.Equals(_paths[i].Path, meldung.CountedNow, StringComparison.OrdinalIgnoreCase)) { _paths.RemoveAt(i); break; }
         }
     }
 
@@ -218,12 +218,12 @@ public sealed class RobocopySkips
         code = 0;
         path = null;
         if (string.IsNullOrEmpty(line) || line[0] == ' ' || line[0] == '\t') return false;
-        var m = Kopf.Match(line);
+        var m = Header.Match(line);
         if (!m.Success) return false;
         if (!int.TryParse(m.Groups[1].Value, NumberStyles.None, CultureInfo.InvariantCulture, out code)) return false;
         if (!int.TryParse(m.Groups[2].Value, NumberStyles.HexNumber, CultureInfo.InvariantCulture, out var hex) || hex != code)
             return false;
-        var p = PfadAmEnde.Match(m.Groups[3].Value);
+        var p = PathAtEnd.Match(m.Groups[3].Value);
         if (p.Success) path = p.Value.Trim();
         return true;
     }
@@ -237,7 +237,7 @@ public sealed class RobocopySkips
     public string Summary(string was, string? listPath, Func<string, string, string> tr)
     {
         var sb = new StringBuilder();
-        if (_zurueck)
+        if (_restore)
         {
             sb.Append(tr($"[WARNUNG] {was}: {FormatCount(Count, tr)} Dateien nicht zurückgeschrieben",
                          $"[WARNING] {was}: {FormatCount(Count, tr)} files not restored"));
@@ -257,11 +257,11 @@ public sealed class RobocopySkips
                      " - locked by running programs or deleted during the backup. This is normal for AppData.")
                 : ":");
         }
-        foreach (var (code, n) in _anzahl.OrderByDescending(x => x.Value).ThenBy(x => x.Key))
+        foreach (var (code, n) in _count.OrderByDescending(x => x.Value).ThenBy(x => x.Key))
         {
             sb.Append('\n').Append("    ").Append(FormatCount(n, tr).PadLeft(7)).Append(" × ")
               .Append(tr("Fehler", "error")).Append(' ').Append(code.ToString(CultureInfo.InvariantCulture));
-            if (_grund.TryGetValue(code, out var g)) sb.Append(": ").Append(g);
+            if (_reason.TryGetValue(code, out var g)) sb.Append(": ").Append(g);
         }
         if (listPath is not null)
             sb.Append('\n').Append(tr($"    Vollständige Liste: {listPath}", $"    Full list: {listPath}"));
@@ -272,12 +272,12 @@ public sealed class RobocopySkips
     public string ListText(string was, DateTime when, Func<string, string, string> tr)
     {
         var sb = new StringBuilder();
-        if (_zurueck)
+        if (_restore)
         {
             sb.AppendLine(tr($"Windows DaSi Tool - {was}: Dateien, die nicht zurückgeschrieben werden konnten",
                              $"Windows DaSi Tool - {was}: files that could not be restored"));
-            sb.AppendLine(tr($"Wiederherstellung vom {when.ToString("dd.MM.yyyy HH:mm", CultureInfo.InvariantCulture)}, Quelle: {_rootAnzeige}",
-                             $"Restore of {when.ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture)}, source: {_rootAnzeige}"));
+            sb.AppendLine(tr($"Wiederherstellung vom {when.ToString("dd.MM.yyyy HH:mm", CultureInfo.InvariantCulture)}, Quelle: {_rootDisplay}",
+                             $"Restore of {when.ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture)}, source: {_rootDisplay}"));
             sb.AppendLine();
             sb.AppendLine(tr("Fehler 32/33: Die Datei im Profil war von einem laufenden Programm gesperrt - dort",
                              "Error 32/33: the file in the profile was locked by a running program - the existing"));
@@ -292,8 +292,8 @@ public sealed class RobocopySkips
         {
             sb.AppendLine(tr($"Windows DaSi Tool - {was}: Dateien, die nicht gesichert werden konnten",
                              $"Windows DaSi Tool - {was}: files that could not be backed up"));
-            sb.AppendLine(tr($"Sicherung vom {when.ToString("dd.MM.yyyy HH:mm", CultureInfo.InvariantCulture)}, Quelle: {_rootAnzeige}",
-                             $"Backup of {when.ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture)}, source: {_rootAnzeige}"));
+            sb.AppendLine(tr($"Sicherung vom {when.ToString("dd.MM.yyyy HH:mm", CultureInfo.InvariantCulture)}, Quelle: {_rootDisplay}",
+                             $"Backup of {when.ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture)}, source: {_rootDisplay}"));
             sb.AppendLine();
             sb.AppendLine(tr("Fehler 32/33: von einem laufenden Programm gesperrt. Fehler 2/3: während der Sicherung",
                              "Error 32/33: locked by a running program. Error 2/3: deleted or renamed during the"));
@@ -303,19 +303,19 @@ public sealed class RobocopySkips
                              "if you need these files, close the programs and back up again."));
         }
 
-        foreach (var gruppe in _pfade.GroupBy(p => p.Code).OrderByDescending(g => _anzahl[g.Key]).ThenBy(g => g.Key))
+        foreach (var gruppe in _paths.GroupBy(p => p.Code).OrderByDescending(g => _count[g.Key]).ThenBy(g => g.Key))
         {
             sb.AppendLine();
             sb.Append(tr("Fehler ", "Error ")).Append(gruppe.Key.ToString(CultureInfo.InvariantCulture));
-            if (_grund.TryGetValue(gruppe.Key, out var g)) sb.Append(" - ").Append(g);
-            sb.AppendLine(tr($" ({FormatCount(_anzahl[gruppe.Key], tr)} Dateien)", $" ({FormatCount(_anzahl[gruppe.Key], tr)} files)"));
+            if (_reason.TryGetValue(gruppe.Key, out var g)) sb.Append(" - ").Append(g);
+            sb.AppendLine(tr($" ({FormatCount(_count[gruppe.Key], tr)} Dateien)", $" ({FormatCount(_count[gruppe.Key], tr)} files)"));
             foreach (var (_, pfad) in gruppe) sb.Append("  ").AppendLine(pfad);
         }
-        if (Count > _pfade.Count)
+        if (Count > _paths.Count)
         {
             sb.AppendLine();
-            sb.AppendLine(tr($"... und {FormatCount(Count - _pfade.Count, tr)} weitere (nicht aufgeführt).",
-                             $"... and {FormatCount(Count - _pfade.Count, tr)} more (not listed)."));
+            sb.AppendLine(tr($"... und {FormatCount(Count - _paths.Count, tr)} weitere (nicht aufgeführt).",
+                             $"... and {FormatCount(Count - _paths.Count, tr)} more (not listed)."));
         }
         return sb.ToString();
     }

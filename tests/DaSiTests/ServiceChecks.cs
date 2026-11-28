@@ -6,7 +6,7 @@ using System.IO.Compression;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
-using DaSiPruefung;
+using DaSiTesting;
 using WindowsDaSiTool.Services;
 
 namespace DaSiTests;
@@ -19,15 +19,15 @@ namespace DaSiTests;
 internal static partial class Program
 {
     /// <summary>Collects a service's log lines - like the program's window does.</summary>
-    private sealed class Protokoll
+    private sealed class CapturedLog
     {
-        private readonly List<string> _zeilen = new();
-        public void Write(string z) { lock (_zeilen) _zeilen.Add(z); }
-        public List<string> Zeilen { get { lock (_zeilen) return _zeilen.ToList(); } }
-        public bool Has(string teil) => Zeilen.Any(z => z.Contains(teil, StringComparison.OrdinalIgnoreCase));
-        public int Count(string teil) => Zeilen.Count(z => z.Contains(teil, StringComparison.OrdinalIgnoreCase));
-        public string Text => string.Join(" | ", Zeilen).Replace("\r", "").Replace("\n", " / ");
-        public void Clear() { lock (_zeilen) _zeilen.Clear(); }
+        private readonly List<string> _lines = new();
+        public void Write(string z) { lock (_lines) _lines.Add(z); }
+        public List<string> Lines { get { lock (_lines) return _lines.ToList(); } }
+        public bool Has(string teil) => Lines.Any(z => z.Contains(teil, StringComparison.OrdinalIgnoreCase));
+        public int Count(string teil) => Lines.Count(z => z.Contains(teil, StringComparison.OrdinalIgnoreCase));
+        public string Text => string.Join(" | ", Lines).Replace("\r", "").Replace("\n", " / ");
+        public void Clear() { lock (_lines) _lines.Clear(); }
     }
 
     private static void LocalizerCheck()
@@ -175,7 +175,7 @@ internal static partial class Program
         Check("KillAll laesst abgemeldete Prozesse in Ruhe", !abgemeldet.HasExited);
         try { abgemeldet.Kill(true); } catch { }
 
-        var log = new Protokoll();
+        var log = new CapturedLog();
         var vorher = Process.GetCurrentProcess().PriorityClass;
         using (var perf = new PerformanceMode(log.Write))
         {
@@ -246,7 +246,7 @@ internal static partial class Program
         var quelle = Path.Combine(root, "robo-zaehlen", "quelle");
         Directory.CreateDirectory(quelle);
         for (int i = 0; i < 60; i++) File.WriteAllText(Path.Combine(quelle, $"datei{i:00}.txt"), "x" + i);
-        var log = new Protokoll();
+        var log = new CapturedLog();
         var zaehler = new List<int>();
         int code = r.RunRobocopyAsync($"\"{quelle}\" \"{Path.Combine(root, "robo-zaehlen", "ziel1")}\" /E /NP /NJH",
                                       log.Write, n => { lock (zaehler) zaehler.Add(n); }).GetAwaiter().GetResult();
@@ -280,44 +280,44 @@ internal static partial class Program
         var exeDatei = Path.Combine(root, "update-quelle.bin");
         File.WriteAllBytes(exeDatei, exe);
         var sha = UpdateService.ComputeSha256(exeDatei);
-        server.Set("update.json", $$"""{ "program": { "version": "9.9.9", "url": "{{server.Basis}}neu.exe", "sha256": "{{sha.ToUpperInvariant()}}" } }""");
+        server.Set("update.json", $$"""{ "program": { "version": "9.9.9", "url": "{{server.BaseUrl}}neu.exe", "sha256": "{{sha.ToUpperInvariant()}}" } }""");
         server.Set("kaputt.json", "{ nicht json");
         server.Set("neu.exe", exe);
 
-        var m = UpdateService.FetchAsync(server.Basis + "update.json", CancellationToken.None).GetAwaiter().GetResult();
+        var m = UpdateService.FetchAsync(server.BaseUrl + "update.json", CancellationToken.None).GetAwaiter().GetResult();
         Check("Abfrage: update.json gelesen", m.Success && m.Program.Version == "9.9.9" && m.Program.Sha256 == sha, m.Error ?? m.Program.Version);
-        var m404 = UpdateService.FetchAsync(server.Basis + "fehlt.json", CancellationToken.None).GetAwaiter().GetResult();
+        var m404 = UpdateService.FetchAsync(server.BaseUrl + "fehlt.json", CancellationToken.None).GetAwaiter().GetResult();
         Check("Abfrage: 404 -> kein Erfolg, mit Grund", !m404.Success && !string.IsNullOrEmpty(m404.Error));
-        var mKaputt = UpdateService.FetchAsync(server.Basis + "kaputt.json", CancellationToken.None).GetAwaiter().GetResult();
+        var mKaputt = UpdateService.FetchAsync(server.BaseUrl + "kaputt.json", CancellationToken.None).GetAwaiter().GetResult();
         Check("Abfrage: unlesbares JSON -> kein Erfolg", !mKaputt.Success);
         bool geworfen = false;
         using (var abbruch = new CancellationTokenSource())
         {
             abbruch.Cancel();
-            try { UpdateService.FetchAsync(server.Basis + "update.json", abbruch.Token).GetAwaiter().GetResult(); }
+            try { UpdateService.FetchAsync(server.BaseUrl + "update.json", abbruch.Token).GetAwaiter().GetResult(); }
             catch (OperationCanceledException) { geworfen = true; }
         }
         Check("Abfrage: Abbruch wird weitergereicht", geworfen);
 
         var ziel = Path.Combine(root, "update-ziel", "neu.exe");
-        var d = UpdateService.DownloadAsync(server.Basis + "neu.exe", sha, ziel, CancellationToken.None).GetAwaiter().GetResult();
+        var d = UpdateService.DownloadAsync(server.BaseUrl + "neu.exe", sha, ziel, CancellationToken.None).GetAwaiter().GetResult();
         Check("Download: Pruefsumme stimmt, Datei vollstaendig", d.Success && d.Bytes == exe.Length && File.ReadAllBytes(ziel).AsSpan().SequenceEqual(exe), d.Error);
-        var falsch = UpdateService.DownloadAsync(server.Basis + "neu.exe", new string('0', 64), ziel, CancellationToken.None).GetAwaiter().GetResult();
+        var falsch = UpdateService.DownloadAsync(server.BaseUrl + "neu.exe", new string('0', 64), ziel, CancellationToken.None).GetAwaiter().GetResult();
         Check("Download: falsche Pruefsumme -> abgelehnt und Datei geloescht",
             !falsch.Success && falsch.Error!.Contains("Prüfsumme") && !File.Exists(ziel), falsch.Error);
         Localizer.I.Lang = AppLang.En;
-        var falschEn = UpdateService.DownloadAsync(server.Basis + "neu.exe", new string('0', 64), ziel, CancellationToken.None).GetAwaiter().GetResult();
+        var falschEn = UpdateService.DownloadAsync(server.BaseUrl + "neu.exe", new string('0', 64), ziel, CancellationToken.None).GetAwaiter().GetResult();
         Localizer.I.Lang = AppLang.De;
         Check("Download: falsche Pruefsumme auf Englisch gemeldet", !falschEn.Success && falschEn.Error!.StartsWith("Checksum does not match"), falschEn.Error);
-        var ohne = UpdateService.DownloadAsync(server.Basis + "neu.exe", "", ziel, CancellationToken.None).GetAwaiter().GetResult();
+        var ohne = UpdateService.DownloadAsync(server.BaseUrl + "neu.exe", "", ziel, CancellationToken.None).GetAwaiter().GetResult();
         Check("Download: ohne Pruefsumme wird nur geladen", ohne.Success && File.Exists(ziel));
-        var nichtDa = UpdateService.DownloadAsync(server.Basis + "fehlt.exe", sha, ziel, CancellationToken.None).GetAwaiter().GetResult();
+        var nichtDa = UpdateService.DownloadAsync(server.BaseUrl + "fehlt.exe", sha, ziel, CancellationToken.None).GetAwaiter().GetResult();
         Check("Download: 404 -> abgelehnt, nichts liegen gelassen", !nichtDa.Success && !File.Exists(ziel));
         geworfen = false;
         using (var abbruch = new CancellationTokenSource())
         {
             abbruch.Cancel();
-            try { UpdateService.DownloadAsync(server.Basis + "neu.exe", sha, ziel, abbruch.Token).GetAwaiter().GetResult(); }
+            try { UpdateService.DownloadAsync(server.BaseUrl + "neu.exe", sha, ziel, abbruch.Token).GetAwaiter().GetResult(); }
             catch (OperationCanceledException) { geworfen = true; }
         }
         Check("Download: Abbruch wird weitergereicht", geworfen);
@@ -345,7 +345,7 @@ internal static partial class Program
     private static void WingetInstallerCheck(string root)
     {
         Console.WriteLine("\n== winget nachinstallieren (eigener Server statt GitHub) ==");
-        var log = new Protokoll();
+        var log = new CapturedLog();
         if (!OperatingSystem.IsWindows())
         {
             Check("ausserhalb von Windows: nichts", !WingetInstaller.InstallAsync(log.Write, () => false).GetAwaiter().GetResult());
@@ -366,7 +366,7 @@ internal static partial class Program
 
         // Real download, real PowerShell - only the package is a fake that Windows
         // rejects. Nothing gets installed.
-        var ok = WingetInstaller.InstallAsync(log.Write, () => false, default, server.Basis).GetAwaiter().GetResult();
+        var ok = WingetInstaller.InstallAsync(log.Write, () => false, default, server.BaseUrl).GetAwaiter().GetResult();
         Check("Download von Abhaengigkeiten und App-Installer", log.Has("Abhängigkeiten: geladen") && log.Has("App-Installer: geladen"), log.Text);
         Check("Fortschritt beim Laden wird gemeldet", log.Has("25 %"), log.Text);
         Check("Abhaengigkeiten fuer diese Architektur gefunden", log.Has("samt 1 Abhängigkeiten"), log.Text);
@@ -374,11 +374,11 @@ internal static partial class Program
 
         log.Clear();
         server.Set(WingetInstaller.BundleFile, "weg", 404);
-        ok = WingetInstaller.InstallAsync(log.Write, () => false, default, server.Basis).GetAwaiter().GetResult();
+        ok = WingetInstaller.InstallAsync(log.Write, () => false, default, server.BaseUrl).GetAwaiter().GetResult();
         Check("Download scheitert (404): Warnung, kein Absturz", !ok && log.Has("ließ sich nicht von GitHub nachinstallieren"), log.Text);
 
         log.Clear();
-        ok = WingetInstaller.InstallAsync(log.Write, () => true, default, server.Basis).GetAwaiter().GetResult();
+        ok = WingetInstaller.InstallAsync(log.Write, () => true, default, server.BaseUrl).GetAwaiter().GetResult();
         Check("Abbruch waehrend des Ladens", !ok && !log.Has("geladen ("), log.Text);
     }
 }

@@ -20,25 +20,25 @@ public static class WingetErrors
     public const int Ok = 0;
 
     /// <summary>0x8A150009: "Cannot write to index; it is a higher schema version".</summary>
-    public const int IndexZuNeu = unchecked((int)0x8A150009);
+    public const int IndexTooNew = unchecked((int)0x8A150009);
 
     /// <summary>0x8A15000A: the index is corrupt.</summary>
-    public const int IndexBeschaedigt = unchecked((int)0x8A15000A);
+    public const int IndexCorrupt = unchecked((int)0x8A15000A);
 
     /// <summary>0x8A15000B: the configured sources are corrupt.</summary>
-    public const int QuellenBeschaedigt = unchecked((int)0x8A15000B);
+    public const int SourcesCorrupt = unchecked((int)0x8A15000B);
 
     /// <summary>0x8A15000F: data required by the source is missing.</summary>
-    public const int QuellDatenFehlen = unchecked((int)0x8A15000F);
+    public const int SourceDataMissing = unchecked((int)0x8A15000F);
 
     /// <summary>0x8A150014: no package matches the query.</summary>
-    public const int NichtGefunden = unchecked((int)0x8A150014);
+    public const int NotFound = unchecked((int)0x8A150014);
 
     /// <summary>0x8A15002B: no applicable update - already the newest version.</summary>
-    public const int SchonAktuell = unchecked((int)0x8A15002B);
+    public const int AlreadyUpToDate = unchecked((int)0x8A15002B);
 
     /// <summary>0x8A150061: the package is already installed.</summary>
-    public const int SchonInstalliert = unchecked((int)0x8A150061);
+    public const int AlreadyInstalled = unchecked((int)0x8A150061);
 
     /// <summary>
     /// true if it is not the package's fault but winget's own: its package
@@ -47,7 +47,7 @@ public static class WingetErrors
     /// then carry on.
     /// </summary>
     public static bool SourceBroken(int code)
-        => code is IndexZuNeu or IndexBeschaedigt or QuellenBeschaedigt or QuellDatenFehlen;
+        => code is IndexTooNew or IndexCorrupt or SourcesCorrupt or SourceDataMissing;
 
     /// <summary>Also recognizable from the output - in case an exit code is missing or wrong.</summary>
     public static bool SourceBroken(int code, string? ausgabe)
@@ -70,13 +70,13 @@ public static class WingetErrors
     /// </summary>
     public static string? Explanation(int code, Func<string, string, string> tr) => code switch
     {
-        IndexZuNeu => tr("Die Paketdatenbank von winget stammt von einer neueren winget-Fassung als der installierten.",
+        IndexTooNew => tr("Die Paketdatenbank von winget stammt von einer neueren winget-Fassung als der installierten.",
                          "winget's package database comes from a newer winget version than the installed one."),
-        IndexBeschaedigt => tr("Die Paketdatenbank von winget ist beschädigt.",
+        IndexCorrupt => tr("Die Paketdatenbank von winget ist beschädigt.",
                                "winget's package database is corrupt."),
-        QuellenBeschaedigt => tr("Die eingerichteten Paketquellen von winget sind beschädigt.",
+        SourcesCorrupt => tr("Die eingerichteten Paketquellen von winget sind beschädigt.",
                                  "winget's configured package sources are corrupt."),
-        QuellDatenFehlen => tr("Der Paketquelle von winget fehlen Daten.",
+        SourceDataMissing => tr("Der Paketquelle von winget fehlen Daten.",
                                "winget's package source is missing data."),
         _ => null,
     };
@@ -85,10 +85,10 @@ public static class WingetErrors
 
     // winget's progress spinner: single characters overwritten with "\r" or
     // backspace.
-    private static readonly Regex NurKreisel = new(@"^[\s\-\\|/]*$", RegexOptions.CultureInvariant);
+    private static readonly Regex SpinnerOnly = new(@"^[\s\-\\|/]*$", RegexOptions.CultureInvariant);
 
     // Progress bars: "██████▒▒▒  1.2 MB / 3.4 MB" or percentages.
-    private static readonly Regex Balken = new(@"[█▒▓░]{3,}", RegexOptions.CultureInvariant);
+    private static readonly Regex ProgressBar = new(@"[█▒▓░]{3,}", RegexOptions.CultureInvariant);
 
     /// <summary>
     /// The last <paramref name="zeilen"/> meaningful lines of the output, joined
@@ -111,7 +111,7 @@ public static class WingetErrors
             var zeile = teile.Count > 0 ? teile[^1] : "";
             // Backspaces are dropped, other control characters (tab) become spaces.
             zeile = new string(zeile.Where(c => c != '\b').Select(c => char.IsControl(c) ? ' ' : c).ToArray()).Trim();
-            if (zeile.Length == 0 || NurKreisel.IsMatch(zeile) || Balken.IsMatch(zeile)) continue;
+            if (zeile.Length == 0 || SpinnerOnly.IsMatch(zeile) || ProgressBar.IsMatch(zeile)) continue;
             sauber.Add(zeile);
         }
         return string.Join(" | ", sauber.TakeLast(Math.Max(1, zeilen)));
@@ -120,7 +120,7 @@ public static class WingetErrors
     // ------------------------------------------------------------ Which winget.exe?
 
     // "Microsoft.DesktopAppInstaller_1.26.430.0_x64__8wekyb3d8bbwe"
-    private static readonly Regex PaketOrdner =
+    private static readonly Regex PackageFolder =
         new(@"^Microsoft\.DesktopAppInstaller_(\d+(?:\.\d+){1,3})_", RegexOptions.CultureInvariant | RegexOptions.IgnoreCase);
 
     /// <summary>The version in the name of an App Installer folder, otherwise null.</summary>
@@ -131,7 +131,7 @@ public static class WingetErrors
         var name = ordner.TrimEnd('\\', '/');
         var schnitt = name.LastIndexOfAny(new[] { '\\', '/' });
         if (schnitt >= 0) name = name[(schnitt + 1)..];
-        var m = PaketOrdner.Match(name);
+        var m = PackageFolder.Match(name);
         return m.Success && Version.TryParse(m.Groups[1].Value, out var v) ? v : null;
     }
 

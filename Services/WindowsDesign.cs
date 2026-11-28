@@ -32,19 +32,19 @@ namespace WindowsDaSiTool.Services;
 public static class WindowsDesign
 {
     /// <summary>The names of the files under ...\Themes in the profile start like this.</summary>
-    public const string DateiPraefix = "DaSi-Wiederherstellung";
+    public const string FilePrefix = "DaSi-Wiederherstellung";
 
     /// <summary>
     /// A new name for every apply: Windows does not apply a theme file again
     /// that already is the current one (verified on Windows 11) - a second
     /// restore would otherwise have had no effect.
     /// </summary>
-    public static string NewFileName() => $"{DateiPraefix}-{DateTime.Now:yyyyMMdd-HHmmss-fff}.theme";
+    public static string NewFileName() => $"{FilePrefix}-{DateTime.Now:yyyyMMdd-HHmmss-fff}.theme";
 
     /// <summary>What <see cref="ApplyAndWait"/> resulted in.</summary>
-    /// <param name="Gestartet">Could applying be started?</param>
-    /// <param name="Uebernommen">Did Windows take it over within the waiting time?</param>
-    public sealed record Ergebnis(bool Gestartet, bool Uebernommen, string Datei, string? Fehler);
+    /// <param name="Started">Could applying be started?</param>
+    /// <param name="Applied">Did Windows take it over within the waiting time?</param>
+    public sealed record Result(bool Started, bool Applied, string FilePath, string? Error);
 
     /// <summary>
     /// Writes <paramref name="inhalt"/> as a new theme file into
@@ -56,7 +56,7 @@ public static class WindowsDesign
     /// DaSi themes are deleted; otherwise the new file is. The current theme is
     /// never deleted.
     /// </summary>
-    public static async Task<Ergebnis> ApplyAndWait(string ordner, string inhalt, string? benutzer,
+    public static async Task<Result> ApplyAndWait(string ordner, string inhalt, string? benutzer,
                                                          Func<string, bool> uebernommen, Func<string, bool> istAktuell,
                                                          TimeSpan hoechstens)
     {
@@ -75,7 +75,7 @@ public static class WindowsDesign
         }
         bool aktuell = istAktuell(datei);
         CleanUp(ordner, aktuell ? datei : null, verwerfen: aktuell ? null : datei);
-        return new Ergebnis(ok, da, datei, fehler);
+        return new Result(ok, da, datei, fehler);
     }
 
     /// <summary>Delete earlier DaSi themes - except <paramref name="behalten"/>; <paramref name="verwerfen"/> in any case.</summary>
@@ -83,7 +83,7 @@ public static class WindowsDesign
     {
         try
         {
-            foreach (var f in Directory.EnumerateFiles(ordner, DateiPraefix + "*.theme"))
+            foreach (var f in Directory.EnumerateFiles(ordner, FilePrefix + "*.theme"))
             {
                 bool weg = string.Equals(f, verwerfen, StringComparison.OrdinalIgnoreCase)
                            || (behalten is not null && !string.Equals(f, behalten, StringComparison.OrdinalIgnoreCase));
@@ -98,7 +98,7 @@ public static class WindowsDesign
     /// scheduled task in that user's session, otherwise directly.
     /// </summary>
     /// <returns>Whether it could be started, and what went wrong.</returns>
-    public static async Task<(bool Ok, string? Fehler)> Apply(string datei, string? benutzer, CancellationToken ct = default)
+    public static async Task<(bool Ok, string? Error)> Apply(string datei, string? benutzer, CancellationToken ct = default)
     {
         if (string.IsNullOrWhiteSpace(benutzer))
         {

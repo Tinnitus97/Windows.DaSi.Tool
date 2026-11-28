@@ -4,36 +4,45 @@ using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 
 namespace WindowsDaSiTool.Services;
 
 /// <summary>A value from the user's registry (HKEY_CURRENT_USER).</summary>
-/// <param name="Gruppe">For the log: "Farben", "Akzentfarbe", "Mauszeiger", "Taskleiste", "Start".</param>
-/// <param name="Schluessel">Path under HKEY_CURRENT_USER.</param>
+/// <param name="Group">For the log: "Farben", "Akzentfarbe", "Mauszeiger", "Taskleiste", "Start".</param>
+/// <param name="Key">Path under HKEY_CURRENT_USER.</param>
 /// <param name="Name">Name of the value; "" is the default value.</param>
-public sealed record DesignWert(string Gruppe, string Schluessel, string Name);
+public sealed record DesignValue(string Group, string Key, string Name);
 
 /// <summary>A backed-up value.</summary>
-public sealed class DesignEintrag
+/// <remarks>
+/// The JSON names are the German names of version 1.2.8 and older - backups
+/// written by any version stay readable, and older versions read new ones.
+/// </remarks>
+public sealed class DesignEntry
 {
-    public string Gruppe { get; set; } = "";
-    public string Schluessel { get; set; } = "";
+    [JsonPropertyName("Gruppe")] public string Group { get; set; } = "";
+    [JsonPropertyName("Schluessel")] public string Key { get; set; } = "";
     public string Name { get; set; } = "";
     /// <summary>"DWord", "String", "ExpandString" or "Binary".</summary>
-    public string Typ { get; set; } = "";
+    [JsonPropertyName("Typ")] public string Kind { get; set; } = "";
     /// <summary>DWord as a number, text as is, binary as Base64.</summary>
-    public string Wert { get; set; } = "";
+    [JsonPropertyName("Wert")] public string Value { get; set; } = "";
 }
 
 /// <summary>The file Design\Design.json - wallpaper and settings in one.</summary>
-public sealed class DesignSicherung
+/// <remarks>
+/// The JSON names are the German names of version 1.2.8 and older - backups
+/// written by any version stay readable, and older versions read new ones.
+/// </remarks>
+public sealed class DesignBackup
 {
     public int Version { get; set; } = 2;
-    public string Rechner { get; set; } = "";
-    public DateTime Erstellt { get; set; }
+    [JsonPropertyName("Rechner")] public string Computer { get; set; } = "";
+    [JsonPropertyName("Erstellt")] public DateTime Created { get; set; }
     /// <summary>Image or solid color; null if there was nothing fixed to back up (slideshow).</summary>
-    public HintergrundEinstellung? Hintergrund { get; set; }
-    public List<DesignEintrag> Werte { get; set; } = new();
+    [JsonPropertyName("Hintergrund")] public WallpaperSetting? Wallpaper { get; set; }
+    [JsonPropertyName("Werte")] public List<DesignEntry> Values { get; set; } = new();
 }
 
 /// <summary>
@@ -52,15 +61,15 @@ public sealed class DesignSicherung
 /// </summary>
 public static class DesignSettings
 {
-    public const string Ordner = "Design";
-    public const string DateiName = "Design.json";
+    public const string FolderName = "Design";
+    public const string FileName = "Design.json";
 
     /// <summary>
     /// The file's name in an interim version - back then only the settings;
     /// the wallpaper was kept separately in "Hintergrundbild". Still read on
     /// restore.
     /// </summary>
-    public const string AlterDateiName = "Design-Einstellungen.json";
+    public const string LegacyFileName = "Design-Einstellungen.json";
 
     private const string Personalize = @"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize";
     private const string Accent = @"Software\Microsoft\Windows\CurrentVersion\Explorer\Accent";
@@ -70,18 +79,18 @@ public static class DesignSettings
     private const string Cursors = @"Control Panel\Cursors";
 
     /// <summary>The mouse pointers of a scheme - each value is the path of a .cur/.ani file.</summary>
-    private static readonly string[] Zeiger =
+    private static readonly string[] CursorNames =
     {
         "Arrow", "Help", "AppStarting", "Wait", "Crosshair", "IBeam", "NWPen", "No", "SizeNS",
         "SizeWE", "SizeNWSE", "SizeNESW", "SizeAll", "UpArrow", "Hand", "Pin", "Person",
     };
 
     /// <summary>What is backed up.</summary>
-    public static readonly IReadOnlyList<DesignWert> Katalog = BuildCatalog();
+    public static readonly IReadOnlyList<DesignValue> Catalog = BuildCatalog();
 
-    private static List<DesignWert> BuildCatalog()
+    private static List<DesignValue> BuildCatalog()
     {
-        var k = new List<DesignWert>
+        var k = new List<DesignValue>
         {
             // Settings > Personalization > Colors
             new("Farben", Personalize, "SystemUsesLightTheme"),
@@ -103,8 +112,8 @@ public static class DesignSettings
             new("Mauszeiger", Cursors, "Scheme Source"),
             new("Mauszeiger", Cursors, "CursorBaseSize"),
         };
-        k.AddRange(Zeiger.Select(z => new DesignWert("Mauszeiger", Cursors, z)));
-        k.AddRange(new DesignWert[]
+        k.AddRange(CursorNames.Select(z => new DesignValue("Mauszeiger", Cursors, z)));
+        k.AddRange(new DesignValue[]
         {
             // Settings > Personalization > Taskbar
             new("Taskleiste", Advanced, "TaskbarAl"),
@@ -128,15 +137,15 @@ public static class DesignSettings
     /// Reads all values of the catalog. <paramref name="lesen"/> returns
     /// (type, value) for a key and name, or null if the value does not exist.
     /// </summary>
-    public static List<DesignEintrag> ReadAll(Func<string, string, (string Typ, string Wert)?> lesen)
+    public static List<DesignEntry> ReadAll(Func<string, string, (string Kind, string Data)?> lesen)
     {
-        var erg = new List<DesignEintrag>();
-        foreach (var w in Katalog)
+        var erg = new List<DesignEntry>();
+        foreach (var w in Catalog)
         {
-            (string Typ, string Wert)? v;
-            try { v = lesen(w.Schluessel, w.Name); } catch { v = null; }
+            (string Kind, string Data)? v;
+            try { v = lesen(w.Key, w.Name); } catch { v = null; }
             if (v is null) continue;
-            erg.Add(new DesignEintrag { Gruppe = w.Gruppe, Schluessel = w.Schluessel, Name = w.Name, Typ = v.Value.Typ, Wert = v.Value.Wert });
+            erg.Add(new DesignEntry { Group = w.Group, Key = w.Key, Name = w.Name, Kind = v.Value.Kind, Value = v.Value.Data });
         }
         return erg;
     }
@@ -147,21 +156,21 @@ public static class DesignSettings
     /// pointer at all in that place.
     /// </summary>
     /// <param name="dateiDa">Does the file exist (after expanding %SystemRoot% etc.)?</param>
-    public static bool PointerMissing(DesignEintrag e, Func<string, bool> dateiDa)
-        => e.Gruppe == "Mauszeiger" && Zeiger.Contains(e.Name) && e.Typ is "String" or "ExpandString"
-           && e.Wert.Trim().Length > 0 && !dateiDa(e.Wert.Trim());
+    public static bool PointerMissing(DesignEntry e, Func<string, bool> dateiDa)
+        => e.Group == "Mauszeiger" && CursorNames.Contains(e.Name) && e.Kind is "String" or "ExpandString"
+           && e.Value.Trim().Length > 0 && !dateiDa(e.Value.Trim());
 
     /// <summary>
     /// Short version for the log, e.g. "Windows dunkel, Apps dunkel,
     /// Transparenz an, Akzentfarbe #0063B1, Mauszeiger "Windows-Standard",
     /// Taskleiste zentriert" (in the UI language).
     /// </summary>
-    public static string Summary(IReadOnlyList<DesignEintrag> werte, Func<string, string, string> tr)
+    public static string Summary(IReadOnlyList<DesignEntry> werte, Func<string, string, string> tr)
     {
         int? Number(string schluessel, string name)
         {
-            var e = werte.FirstOrDefault(x => x.Schluessel == schluessel && x.Name == name && x.Typ == "DWord");
-            return e is not null && long.TryParse(e.Wert, NumberStyles.Integer, CultureInfo.InvariantCulture, out var l) ? unchecked((int)l) : null;
+            var e = werte.FirstOrDefault(x => x.Key == schluessel && x.Name == name && x.Kind == "DWord");
+            return e is not null && long.TryParse(e.Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out var l) ? unchecked((int)l) : null;
         }
         string LightDark(int v) => v == 0 ? tr("dunkel", "dark") : tr("hell", "light");
         string OnOff(int v) => v == 0 ? tr("aus", "off") : tr("an", "on");
@@ -174,7 +183,7 @@ public static class DesignSettings
             teile.Add(tr("Akzentfarbe automatisch", "accent color automatic"));
         else if (Number(Dwm, "AccentColor") is { } akzent)
             teile.Add(tr($"Akzentfarbe {AccentHex(akzent)}", $"accent color {AccentHex(akzent)}"));
-        var schema = werte.FirstOrDefault(x => x.Schluessel == Cursors && x.Name == "")?.Wert;
+        var schema = werte.FirstOrDefault(x => x.Key == Cursors && x.Name == "")?.Value;
         if (!string.IsNullOrWhiteSpace(schema)) teile.Add(tr($"Mauszeiger \"{schema}\"", $"pointer \"{schema}\""));
         if (Number(Advanced, "TaskbarAl") is { } al) teile.Add(al == 0 ? tr("Taskleiste links", "taskbar left") : tr("Taskleiste zentriert", "taskbar centered"));
         return string.Join(", ", teile);
@@ -185,16 +194,16 @@ public static class DesignSettings
         => $"#{abgr & 0xFF:X2}{(abgr >> 8) & 0xFF:X2}{(abgr >> 16) & 0xFF:X2}";
 
     /// <summary>Which groups occur - "Farben, Akzentfarbe, Mauszeiger ..."?</summary>
-    public static string Groups(IEnumerable<DesignEintrag> werte)
-        => string.Join(", ", werte.Select(w => w.Gruppe).Distinct());
+    public static string Groups(IEnumerable<DesignEntry> werte)
+        => string.Join(", ", werte.Select(w => w.Group).Distinct());
 
     private static readonly JsonSerializerOptions Json = new() { WriteIndented = true };
 
-    public static string FilePath(string sicherung) => Path.Combine(sicherung, Ordner, DateiName);
+    public static string FilePath(string sicherung) => Path.Combine(sicherung, FolderName, FileName);
 
-    public static void Save(string sicherung, DesignSicherung s)
+    public static void Save(string sicherung, DesignBackup s)
     {
-        Directory.CreateDirectory(Path.Combine(sicherung, Ordner));
+        Directory.CreateDirectory(Path.Combine(sicherung, FolderName));
         File.WriteAllText(FilePath(sicherung), JsonSerializer.Serialize(s, Json));
     }
 
@@ -202,16 +211,16 @@ public static class DesignSettings
     /// Design.json - or the interim version's file. null if there is no
     /// (readable) one or it is empty.
     /// </summary>
-    public static DesignSicherung? Load(string sicherung)
+    public static DesignBackup? Load(string sicherung)
     {
-        foreach (var name in new[] { DateiName, AlterDateiName })
+        foreach (var name in new[] { FileName, LegacyFileName })
         {
             try
             {
-                var d = Path.Combine(sicherung, Ordner, name);
+                var d = Path.Combine(sicherung, FolderName, name);
                 if (!File.Exists(d)) continue;
-                var s = JsonSerializer.Deserialize<DesignSicherung>(File.ReadAllText(d));
-                if (s is not null && (s.Werte.Count > 0 || s.Hintergrund is not null)) return s;
+                var s = JsonSerializer.Deserialize<DesignBackup>(File.ReadAllText(d));
+                if (s is not null && (s.Values.Count > 0 || s.Wallpaper is not null)) return s;
             }
             catch { /* next one */ }
         }

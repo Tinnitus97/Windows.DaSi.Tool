@@ -21,7 +21,7 @@ public static class ExplorerRestart
     public static bool TaskbarPresent() => FindWindowW("Shell_TrayWnd", null) != IntPtr.Zero;
 
     /// <returns>Ok: the taskbar is back. VonSelbst: Windows restarted the shell by itself.</returns>
-    public static async Task<(bool Ok, bool VonSelbst)> Restart(TimeSpan warten)
+    public static async Task<(bool Ok, bool ByItself)> Restart(TimeSpan warten)
     {
         int sitzung;
         using (var ich = Process.GetCurrentProcess()) sitzung = ich.SessionId;

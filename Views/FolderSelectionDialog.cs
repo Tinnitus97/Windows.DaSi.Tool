@@ -24,15 +24,15 @@ namespace WindowsDaSiTool.Views;
 public static class FolderSelectionDialog
 {
     /// <param name="vorgewaehlt">The folders already pre-selected (names) - empty: the default.</param>
-    public static async Task<List<DriveFolders.Eintrag>?> Show(Window owner, IReadOnlyList<DriveFolders.Eintrag> eintraege, bool wiederherstellen,
+    public static async Task<List<DriveFolders.Entry>?> Show(Window owner, IReadOnlyList<DriveFolders.Entry> eintraege, bool wiederherstellen,
                                                                   IReadOnlyCollection<string>? vorgewaehlt = null)
     {
         var vorher = new HashSet<string>(vorgewaehlt ?? Array.Empty<string>(), StringComparer.OrdinalIgnoreCase);
-        var tcs = new TaskCompletionSource<List<DriveFolders.Eintrag>?>();
+        var tcs = new TaskCompletionSource<List<DriveFolders.Entry>?>();
         var stop = new CancellationTokenSource();
-        var wurzel = DriveFolders.Wurzel;
+        var wurzel = DriveFolders.Root;
 
-        var zeilen = new List<Zeile>();
+        var zeilen = new List<Row>();
         var stack = new StackPanel { Spacing = 3 };
         foreach (var e in eintraege)
         {
@@ -59,8 +59,8 @@ public static class FolderSelectionDialog
                 HorizontalContentAlignment = HorizontalAlignment.Stretch,
                 Tag = e,
             };
-            ToolTip.SetTip(cb, wiederherstellen ? $"{wurzel}{e.Name}" : e.Pfad);
-            zeilen.Add(new Zeile(cb, e, groesse));
+            ToolTip.SetTip(cb, wiederherstellen ? $"{wurzel}{e.Name}" : e.Path);
+            zeilen.Add(new Row(cb, e, groesse));
             stack.Children.Add(cb);
         }
         var leer = new TextBlock
@@ -90,7 +90,7 @@ public static class FolderSelectionDialog
             Classes = { "dialogItem" },
             Margin = new Avalonia.Thickness(0, 0, 0, 8),
         };
-        ToolTip.SetTip(ausblenden, string.Join(", ", DriveFolders.WindowsOrdner.OrderBy(n => n)) + Loc.Tr(" und alles mit $ am Anfang", " and everything starting with $"));
+        ToolTip.SetTip(ausblenden, string.Join(", ", DriveFolders.WindowsFolders.OrderBy(n => n)) + Loc.Tr(" und alles mit $ am Anfang", " and everything starting with $"));
 
         var summe = new TextBlock { Classes = { "dialogText" }, FontSize = 11, Opacity = 0.8, VerticalAlignment = VerticalAlignment.Center, Margin = new Avalonia.Thickness(10, 0, 0, 0) };
 
@@ -101,7 +101,7 @@ public static class FolderSelectionDialog
         btnOk.Width = 130;
         btnCancel.Width = 100;
 
-        IEnumerable<Zeile> Visible() => zeilen.Where(z => z.Cb.IsVisible);
+        IEnumerable<Row> Visible() => zeilen.Where(z => z.Cb.IsVisible);
 
         void Summarize()
         {
@@ -116,18 +116,18 @@ public static class FolderSelectionDialog
         // Sizes in the background - only for the visible folders, each once.
         void FetchSizes()
         {
-            foreach (var z in Visible().Where(z => !z.Gestartet))
+            foreach (var z in Visible().Where(z => !z.SizeStarted))
             {
-                z.Gestartet = true;
-                z.Anzeige.Text = "…";
+                z.SizeStarted = true;
+                z.Label.Text = "…";
                 var zeile = z;
-                _ = Task.Run(() => DriveFolders.SizeOf(zeile.E.Pfad, stop.Token)).ContinueWith(t =>
+                _ = Task.Run(() => DriveFolders.SizeOf(zeile.E.Path, stop.Token)).ContinueWith(t =>
                 {
                     if (stop.IsCancellationRequested || t.Result < 0) return;
                     Dispatcher.UIThread.Post(() =>
                     {
                         zeile.Bytes = t.Result;
-                        zeile.Anzeige.Text = SystemHelpers.FormatBytes(t.Result);
+                        zeile.Label.Text = SystemHelpers.FormatBytes(t.Result);
                         Summarize();
                     });
                 }, TaskScheduler.Default);
@@ -214,12 +214,12 @@ public static class FolderSelectionDialog
         return await tcs.Task;
     }
 
-    private sealed class Zeile(CheckBox cb, DriveFolders.Eintrag e, TextBlock anzeige)
+    private sealed class Row(CheckBox cb, DriveFolders.Entry e, TextBlock anzeige)
     {
         public CheckBox Cb { get; } = cb;
-        public DriveFolders.Eintrag E { get; } = e;
-        public TextBlock Anzeige { get; } = anzeige;
-        public bool Gestartet { get; set; }
+        public DriveFolders.Entry E { get; } = e;
+        public TextBlock Label { get; } = anzeige;
+        public bool SizeStarted { get; set; }
         /// <summary>-1 as long as the size is not known yet.</summary>
         public long Bytes { get; set; } = -1;
     }

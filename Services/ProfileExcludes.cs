@@ -57,10 +57,10 @@ public static class ProfileExcludes
     /// computer's graphics card and driver anyway, and while the browser runs
     /// in the background they are locked.
     /// </summary>
-    private static readonly string[] ChromiumGemeinsameCaches = { "GrShaderCache", "ShaderCache", "GraphiteDawnCache" };
+    private static readonly string[] ChromiumSharedCaches = { "GrShaderCache", "ShaderCache", "GraphiteDawnCache" };
 
     /// <summary>Caches in the default profile ("Default") of a Chromium browser.</summary>
-    private static readonly string[] ChromiumProfilCaches = { "Cache", "Code Cache", "GPUCache", "DawnWebGPUCache", "DawnGraphiteCache" };
+    private static readonly string[] ChromiumProfileCaches = { "Cache", "Code Cache", "GPUCache", "DawnWebGPUCache", "DawnGraphiteCache" };
 
     /// <summary>
     /// State of Windows components that only fits this one computer and this
@@ -82,7 +82,7 @@ public static class ProfileExcludes
     /// They stay out in both directions: on backup and - also for older backups
     /// that still contain them - on restore.
     /// </summary>
-    private static readonly string[] MaschinenZustand =
+    private static readonly string[] MachineState =
     {
         @"AppData\Local\Packages\Microsoft.DesktopAppInstaller_8wekyb3d8bbwe",
         @"AppData\Local\Packages\Microsoft.Winget.Source_8wekyb3d8bbwe",
@@ -102,10 +102,10 @@ public static class ProfileExcludes
         {
             // Deliberately "\\" instead of Path.Combine: these are Windows paths, like
             // the entries above - also in the Linux test environment.
-            foreach (var c in ChromiumGemeinsameCaches) yield return browser + "\\" + c;
-            foreach (var c in ChromiumProfilCaches) yield return browser + "\\Default\\" + c;
+            foreach (var c in ChromiumSharedCaches) yield return browser + "\\" + c;
+            foreach (var c in ChromiumProfileCaches) yield return browser + "\\Default\\" + c;
         }
-        foreach (var m in MaschinenZustand) yield return m;
+        foreach (var m in MachineState) yield return m;
     }
 
     /// <summary>

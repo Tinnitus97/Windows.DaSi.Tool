@@ -2,7 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
-using DaSiPruefung;
+using DaSiTesting;
 using WindowsDaSiTool.Services;
 
 namespace DaSiTests;
@@ -37,33 +37,33 @@ internal static partial class Program
 
         // Design.json: design settings and wallpaper in one file.
         var d = DesignSettings.Load(alt);
-        Check("Design.json von 1.2.8: Kopf gelesen", d is { Version: 2, Rechner: "DESKTOP-ALT" } && d.Erstellt == erstellt);
+        Check("Design.json von 1.2.8: Kopf gelesen", d is { Version: 2, Computer: "DESKTOP-ALT" } && d.Created == erstellt);
         Check("Design.json von 1.2.8: Werte gelesen",
-            d is { Werte.Count: 2 }
-            && d.Werte[0] is { Gruppe: "Farben", Schluessel: @"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize", Name: "AppsUseLightTheme", Typ: "DWord", Wert: "0" }
-            && d.Werte[1] is { Gruppe: "Mauszeiger", Name: "", Typ: "String", Wert: "Windows-Standard (große Zeiger)" });
+            d is { Values.Count: 2 }
+            && d.Values[0] is { Group: "Farben", Key: @"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize", Name: "AppsUseLightTheme", Kind: "DWord", Value: "0" }
+            && d.Values[1] is { Group: "Mauszeiger", Name: "", Kind: "String", Value: "Windows-Standard (große Zeiger)" });
         Check("Design.json von 1.2.8: Hintergrund gelesen",
-            d?.Hintergrund is { Art: "Bild", Farbe: "0 99 177", Darstellung: "10", Kacheln: "0", Bild: "Strand.jpg", BildPfad: @"C:\Users\Anwender\Pictures\Strand.jpg", Profil: @"C:\Users\Anwender" });
+            d?.Wallpaper is { Kind: "Bild", Color: "0 99 177", Style: "10", Tile: "0", Image: "Strand.jpg", ImagePath: @"C:\Users\Anwender\Pictures\Strand.jpg", Profile: @"C:\Users\Anwender" });
         if (d is not null) DesignSettings.Save(neu, d);
-        Check("Design.json: Zeichen fuer Zeichen gleich zurueckgeschrieben", Gleich(DesignSettings.Ordner, DesignSettings.DateiName));
+        Check("Design.json: Zeichen fuer Zeichen gleich zurueckgeschrieben", Gleich(DesignSettings.FolderName, DesignSettings.FileName));
 
         // Hintergrundbild\Hintergrund.json: the wallpaper in the older format.
         var h = Wallpaper.Load(Path.Combine(alt, "Hintergrundbild"));
         Check("Hintergrund.json von 1.2.8 gelesen",
-            h is { Art: "Volltonfarbe", Farbe: "107 105 214", Darstellung: "6", Kacheln: "0", Bild: null, BildPfad: null, Profil: @"C:\Users\Anwender" }
+            h is { Kind: "Volltonfarbe", Color: "107 105 214", Style: "6", Tile: "0", Image: null, ImagePath: null, Profile: @"C:\Users\Anwender" }
             && Wallpaper.IsSolidColor(h));
         Directory.CreateDirectory(Path.Combine(neu, "Hintergrundbild"));
         if (h is not null) Wallpaper.Save(Path.Combine(neu, "Hintergrundbild"), h);
-        Check("Hintergrund.json: Zeichen fuer Zeichen gleich zurueckgeschrieben", Gleich("Hintergrundbild", HintergrundEinstellung.DateiName));
+        Check("Hintergrund.json: Zeichen fuer Zeichen gleich zurueckgeschrieben", Gleich("Hintergrundbild", WallpaperSetting.FileName));
 
         // Desktop-Symbole\Symbolpositionen.json: the icon positions.
         var s = DesktopIcons.Load(DesktopIcons.FilePath(alt));
         Check("Symbolpositionen.json von 1.2.8: Kopf gelesen",
-            s is { Version: 1, Rechner: "DESKTOP-ALT", Benutzer: "Anwender", Breite: 1920, Hoehe: 1080, AutomatischAnordnen: false, AmRasterAusrichten: true } && s.Erstellt == erstellt);
+            s is { Version: 1, Computer: "DESKTOP-ALT", User: "Anwender", Width: 1920, Height: 1080, AutoArrange: false, SnapToGrid: true } && s.Created == erstellt);
         Check("Symbolpositionen.json von 1.2.8: Symbole gelesen",
-            s is { Symbole.Count: 2 }
-            && s.Symbole[0] == new DesktopIcon("Präsentation.pptx", "Präsentation", 100, 200)
-            && s.Symbole[1] == new DesktopIcon("::{645FF040-5081-101B-9F08-00AA002F954E}", "Papierkorb", 10, 10));
+            s is { Icons.Count: 2 }
+            && s.Icons[0] == new DesktopIcon("Präsentation.pptx", "Präsentation", 100, 200)
+            && s.Icons[1] == new DesktopIcon("::{645FF040-5081-101B-9F08-00AA002F954E}", "Papierkorb", 10, 10));
         if (s is not null) DesktopIcons.Save(Path.Combine(neu, DesktopIcons.FolderName), s);
         Check("Symbolpositionen.json: Zeichen fuer Zeichen gleich zurueckgeschrieben", Gleich(DesktopIcons.FolderName, DesktopIcons.FileName));
         Check("Symbolpositionen.json: Verfuegbarkeit erkennt die Sicherung", AppCatalog.HasDesktopIcons(alt));
@@ -71,21 +71,21 @@ internal static partial class Program
         // Desktop-Symbole\Taskleiste\Taskleiste.json: the pinned taskbar icons.
         var t = Taskbar.Load(alt);
         Check("Taskleiste.json von 1.2.8 gelesen",
-            t is { Version: 1, Rechner: "DESKTOP-ALT", Verknuepfungen.Count: 2, Taskband.Count: 1 } && t.Erstellt == erstellt
-            && t.Verknuepfungen.SequenceEqual(new[] { "Firefox.lnk", "Microsoft Edge.lnk" })
-            && t.Taskband[0] is { Name: "Favorites", Typ: "Binary", Wert: "AKQDAAA=" });
+            t is { Version: 1, Computer: "DESKTOP-ALT", Shortcuts.Count: 2, Taskband.Count: 1 } && t.Created == erstellt
+            && t.Shortcuts.SequenceEqual(new[] { "Firefox.lnk", "Microsoft Edge.lnk" })
+            && t.Taskband[0] is { Name: "Favorites", Kind: "Binary", Value: "AKQDAAA=" });
         if (t is not null) Taskbar.Save(neu, t);
-        Check("Taskleiste.json: Zeichen fuer Zeichen gleich zurueckgeschrieben", Gleich(DesktopIcons.FolderName, Taskbar.Ordner, Taskbar.DateiName));
+        Check("Taskleiste.json: Zeichen fuer Zeichen gleich zurueckgeschrieben", Gleich(DesktopIcons.FolderName, Taskbar.FolderName, Taskbar.FileName));
 
         // Thunderbird-Extern\Postfaecher.json: mail folders outside the profile.
-        var pfad = Path.Combine(alt, BackupService.ThunderbirdExternOrdner, BackupService.ExternalMailFile);
+        var pfad = Path.Combine(alt, BackupService.ThunderbirdExternalFolder, BackupService.ExternalMailFile);
         var p = File.Exists(pfad) ? BackupService.DeserializeExternalMail(File.ReadAllText(pfad)) : null;
         Check("Postfaecher.json von 1.2.8 gelesen",
-            p is { Benutzerordner: @"C:\Users\Anwender", Postfaecher.Count: 1 }
-            && p.Postfaecher[0] is { Profil: @"Profiles\abcd1234.default-release", Server: "Archiv", Ordner: @"D:\Mail\Archiv", Sicherung: "1" });
-        Directory.CreateDirectory(Path.Combine(neu, BackupService.ThunderbirdExternOrdner));
+            p is { UserFolder: @"C:\Users\Anwender", Mailboxes.Count: 1 }
+            && p.Mailboxes[0] is { Profile: @"Profiles\abcd1234.default-release", Server: "Archiv", Folder: @"D:\Mail\Archiv", BackupSubfolder: "1" });
+        Directory.CreateDirectory(Path.Combine(neu, BackupService.ThunderbirdExternalFolder));
         if (p is not null)
-            File.WriteAllText(Path.Combine(neu, BackupService.ThunderbirdExternOrdner, BackupService.ExternalMailFile), BackupService.SerializeExternalMail(p));
-        Check("Postfaecher.json: Zeichen fuer Zeichen gleich zurueckgeschrieben", Gleich(BackupService.ThunderbirdExternOrdner, BackupService.ExternalMailFile));
+            File.WriteAllText(Path.Combine(neu, BackupService.ThunderbirdExternalFolder, BackupService.ExternalMailFile), BackupService.SerializeExternalMail(p));
+        Check("Postfaecher.json: Zeichen fuer Zeichen gleich zurueckgeschrieben", Gleich(BackupService.ThunderbirdExternalFolder, BackupService.ExternalMailFile));
     }
 }
