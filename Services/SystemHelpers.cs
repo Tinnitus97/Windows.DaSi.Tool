@@ -277,11 +277,11 @@ public static class SystemHelpers
     /// Opens an address or a file with the associated program (browser, image
     /// viewer). false if that did not work - the caller keeps running.
     /// </summary>
-    public static bool Open(string ziel)
+    public static bool Open(string target)
     {
         try
         {
-            using var p = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(ziel) { UseShellExecute = true });
+            using var p = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(target) { UseShellExecute = true });
             return true;
         }
         catch { return false; }

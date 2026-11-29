@@ -98,17 +98,17 @@ public sealed class RobocopySkips
     private readonly List<Pending> _pending = new();
 
     /// <param name="root">The folder whose messages are summarized, e.g. "C:\Users\Max\AppData".</param>
-    /// <param name="zurueck">
+    /// <param name="isRestore">
     /// true when restoring into the profile. robocopy names the path in the
     /// SOURCE then as well - so <paramref name="root"/> is the AppData folder in
     /// the backup. What is locked in that case is the file at the target: a
     /// running program holds it open, and the existing version stays there.
     /// </param>
-    public RobocopySkips(string root, bool zurueck = false)
+    public RobocopySkips(string root, bool isRestore = false)
     {
         _rootDisplay = root;
         _root = Normal(root);
-        _restore = zurueck;
+        _restore = isRestore;
     }
 
     /// <summary>true when restoring into the profile.</summary>
@@ -136,27 +136,27 @@ public sealed class RobocopySkips
     {
         if (string.IsNullOrWhiteSpace(line)) return false;
 
-        if (TryParseHeader(line, out var code, out var pfad))
+        if (TryParseHeader(line, out var code, out var path))
         {
-            var meldung = new Pending { Inside = pfad is not null && IsUnder(pfad, _root), Code = code };
-            if (meldung.Inside)
+            var message = new Pending { Inside = path is not null && IsUnder(path, _root), Code = code };
+            if (message.Inside)
             {
                 // Each file only once - even if robocopy reports it several times.
-                if (_seen.Add(pfad!))
+                if (_seen.Add(path!))
                 {
                     Count++;
                     _count[code] = _count.TryGetValue(code, out var n) ? n + 1 : 1;
-                    if (_paths.Count < MaxPaths) _paths.Add((code, pfad!));
-                    meldung.CountedNow = pfad;
+                    if (_paths.Count < MaxPaths) _paths.Add((code, path!));
+                    message.CountedNow = path;
                 }
             }
             else
             {
                 OtherErrors++;
             }
-            _pending.Add(meldung);
+            _pending.Add(message);
             if (_pending.Count > MaxPending) _pending.RemoveAt(0);
-            return meldung.Inside;
+            return message.Inside;
         }
 
         if (_pending.Count == 0) return false;
@@ -172,43 +172,43 @@ public sealed class RobocopySkips
             return false;
         }
 
-        bool abschluss = FinalLine.IsMatch(line);
-        if (abschluss || Retry.IsMatch(line))
+        bool finalLine = FinalLine.IsMatch(line);
+        if (finalLine || Retry.IsMatch(line))
         {
-            var fertig = _pending.FirstOrDefault(o => o.HasReason) ?? _pending[0];
-            _pending.Remove(fertig);
+            var finished = _pending.FirstOrDefault(o => o.HasReason) ?? _pending[0];
+            _pending.Remove(finished);
             // With /R:1 and more: not given up yet - undo the count. If the next
             // attempt fails as well, a new message follows; if it succeeds, the file
             // was copied and does not belong in the list.
-            if (!abschluss && fertig.Inside) Undo(fertig);
-            return fertig.Inside;
+            if (!finalLine && finished.Inside) Undo(finished);
+            return finished.Inside;
         }
 
-        var ohneGrund = _pending.FirstOrDefault(o => !o.HasReason);
-        if (ohneGrund is null)
+        var withoutReason = _pending.FirstOrDefault(o => !o.HasReason);
+        if (withoutReason is null)
         {
             // Something else came instead of the final line - it no longer belongs to
             // the message.
             _pending.Clear();
             return false;
         }
-        ohneGrund.HasReason = true;
-        if (ohneGrund.Inside && !_reason.ContainsKey(ohneGrund.Code)) _reason[ohneGrund.Code] = line.Trim();
-        return ohneGrund.Inside;
+        withoutReason.HasReason = true;
+        if (withoutReason.Inside && !_reason.ContainsKey(withoutReason.Code)) _reason[withoutReason.Code] = line.Trim();
+        return withoutReason.Inside;
     }
 
-    private void Undo(Pending meldung)
+    private void Undo(Pending message)
     {
-        if (meldung.CountedNow is null) return;
-        _seen.Remove(meldung.CountedNow);
+        if (message.CountedNow is null) return;
+        _seen.Remove(message.CountedNow);
         Count--;
-        if (_count.TryGetValue(meldung.Code, out var n))
+        if (_count.TryGetValue(message.Code, out var n))
         {
-            if (n <= 1) _count.Remove(meldung.Code); else _count[meldung.Code] = n - 1;
+            if (n <= 1) _count.Remove(message.Code); else _count[message.Code] = n - 1;
         }
         for (int i = _paths.Count - 1; i >= 0; i--)
         {
-            if (string.Equals(_paths[i].Path, meldung.CountedNow, StringComparison.OrdinalIgnoreCase)) { _paths.RemoveAt(i); break; }
+            if (string.Equals(_paths[i].Path, message.CountedNow, StringComparison.OrdinalIgnoreCase)) { _paths.RemoveAt(i); break; }
         }
     }
 
@@ -231,16 +231,16 @@ public sealed class RobocopySkips
     /// <summary>
     /// Short version for the log: one line per error kind, most frequent first.
     /// </summary>
-    /// <param name="was">What the folder is called in the text, e.g. "AppData".</param>
+    /// <param name="what">What the folder is called in the text, e.g. "AppData".</param>
     /// <param name="listPath">Where the full list is (or null).</param>
     /// <param name="tr">Translation (German, English) - Loc.Tr in the program.</param>
-    public string Summary(string was, string? listPath, Func<string, string, string> tr)
+    public string Summary(string what, string? listPath, Func<string, string, string> tr)
     {
         var sb = new StringBuilder();
         if (_restore)
         {
-            sb.Append(tr($"[WARNUNG] {was}: {FormatCount(Count, tr)} Dateien nicht zurückgeschrieben",
-                         $"[WARNING] {was}: {FormatCount(Count, tr)} files not restored"));
+            sb.Append(tr($"[WARNUNG] {what}: {FormatCount(Count, tr)} Dateien nicht zurückgeschrieben",
+                         $"[WARNING] {what}: {FormatCount(Count, tr)} files not restored"));
             sb.Append(AllExpected
                 ? tr(" - im Profil von laufenden Programmen gesperrt; dort bleibt die vorhandene Fassung stehen. "
                      + "Meist sind es Zwischenspeicher, die sich von selbst neu anlegen.",
@@ -250,8 +250,8 @@ public sealed class RobocopySkips
         }
         else
         {
-            sb.Append(tr($"[WARNUNG] {was}: {FormatCount(Count, tr)} Dateien nicht gesichert",
-                         $"[WARNING] {was}: {FormatCount(Count, tr)} files not backed up"));
+            sb.Append(tr($"[WARNUNG] {what}: {FormatCount(Count, tr)} Dateien nicht gesichert",
+                         $"[WARNING] {what}: {FormatCount(Count, tr)} files not backed up"));
             sb.Append(AllExpected
                 ? tr(" - von laufenden Programmen gesperrt oder während der Sicherung gelöscht. Bei AppData ist das normal.",
                      " - locked by running programs or deleted during the backup. This is normal for AppData.")
@@ -269,13 +269,13 @@ public sealed class RobocopySkips
     }
 
     /// <summary>Content of the list next to the backup: all paths, by error kind.</summary>
-    public string ListText(string was, DateTime when, Func<string, string, string> tr)
+    public string ListText(string what, DateTime when, Func<string, string, string> tr)
     {
         var sb = new StringBuilder();
         if (_restore)
         {
-            sb.AppendLine(tr($"Windows DaSi Tool - {was}: Dateien, die nicht zurückgeschrieben werden konnten",
-                             $"Windows DaSi Tool - {was}: files that could not be restored"));
+            sb.AppendLine(tr($"Windows DaSi Tool - {what}: Dateien, die nicht zurückgeschrieben werden konnten",
+                             $"Windows DaSi Tool - {what}: files that could not be restored"));
             sb.AppendLine(tr($"Wiederherstellung vom {when.ToString("dd.MM.yyyy HH:mm", CultureInfo.InvariantCulture)}, Quelle: {_rootDisplay}",
                              $"Restore of {when.ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture)}, source: {_rootDisplay}"));
             sb.AppendLine();
@@ -290,8 +290,8 @@ public sealed class RobocopySkips
         }
         else
         {
-            sb.AppendLine(tr($"Windows DaSi Tool - {was}: Dateien, die nicht gesichert werden konnten",
-                             $"Windows DaSi Tool - {was}: files that could not be backed up"));
+            sb.AppendLine(tr($"Windows DaSi Tool - {what}: Dateien, die nicht gesichert werden konnten",
+                             $"Windows DaSi Tool - {what}: files that could not be backed up"));
             sb.AppendLine(tr($"Sicherung vom {when.ToString("dd.MM.yyyy HH:mm", CultureInfo.InvariantCulture)}, Quelle: {_rootDisplay}",
                              $"Backup of {when.ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture)}, source: {_rootDisplay}"));
             sb.AppendLine();
@@ -303,13 +303,13 @@ public sealed class RobocopySkips
                              "if you need these files, close the programs and back up again."));
         }
 
-        foreach (var gruppe in _paths.GroupBy(p => p.Code).OrderByDescending(g => _count[g.Key]).ThenBy(g => g.Key))
+        foreach (var group in _paths.GroupBy(p => p.Code).OrderByDescending(g => _count[g.Key]).ThenBy(g => g.Key))
         {
             sb.AppendLine();
-            sb.Append(tr("Fehler ", "Error ")).Append(gruppe.Key.ToString(CultureInfo.InvariantCulture));
-            if (_reason.TryGetValue(gruppe.Key, out var g)) sb.Append(" - ").Append(g);
-            sb.AppendLine(tr($" ({FormatCount(_count[gruppe.Key], tr)} Dateien)", $" ({FormatCount(_count[gruppe.Key], tr)} files)"));
-            foreach (var (_, pfad) in gruppe) sb.Append("  ").AppendLine(pfad);
+            sb.Append(tr("Fehler ", "Error ")).Append(group.Key.ToString(CultureInfo.InvariantCulture));
+            if (_reason.TryGetValue(group.Key, out var g)) sb.Append(" - ").Append(g);
+            sb.AppendLine(tr($" ({FormatCount(_count[group.Key], tr)} Dateien)", $" ({FormatCount(_count[group.Key], tr)} files)"));
+            foreach (var (_, path) in group) sb.Append("  ").AppendLine(path);
         }
         if (Count > _paths.Count)
         {
@@ -331,10 +331,10 @@ public sealed class RobocopySkips
     private static string Normal(string p) => (p ?? "").Replace('/', '\\').TrimEnd('\\');
 
     /// <summary>Is the path inside the folder? "AppDataAlt" is not inside "AppData".</summary>
-    private static bool IsUnder(string pfad, string root)
+    private static bool IsUnder(string path, string root)
     {
         if (root.Length == 0) return false;
-        var p = Normal(pfad);
+        var p = Normal(path);
         return p.Equals(root, StringComparison.OrdinalIgnoreCase)
                || p.StartsWith(root + "\\", StringComparison.OrdinalIgnoreCase);
     }

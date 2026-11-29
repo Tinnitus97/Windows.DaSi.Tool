@@ -47,47 +47,47 @@ public static class WindowsDesign
     public sealed record Result(bool Started, bool Applied, string FilePath, string? Error);
 
     /// <summary>
-    /// Writes <paramref name="inhalt"/> as a new theme file into
-    /// <paramref name="ordner"/>, lets Windows apply it and waits until
-    /// <paramref name="uebernommen"/> (given the new file's path) is true (at
-    /// most <paramref name="hoechstens"/>).
+    /// Writes <paramref name="content"/> as a new theme file into
+    /// <paramref name="folder"/>, lets Windows apply it and waits until
+    /// <paramref name="applied"/> (given the new file's path) is true (at
+    /// most <paramref name="atMost"/>).
     /// Closes the Settings window that opens along the way. If the new file is
-    /// the current theme afterwards (<paramref name="istAktuell"/>), earlier
+    /// the current theme afterwards (<paramref name="isCurrent"/>), earlier
     /// DaSi themes are deleted; otherwise the new file is. The current theme is
     /// never deleted.
     /// </summary>
-    public static async Task<Result> ApplyAndWait(string ordner, string inhalt, string? benutzer,
-                                                         Func<string, bool> uebernommen, Func<string, bool> istAktuell,
-                                                         TimeSpan hoechstens)
+    public static async Task<Result> ApplyAndWait(string folder, string content, string? user,
+                                                         Func<string, bool> applied, Func<string, bool> isCurrent,
+                                                         TimeSpan atMost)
     {
-        Directory.CreateDirectory(ordner);
-        var datei = Path.Combine(ordner, NewFileName());
-        ThemeFile.WriteFile(datei, inhalt, new System.Text.UnicodeEncoding(false, true));
+        Directory.CreateDirectory(folder);
+        var file = Path.Combine(folder, NewFileName());
+        ThemeFile.WriteFile(file, content, new System.Text.UnicodeEncoding(false, true));
         var start = DateTime.Now;
-        var (ok, fehler) = await Apply(datei, benutzer);
-        bool da = false;
+        var (ok, error) = await Apply(file, user);
+        bool present = false;
         if (ok)
         {
-            var uhr = Stopwatch.StartNew();
-            while (!(da = uebernommen(datei)) && uhr.Elapsed < hoechstens) await Task.Delay(500);
+            var clock = Stopwatch.StartNew();
+            while (!(present = applied(file)) && clock.Elapsed < atMost) await Task.Delay(500);
             await Task.Delay(1500);
             CloseSettings(start);
         }
-        bool aktuell = istAktuell(datei);
-        CleanUp(ordner, aktuell ? datei : null, verwerfen: aktuell ? null : datei);
-        return new Result(ok, da, datei, fehler);
+        bool current = isCurrent(file);
+        CleanUp(folder, current ? file : null, discard: current ? null : file);
+        return new Result(ok, present, file, error);
     }
 
-    /// <summary>Delete earlier DaSi themes - except <paramref name="behalten"/>; <paramref name="verwerfen"/> in any case.</summary>
-    private static void CleanUp(string ordner, string? behalten, string? verwerfen)
+    /// <summary>Delete earlier DaSi themes - except <paramref name="keep"/>; <paramref name="discard"/> in any case.</summary>
+    private static void CleanUp(string folder, string? keep, string? discard)
     {
         try
         {
-            foreach (var f in Directory.EnumerateFiles(ordner, FilePrefix + "*.theme"))
+            foreach (var f in Directory.EnumerateFiles(folder, FilePrefix + "*.theme"))
             {
-                bool weg = string.Equals(f, verwerfen, StringComparison.OrdinalIgnoreCase)
-                           || (behalten is not null && !string.Equals(f, behalten, StringComparison.OrdinalIgnoreCase));
-                if (weg) try { File.Delete(f); } catch { /* next one */ }
+                bool gone = string.Equals(f, discard, StringComparison.OrdinalIgnoreCase)
+                           || (keep is not null && !string.Equals(f, keep, StringComparison.OrdinalIgnoreCase));
+                if (gone) try { File.Delete(f); } catch { /* next one */ }
             }
         }
         catch { /* then it stays */ }
@@ -98,22 +98,22 @@ public static class WindowsDesign
     /// scheduled task in that user's session, otherwise directly.
     /// </summary>
     /// <returns>Whether it could be started, and what went wrong.</returns>
-    public static async Task<(bool Ok, string? Error)> Apply(string datei, string? benutzer, CancellationToken ct = default)
+    public static async Task<(bool Ok, string? Error)> Apply(string file, string? user, CancellationToken ct = default)
     {
-        if (string.IsNullOrWhiteSpace(benutzer))
+        if (string.IsNullOrWhiteSpace(user))
         {
             try
             {
-                using var p = Process.Start(new ProcessStartInfo("explorer.exe", Quote(datei)) { UseShellExecute = false });
+                using var p = Process.Start(new ProcessStartInfo("explorer.exe", Quote(file)) { UseShellExecute = false });
                 return (true, null);
             }
             catch (Exception ex) { return (false, ex.Message); }
         }
 
-        var skript = string.Join("\n",
+        var script = string.Join("\n",
             "$ErrorActionPreference = 'Stop'",
-            $"$design = {PsLiteral(datei)}",
-            $"$benutzer = {PsLiteral(benutzer)}",
+            $"$design = {PsLiteral(file)}",
+            $"$benutzer = {PsLiteral(user)}",
             "$aufgabe = 'DaSi-Design-' + [guid]::NewGuid().ToString('N')",
             "$aktion = New-ScheduledTaskAction -Execute (Join-Path $env:SystemRoot 'explorer.exe') -Argument ('\"' + $design + '\"')",
             "$wer = New-ScheduledTaskPrincipal -UserId $benutzer -LogonType Interactive -RunLevel Limited",
@@ -127,7 +127,7 @@ public static class WindowsDesign
             "  Unregister-ScheduledTask -TaskName $aufgabe -Confirm:$false -ErrorAction SilentlyContinue",
             "}");
         var psi = new ProcessStartInfo("powershell.exe",
-            "-NoProfile -NonInteractive -ExecutionPolicy Bypass -EncodedCommand " + WingetInstaller.Encode(skript))
+            "-NoProfile -NonInteractive -ExecutionPolicy Bypass -EncodedCommand " + WingetInstaller.Encode(script))
         {
             UseShellExecute = false,
             RedirectStandardOutput = true,
@@ -137,17 +137,17 @@ public static class WindowsDesign
         try
         {
             using var p = Process.Start(psi) ?? throw new InvalidOperationException(Loc.Tr("powershell.exe ließ sich nicht starten.", "powershell.exe could not be started."));
-            var aus = p.StandardOutput.ReadToEndAsync(ct);
+            var output = p.StandardOutput.ReadToEndAsync(ct);
             var err = p.StandardError.ReadToEndAsync(ct);
-            using var zeit = CancellationTokenSource.CreateLinkedTokenSource(ct);
-            zeit.CancelAfter(TimeSpan.FromSeconds(60));
-            try { await p.WaitForExitAsync(zeit.Token); }
+            using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            timeout.CancelAfter(TimeSpan.FromSeconds(60));
+            try { await p.WaitForExitAsync(timeout.Token); }
             catch (OperationCanceledException)
             {
                 try { p.Kill(true); } catch { /* gone */ }
                 return (false, Loc.Tr("Zeitlimit überschritten", "time limit exceeded"));
             }
-            var text = (await aus) + (await err);
+            var text = (await output) + (await err);
             return text.Contains("GESTARTET", StringComparison.Ordinal)
                 ? (true, null)
                 : (false, FirstLine(text) ?? $"PowerShell endete mit {p.ExitCode}");
@@ -157,13 +157,13 @@ public static class WindowsDesign
 
     /// <summary>
     /// Double-clicking a theme file also opens Settings - close that window
-    /// again if it opened since <paramref name="seit"/>.
+    /// again if it opened since <paramref name="since"/>.
     /// </summary>
-    public static void CloseSettings(DateTime seit)
+    public static void CloseSettings(DateTime since)
     {
         foreach (var p in Process.GetProcessesByName("SystemSettings"))
         {
-            try { if (p.StartTime >= seit.AddSeconds(-1)) p.Kill(); }
+            try { if (p.StartTime >= since.AddSeconds(-1)) p.Kill(); }
             catch { /* next one */ }
             finally { p.Dispose(); }
         }

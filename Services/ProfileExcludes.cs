@@ -196,17 +196,17 @@ public static class ProfileExcludes
     /// overwritten anyway (error 32), and the backup usually holds an older
     /// version. Otherwise null.
     /// </summary>
-    /// <param name="zielProfil">The profile being restored into.</param>
-    /// <param name="sicherungsProfil">The backup's "Benutzerprofil" folder.</param>
-    /// <param name="programmPfad">Path of the running program (Environment.ProcessPath).</param>
-    public static string? RunningProgramInBackup(string zielProfil, string sicherungsProfil, string? programmPfad)
+    /// <param name="targetProfile">The profile being restored into.</param>
+    /// <param name="backupProfile">The backup's "Benutzerprofil" folder.</param>
+    /// <param name="programPath">Path of the running program (Environment.ProcessPath).</param>
+    public static string? RunningProgramInBackup(string targetProfile, string backupProfile, string? programPath)
     {
-        if (string.IsNullOrWhiteSpace(programmPfad) || !IsInside(programmPfad, zielProfil) || SameFolder(programmPfad, zielProfil))
+        if (string.IsNullOrWhiteSpace(programPath) || !IsInside(programPath, targetProfile) || SameFolder(programPath, targetProfile))
             return null;
         try
         {
-            var rel = Path.GetRelativePath(Path.GetFullPath(zielProfil), Path.GetFullPath(programmPfad));
-            return Path.Combine(sicherungsProfil, rel);
+            var rel = Path.GetRelativePath(Path.GetFullPath(targetProfile), Path.GetFullPath(programPath));
+            return Path.Combine(backupProfile, rel);
         }
         catch { return null; }
     }
@@ -229,10 +229,10 @@ public static class ProfileExcludes
             return p.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
         }
 
-        var pfad = Normal(path);
-        var basis = Normal(baseDir);
-        return string.Equals(pfad, basis, System.StringComparison.OrdinalIgnoreCase)
-               || pfad.StartsWith(basis + Path.DirectorySeparatorChar, System.StringComparison.OrdinalIgnoreCase);
+        var normalizedPath = Normal(path);
+        var baseFolder = Normal(baseDir);
+        return string.Equals(normalizedPath, baseFolder, System.StringComparison.OrdinalIgnoreCase)
+               || normalizedPath.StartsWith(baseFolder + Path.DirectorySeparatorChar, System.StringComparison.OrdinalIgnoreCase);
     }
 
     /// <summary>

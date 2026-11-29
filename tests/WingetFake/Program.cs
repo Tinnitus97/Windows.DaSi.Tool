@@ -16,41 +16,41 @@ using System.Linq;
 //   show.<Id>.code          (1 = unknown)
 //   install.<Id>.code / install.<Id>.ausgabe                 (0)
 //   install.*.code          for every other Id
-var ordner = Environment.GetEnvironmentVariable("DASI_WINGET_FAKE");
-if (string.IsNullOrEmpty(ordner)) { Console.Error.WriteLine("DASI_WINGET_FAKE fehlt"); return 99; }
+var folder = Environment.GetEnvironmentVariable("DASI_WINGET_FAKE");
+if (string.IsNullOrEmpty(folder)) { Console.Error.WriteLine("DASI_WINGET_FAKE fehlt"); return 99; }
 
-var szenario = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-var datei = Path.Combine(ordner, "scenario.txt");
-if (File.Exists(datei))
-    foreach (var zeile in File.ReadAllLines(datei))
+var scenario = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+var file = Path.Combine(folder, "scenario.txt");
+if (File.Exists(file))
+    foreach (var line in File.ReadAllLines(file))
     {
-        var i = zeile.IndexOf('=');
-        if (i > 0) szenario[zeile[..i].Trim()] = zeile[(i + 1)..].Replace("\\n", "\n");
+        var i = line.IndexOf('=');
+        if (i > 0) scenario[line[..i].Trim()] = line[(i + 1)..].Replace("\\n", "\n");
     }
 
-try { File.AppendAllText(Path.Combine(ordner, "calls.txt"), string.Join(" ", args) + Environment.NewLine); } catch { }
+try { File.AppendAllText(Path.Combine(folder, "calls.txt"), string.Join(" ", args) + Environment.NewLine); } catch { }
 
-string Value(string k, string vorgabe) => szenario.TryGetValue(k, out var v) ? v : vorgabe;
-int Code(string k, int vorgabe) => szenario.TryGetValue(k, out var v) && int.TryParse(v, out var c) ? c : vorgabe;
-string? ValueAfter(string schalter) { var i = Array.IndexOf(args, schalter); return i >= 0 && i + 1 < args.Length ? args[i + 1] : null; }
+string Value(string k, string defaultValue) => scenario.TryGetValue(k, out var v) ? v : defaultValue;
+int Code(string k, int defaultValue) => scenario.TryGetValue(k, out var v) && int.TryParse(v, out var c) ? c : defaultValue;
+string? ValueAfter(string switches) { var i = Array.IndexOf(args, switches); return i >= 0 && i + 1 < args.Length ? args[i + 1] : null; }
 
-var befehl = args.Length == 0 ? "" : args[0];
-switch (befehl)
+var command = args.Length == 0 ? "" : args[0];
+switch (command)
 {
     case "--version":
         Console.WriteLine(Value("version", "v1.12.460"));
         return Code("version.code", 0);
 
     case "source":
-        var was = "source " + (args.Length > 1 ? args[1] : "");
-        System.Threading.Thread.Sleep(Code(was + ".warte", 0));
-        if (was == "source list")
+        var what = "source " + (args.Length > 1 ? args[1] : "");
+        System.Threading.Thread.Sleep(Code(what + ".warte", 0));
+        if (what == "source list")
             Console.WriteLine(Value("source list", "Name   Argument\n-----------------------------------------\nwinget https://cdn.winget.microsoft.com/cache"));
-        return Code(was + ".code", 0);
+        return Code(what + ".code", 0);
 
     case "export":
-        var ziel = ValueAfter("-o");
-        if (ziel is not null && szenario.TryGetValue("export.datei", out var quelle)) File.Copy(quelle, ziel, true);
+        var target = ValueAfter("-o");
+        if (target is not null && scenario.TryGetValue("export.datei", out var source)) File.Copy(source, target, true);
         Console.WriteLine(Value("export.ausgabe", ""));
         return Code("export.code", 0);
 

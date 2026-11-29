@@ -26,13 +26,13 @@ public static class Shortcut
             try
             {
                 ((IPersistFile)link).Load(lnk, 0 /* STGM_READ */);
-                var ziel = new StringBuilder(1024);
-                link.GetPath(ziel, ziel.Capacity, IntPtr.Zero, 0);
-                var ordner = new StringBuilder(1024);
-                link.GetWorkingDirectory(ordner, ordner.Capacity);
-                var symbol = new StringBuilder(1024);
-                link.GetIconLocation(symbol, symbol.Capacity, out var index);
-                return new Content(ziel.ToString(), ordner.ToString(), symbol.ToString(), index, ReadAppId((IPropertyStore)link));
+                var target = new StringBuilder(1024);
+                link.GetPath(target, target.Capacity, IntPtr.Zero, 0);
+                var folder = new StringBuilder(1024);
+                link.GetWorkingDirectory(folder, folder.Capacity);
+                var icon = new StringBuilder(1024);
+                link.GetIconLocation(icon, icon.Capacity, out var index);
+                return new Content(target.ToString(), folder.ToString(), icon.ToString(), index, ReadAppId((IPropertyStore)link));
             }
             finally { Marshal.ReleaseComObject(link); }
         }
@@ -45,7 +45,7 @@ public static class Shortcut
     /// (Firefox and Thunderbird use the hash of their installation folder as
     /// the ID).
     /// </summary>
-    public static bool SetTarget(string lnk, string neuesZiel)
+    public static bool SetTarget(string lnk, string newTarget)
     {
         try
         {
@@ -53,25 +53,25 @@ public static class Shortcut
             try
             {
                 ((IPersistFile)link).Load(lnk, 2 /* STGM_READWRITE */);
-                var altZiel = new StringBuilder(1024);
-                link.GetPath(altZiel, altZiel.Capacity, IntPtr.Zero, 0);
-                var altOrdner = Path.GetDirectoryName(altZiel.ToString()) ?? "";
-                var neuOrdner = Path.GetDirectoryName(neuesZiel) ?? "";
+                var previousTarget = new StringBuilder(1024);
+                link.GetPath(previousTarget, previousTarget.Capacity, IntPtr.Zero, 0);
+                var oldFolder = Path.GetDirectoryName(previousTarget.ToString()) ?? "";
+                var newDir = Path.GetDirectoryName(newTarget) ?? "";
 
-                link.SetPath(neuesZiel);
-                var ordner = new StringBuilder(1024);
-                link.GetWorkingDirectory(ordner, ordner.Capacity);
-                if (ordner.Length == 0 || ProfileExcludes.SameFolder(ordner.ToString(), altOrdner))
-                    link.SetWorkingDirectory(neuOrdner);
-                var symbol = new StringBuilder(1024);
-                link.GetIconLocation(symbol, symbol.Capacity, out var index);
-                if (symbol.Length > 0 && !File.Exists(Environment.ExpandEnvironmentVariables(symbol.ToString())))
-                    link.SetIconLocation(Path.Combine(neuOrdner, Path.GetFileName(symbol.ToString())) is var s && File.Exists(s) ? s : neuesZiel, index);
+                link.SetPath(newTarget);
+                var folder = new StringBuilder(1024);
+                link.GetWorkingDirectory(folder, folder.Capacity);
+                if (folder.Length == 0 || ProfileExcludes.SameFolder(folder.ToString(), oldFolder))
+                    link.SetWorkingDirectory(newDir);
+                var icon = new StringBuilder(1024);
+                link.GetIconLocation(icon, icon.Capacity, out var index);
+                if (icon.Length > 0 && !File.Exists(Environment.ExpandEnvironmentVariables(icon.ToString())))
+                    link.SetIconLocation(Path.Combine(newDir, Path.GetFileName(icon.ToString())) is var s && File.Exists(s) ? s : newTarget, index);
 
                 var store = (IPropertyStore)link;
-                if (ReadAppId(store) is { } id && altOrdner.Length > 0
-                    && id.Equals(MozillaProfile.InstallHash(altOrdner), StringComparison.OrdinalIgnoreCase))
-                    SetAppId(store, MozillaProfile.InstallHash(MozillaProfile.RealPath(neuOrdner)));
+                if (ReadAppId(store) is { } id && oldFolder.Length > 0
+                    && id.Equals(MozillaProfile.InstallHash(oldFolder), StringComparison.OrdinalIgnoreCase))
+                    SetAppId(store, MozillaProfile.InstallHash(MozillaProfile.RealPath(newDir)));
 
                 ((IPersistFile)link).Save(lnk, true);
                 return true;
@@ -88,36 +88,36 @@ public static class Shortcut
 
     private static string? ReadAppId(IPropertyStore store)
     {
-        var wert = new PROPVARIANT();
+        var regValue = new PROPVARIANT();
         try
         {
-            store.GetValue(ref AppIdKey, out wert);
-            return wert.vt == VT_LPWSTR && wert.p != IntPtr.Zero ? Marshal.PtrToStringUni(wert.p) : null;
+            store.GetValue(ref AppIdKey, out regValue);
+            return regValue.vt == VT_LPWSTR && regValue.p != IntPtr.Zero ? Marshal.PtrToStringUni(regValue.p) : null;
         }
         catch { return null; }
-        finally { PropVariantClear(ref wert); }
+        finally { PropVariantClear(ref regValue); }
     }
 
     private static void SetAppId(IPropertyStore store, string id)
     {
-        var wert = new PROPVARIANT { vt = VT_LPWSTR, p = Marshal.StringToCoTaskMemUni(id) };
+        var regValue = new PROPVARIANT { vt = VT_LPWSTR, p = Marshal.StringToCoTaskMemUni(id) };
         try
         {
-            store.SetValue(ref AppIdKey, ref wert);
+            store.SetValue(ref AppIdKey, ref regValue);
             store.Commit();
         }
-        finally { PropVariantClear(ref wert); }
+        finally { PropVariantClear(ref regValue); }
     }
 
     /// <summary>Tests only: create a shortcut.</summary>
-    internal static void Create(string lnk, string ziel, string? appId = null)
+    internal static void Create(string lnk, string target, string? appId = null)
     {
         var link = (IShellLinkW)new CShellLink();
         try
         {
-            link.SetPath(ziel);
-            link.SetWorkingDirectory(Path.GetDirectoryName(ziel) ?? "");
-            link.SetIconLocation(ziel, 0);
+            link.SetPath(target);
+            link.SetWorkingDirectory(Path.GetDirectoryName(target) ?? "");
+            link.SetIconLocation(target, 0);
             if (appId is not null) SetAppId((IPropertyStore)link, appId);
             ((IPersistFile)link).Save(lnk, true);
         }

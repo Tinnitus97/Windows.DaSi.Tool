@@ -50,15 +50,15 @@ public static class WingetErrors
         => code is IndexTooNew or IndexCorrupt or SourcesCorrupt or SourceDataMissing;
 
     /// <summary>Also recognizable from the output - in case an exit code is missing or wrong.</summary>
-    public static bool SourceBroken(int code, string? ausgabe)
+    public static bool SourceBroken(int code, string? output)
     {
         if (SourceBroken(code)) return true;
-        if (string.IsNullOrEmpty(ausgabe)) return false;
-        return ausgabe.Contains("0x8a150009", StringComparison.OrdinalIgnoreCase)
-               || ausgabe.Contains("0x8a15000a", StringComparison.OrdinalIgnoreCase)
-               || ausgabe.Contains("0x8a15000b", StringComparison.OrdinalIgnoreCase)
-               || ausgabe.Contains("0x8a15000f", StringComparison.OrdinalIgnoreCase)
-               || ausgabe.Contains("higher schema version", StringComparison.OrdinalIgnoreCase);
+        if (string.IsNullOrEmpty(output)) return false;
+        return output.Contains("0x8a150009", StringComparison.OrdinalIgnoreCase)
+               || output.Contains("0x8a15000a", StringComparison.OrdinalIgnoreCase)
+               || output.Contains("0x8a15000b", StringComparison.OrdinalIgnoreCase)
+               || output.Contains("0x8a15000f", StringComparison.OrdinalIgnoreCase)
+               || output.Contains("higher schema version", StringComparison.OrdinalIgnoreCase);
     }
 
     /// <summary>"0x8A150009" - the form used in the documentation and in search engines.</summary>
@@ -91,7 +91,7 @@ public static class WingetErrors
     private static readonly Regex ProgressBar = new(@"[█▒▓░]{3,}", RegexOptions.CultureInvariant);
 
     /// <summary>
-    /// The last <paramref name="zeilen"/> meaningful lines of the output, joined
+    /// The last <paramref name="lines"/> meaningful lines of the output, joined
     /// with " | ".
     ///
     /// The raw output contains the progress spinner ("-", "\", "|", "/") and
@@ -99,22 +99,22 @@ public static class WingetErrors
     /// Unfiltered, the log showed only "-" and a line full of spaces instead of
     /// the actual message.
     /// </summary>
-    public static string LastMessage(string? ausgabe, int zeilen = 2)
+    public static string LastMessage(string? output, int lines = 2)
     {
-        if (string.IsNullOrEmpty(ausgabe)) return "";
-        var sauber = new List<string>();
-        foreach (var roh in ausgabe.Split('\n'))
+        if (string.IsNullOrEmpty(output)) return "";
+        var clean = new List<string>();
+        foreach (var raw in output.Split('\n'))
         {
             // What follows the last carriage return is what a console would show in
             // the end.
-            var teile = roh.Split('\r').Select(t => t.Trim()).Where(t => t.Length > 0).ToList();
-            var zeile = teile.Count > 0 ? teile[^1] : "";
+            var parts = raw.Split('\r').Select(t => t.Trim()).Where(t => t.Length > 0).ToList();
+            var line = parts.Count > 0 ? parts[^1] : "";
             // Backspaces are dropped, other control characters (tab) become spaces.
-            zeile = new string(zeile.Where(c => c != '\b').Select(c => char.IsControl(c) ? ' ' : c).ToArray()).Trim();
-            if (zeile.Length == 0 || SpinnerOnly.IsMatch(zeile) || ProgressBar.IsMatch(zeile)) continue;
-            sauber.Add(zeile);
+            line = new string(line.Where(c => c != '\b').Select(c => char.IsControl(c) ? ' ' : c).ToArray()).Trim();
+            if (line.Length == 0 || SpinnerOnly.IsMatch(line) || ProgressBar.IsMatch(line)) continue;
+            clean.Add(line);
         }
-        return string.Join(" | ", sauber.TakeLast(Math.Max(1, zeilen)));
+        return string.Join(" | ", clean.TakeLast(Math.Max(1, lines)));
     }
 
     // ------------------------------------------------------------ Which winget.exe?
@@ -124,13 +124,13 @@ public static class WingetErrors
         new(@"^Microsoft\.DesktopAppInstaller_(\d+(?:\.\d+){1,3})_", RegexOptions.CultureInvariant | RegexOptions.IgnoreCase);
 
     /// <summary>The version in the name of an App Installer folder, otherwise null.</summary>
-    public static Version? FolderVersion(string ordner)
+    public static Version? FolderVersion(string folder)
     {
         // Last part of the path - done by hand, so "\\" counts as a separator in
         // the Linux test environment as well.
-        var name = ordner.TrimEnd('\\', '/');
-        var schnitt = name.LastIndexOfAny(new[] { '\\', '/' });
-        if (schnitt >= 0) name = name[(schnitt + 1)..];
+        var name = folder.TrimEnd('\\', '/');
+        var cut = name.LastIndexOfAny(new[] { '\\', '/' });
+        if (cut >= 0) name = name[(cut + 1)..];
         var m = PackageFolder.Match(name);
         return m.Success && Version.TryParse(m.Groups[1].Value, out var v) ? v : null;
     }
@@ -142,8 +142,8 @@ public static class WingetErrors
     /// and an ancient App Installer came before the current one. It no longer
     /// works with today's package sources.
     /// </summary>
-    public static List<string> NewestFirst(IEnumerable<string> ordner)
-        => ordner.OrderByDescending(o => FolderVersion(o) ?? new Version(0, 0))
+    public static List<string> NewestFirst(IEnumerable<string> folder)
+        => folder.OrderByDescending(o => FolderVersion(o) ?? new Version(0, 0))
                  .ThenByDescending(o => o, StringComparer.OrdinalIgnoreCase)
                  .ToList();
 }

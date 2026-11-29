@@ -33,25 +33,25 @@ public static class ProfilePaths
     public static string? MapIntoProfile(string? original, string? originalProfile, string targetProfile)
     {
         if (string.IsNullOrWhiteSpace(original) || string.IsNullOrWhiteSpace(targetProfile)) return null;
-        var pfad = Win(original.Trim());
+        var path = Win(original.Trim());
 
         string? rest = null;
         if (!string.IsNullOrWhiteSpace(originalProfile))
         {
-            var profil = Win(originalProfile.Trim()).TrimEnd('\\');
-            if (pfad.StartsWith(profil + "\\", StringComparison.OrdinalIgnoreCase))
-                rest = pfad[(profil.Length + 1)..];
+            var profile = Win(originalProfile.Trim()).TrimEnd('\\');
+            if (path.StartsWith(profile + "\\", StringComparison.OrdinalIgnoreCase))
+                rest = path[(profile.Length + 1)..];
         }
         if (rest is null)
         {
-            var m = UnderUsers.Match(pfad);
+            var m = UnderUsers.Match(path);
             if (m.Success) rest = m.Groups[1].Value;
         }
         if (string.IsNullOrEmpty(rest)) return null;
 
         // Join with the target profile's separator - "\" on Windows.
-        char trenner = targetProfile.Contains('\\') || !targetProfile.Contains('/') ? '\\' : '/';
-        return targetProfile.TrimEnd('\\', '/') + trenner + rest.Replace('\\', trenner);
+        char separator = targetProfile.Contains('\\') || !targetProfile.Contains('/') ? '\\' : '/';
+        return targetProfile.TrimEnd('\\', '/') + separator + rest.Replace('\\', separator);
     }
 
     private static string Win(string p) => p.Replace('/', '\\');

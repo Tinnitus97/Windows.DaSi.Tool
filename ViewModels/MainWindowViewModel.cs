@@ -159,18 +159,18 @@ public partial class MainWindowViewModel : ObservableObject
     {
         get
         {
-            var basis = string.IsNullOrWhiteSpace(_targetBase) ? @"G:\" : _targetBase;
-            var beispiel = !IsRestoreMode && OwnBackupFolder && !string.IsNullOrWhiteSpace(BackupPath)
+            var baseFolder = string.IsNullOrWhiteSpace(_targetBase) ? @"G:\" : _targetBase;
+            var sample = !IsRestoreMode && OwnBackupFolder && !string.IsNullOrWhiteSpace(BackupPath)
                 ? BackupPath
-                : BackupTarget.Resolve(basis, true, Environment.MachineName, DateTime.Now);
-            if (OwnBackupFolder && BackupTarget.IsBackupFolder(beispiel))
-                return Tr($"Gesichert wird in die vorhandene Sicherung - sie wird aktualisiert:\n{beispiel}\n\nAbschalten, um direkt in das gewählte Ziel zu sichern.",
-                          $"The backup goes into the existing backup and updates it:\n{beispiel}\n\nTurn off to back up directly into the chosen target.");
+                : BackupTarget.Resolve(baseFolder, true, Environment.MachineName, DateTime.Now);
+            if (OwnBackupFolder && BackupTarget.IsBackupFolder(sample))
+                return Tr($"Gesichert wird in die vorhandene Sicherung - sie wird aktualisiert:\n{sample}\n\nAbschalten, um direkt in das gewählte Ziel zu sichern.",
+                          $"The backup goes into the existing backup and updates it:\n{sample}\n\nTurn off to back up directly into the chosen target.");
             return OwnBackupFolder
-                ? Tr($"Beim Sichern wird ein Ordner je Rechner und Tag angelegt:\n{beispiel}\n\nGibt es ihn schon, wird die Sicherung darin aktualisiert. Abschalten, um direkt in das gewählte Ziel zu sichern.",
-                     $"When backing up, a folder per computer and day is created:\n{beispiel}\n\nIf it already exists, the backup in it is updated. Turn off to back up directly into the chosen target.")
-                : Tr($"Gesichert wird direkt in das gewählte Ziel.\n\nEinschalten, um je Sicherung einen eigenen Ordner anzulegen, z. B.:\n{beispiel}",
-                     $"The backup goes directly into the chosen target.\n\nTurn on to create a separate folder per backup, e.g.:\n{beispiel}");
+                ? Tr($"Beim Sichern wird ein Ordner je Rechner und Tag angelegt:\n{sample}\n\nGibt es ihn schon, wird die Sicherung darin aktualisiert. Abschalten, um direkt in das gewählte Ziel zu sichern.",
+                     $"When backing up, a folder per computer and day is created:\n{sample}\n\nIf it already exists, the backup in it is updated. Turn off to back up directly into the chosen target.")
+                : Tr($"Gesichert wird direkt in das gewählte Ziel.\n\nEinschalten, um je Sicherung einen eigenen Ordner anzulegen, z. B.:\n{sample}",
+                     $"The backup goes directly into the chosen target.\n\nTurn on to create a separate folder per backup, e.g.:\n{sample}");
         }
     }
 
@@ -192,9 +192,9 @@ public partial class MainWindowViewModel : ObservableObject
     /// </summary>
     private string _targetBase = "";
 
-    private void SetTarget(string basis)
+    private void SetTarget(string baseFolder)
     {
-        _targetBase = basis;
+        _targetBase = baseFolder;
         ShowTarget();
     }
 
@@ -467,26 +467,26 @@ public partial class MainWindowViewModel : ObservableObject
         _drivePicking = true;
         try
         {
-            var eintraege = IsRestoreMode ? DriveFolders.InBackup(BackupPath)
+            var entries = IsRestoreMode ? DriveFolders.InBackup(BackupPath)
                                           : DriveFolders.ListFolders(DriveFolders.Root, BackupPath);
-            var vorher = _driveFoldersChosen.Select(e => e.Name).ToList();
-            List<DriveFolders.Entry>? wahl = null;
-            if (PickDriveFolders is not null) wahl = await PickDriveFolders(eintraege, IsRestoreMode, vorher);
-            else if (GetMainWindow() is { } win) wahl = await FolderSelectionDialog.Show(win, eintraege, IsRestoreMode, vorher);
-            if (wahl is null)
+            var before = _driveFoldersChosen.Select(e => e.Name).ToList();
+            List<DriveFolders.Entry>? picked = null;
+            if (PickDriveFolders is not null) picked = await PickDriveFolders(entries, IsRestoreMode, before);
+            else if (GetMainWindow() is { } win) picked = await FolderSelectionDialog.Show(win, entries, IsRestoreMode, before);
+            if (picked is null)
             {
                 if (_driveFoldersChosen.Count == 0) SelDrive = false;
                 return;
             }
-            _driveFoldersChosen = wahl;
-            if (wahl.Count == 0) { SelDrive = false; return; }
+            _driveFoldersChosen = picked;
+            if (picked.Count == 0) { SelDrive = false; return; }
             SelDrive = true;
-            var namen = string.Join(", ", wahl.Select(e => e.Name));
+            var names = string.Join(", ", picked.Select(e => e.Name));
             Log(IsRestoreMode
-                ? Tr($"[INFO] Vorgemerkt - Ordner nach {DriveFolders.Root}: {namen}. Zurückgeschrieben wird mit \"Ausgewählte Aktionen starten\".",
-                     $"[INFO] Selected - folders to {DriveFolders.Root}: {namen}. They are written back with \"Start selected actions\".")
-                : Tr($"[INFO] Vorgemerkt - Ordner unter {DriveFolders.Root}: {namen}. Gesichert wird mit \"Ausgewählte Aktionen starten\".",
-                     $"[INFO] Selected - folders under {DriveFolders.Root}: {namen}. They are backed up with \"Start selected actions\"."));
+                ? Tr($"[INFO] Vorgemerkt - Ordner nach {DriveFolders.Root}: {names}. Zurückgeschrieben wird mit \"Ausgewählte Aktionen starten\".",
+                     $"[INFO] Selected - folders to {DriveFolders.Root}: {names}. They are written back with \"Start selected actions\".")
+                : Tr($"[INFO] Vorgemerkt - Ordner unter {DriveFolders.Root}: {names}. Gesichert wird mit \"Ausgewählte Aktionen starten\".",
+                     $"[INFO] Selected - folders under {DriveFolders.Root}: {names}. They are backed up with \"Start selected actions\"."));
         }
         finally
         {
@@ -570,16 +570,16 @@ public partial class MainWindowViewModel : ObservableObject
     /// <summary>Re-evaluates all items and unchecks the locked ones.</summary>
     private void CheckAvailability()
     {
-        var sicherung = IsRestoreMode ? AppCatalog.ForRestore(BackupPath) : null;
+        var backup = IsRestoreMode ? AppCatalog.ForRestore(BackupPath) : null;
         foreach (var p in Enum.GetValues<BackupItem>())
-            _blocked[p] = sicherung is not null ? sicherung[p] : AppCatalog.ForBackup(p, SourcePath);
+            _blocked[p] = backup is not null ? backup[p] : AppCatalog.ForBackup(p, SourcePath);
 
         // Which Opera editions exist where we are reading right now?
-        var operaOrt = IsRestoreMode
+        var operaLocation = IsRestoreMode
             ? (string.IsNullOrWhiteSpace(BackupPath) ? null : Path.Combine(BackupPath, AppCatalog.Opera.BackupFolder))
             : (string.IsNullOrWhiteSpace(SourcePath) ? null : AppCatalog.PathIn(SourcePath, AppCatalog.Opera.Rel));
-        var funde = operaOrt is null ? new System.Collections.Generic.List<string>() : AppCatalog.Opera.Variants(operaOrt);
-        _operaFinds = funde.Count == 0 ? null : string.Join(", ", funde.Select(AppCatalog.Opera.DisplayName));
+        var finds = operaLocation is null ? new System.Collections.Generic.List<string>() : AppCatalog.Opera.Variants(operaLocation);
+        _operaFinds = finds.Count == 0 ? null : string.Join(", ", finds.Select(AppCatalog.Opera.DisplayName));
 
         // Design & Desktop: which parts are in the backup? When backing up, all of
         // them exist. If that changes (mode, another backup), the parts go back to
@@ -687,13 +687,13 @@ public partial class MainWindowViewModel : ObservableObject
     partial void OnPartScreenshotChanged(bool value) => PartChanged(value);
 
     /// <summary>A part checked: the item too. The last one unchecked: the item off.</summary>
-    private void PartChanged(bool an)
+    private void PartChanged(bool on)
     {
         if (_settingParts) return;
         _settingParts = true;
         try
         {
-            if (an) SelDesignDesktop = true;
+            if (on) SelDesignDesktop = true;
             else if (!PartDesign && !PartIcons && !PartScreenshot) SelDesignDesktop = false;
         }
         finally { _settingParts = false; }
@@ -707,10 +707,10 @@ public partial class MainWindowViewModel : ObservableObject
 
     private void SetParts((bool Design, bool Icons, bool Screenshot) t)
     {
-        var vorher = _settingParts;
+        var before = _settingParts;
         _settingParts = true;
         try { PartDesign = t.Design; PartIcons = t.Icons; PartScreenshot = t.Screenshot; }
-        finally { _settingParts = vorher; }
+        finally { _settingParts = before; }
     }
 
     public string TgPartDesign => Tr("Design", "Design");
@@ -736,9 +736,9 @@ public partial class MainWindowViewModel : ObservableObject
     private void ApplyPartDefaults()
     {
         var design = IsAvailable(BackupItem.Design);
-        var stand = (IsRestoreMode, design, _hasIcons, _hasScreenshot);
-        if (_partsState == stand) return;
-        _partsState = stand;
+        var state = (IsRestoreMode, design, _hasIcons, _hasScreenshot);
+        if (_partsState == state) return;
+        _partsState = state;
         _partsDefault = (design, _hasIcons, IsRestoreMode && _hasScreenshot && !_hasIcons);
         if (SelDesignDesktop) SetParts(_partsDefault);
     }
@@ -969,7 +969,7 @@ public partial class MainWindowViewModel : ObservableObject
             var relPaths = SelectedProfileRelPaths();
             var restoreSubdirs = SelectedBackupSubdirs(); // restore only
             // Folders under C:\: for a backup the folders themselves, for a restore their copy in the backup.
-            var laufwerk = SelDrive ? _driveFoldersChosen.Select(e => e.Path).ToList() : new List<string>();
+            var drive = SelDrive ? _driveFoldersChosen.Select(e => e.Path).ToList() : new List<string>();
 
             var (dataSize, free) = await Task.Run(() =>
             {
@@ -997,16 +997,16 @@ public partial class MainWindowViewModel : ObservableObject
                     // Without the profile: AppData and cloud folders from the backup on their own.
                     if (!selUser)
                     {
-                        var profilSicherung = System.IO.Path.Combine(backupPath, "Benutzerprofil");
-                        var appData = System.IO.Path.Combine(profilSicherung, "AppData");
+                        var profileBackup = System.IO.Path.Combine(backupPath, "Benutzerprofil");
+                        var appData = System.IO.Path.Combine(profileBackup, "AppData");
                         if (selAppData && System.IO.Directory.Exists(appData))
                             size += SystemHelpers.GetDirectorySize(appData, ct: ct);
                         if (selCloud)
-                            foreach (var cloud in CloudProviders.Detect(profilSicherung))
+                            foreach (var cloud in CloudProviders.Detect(profileBackup))
                                 size += SystemHelpers.GetDirectorySize(cloud.Path, ct: ct);
                     }
-                    foreach (var ordner in laufwerk)
-                        if (System.IO.Directory.Exists(ordner)) size += SystemHelpers.GetDirectorySize(ordner, ct: ct);
+                    foreach (var folder in drive)
+                        if (System.IO.Directory.Exists(folder)) size += SystemHelpers.GetDirectorySize(folder, ct: ct);
                     var restoreTarget = string.IsNullOrWhiteSpace(sourcePath) ? backupPath : sourcePath;
                     return (size, SystemHelpers.GetFreeSpace(restoreTarget));
                 }
@@ -1039,8 +1039,8 @@ public partial class MainWindowViewModel : ObservableObject
                                 size += SystemHelpers.GetDirectorySize(full, ct: ct);
                         }
                     }
-                    foreach (var ordner in laufwerk)
-                        if (System.IO.Directory.Exists(ordner)) size += SystemHelpers.GetDirectorySize(ordner, ct: ct);
+                    foreach (var folder in drive)
+                        if (System.IO.Directory.Exists(folder)) size += SystemHelpers.GetDirectorySize(folder, ct: ct);
                     return (size, SystemHelpers.GetFreeSpace(backupPath));
                 }
             }, ct);
@@ -1197,50 +1197,50 @@ public partial class MainWindowViewModel : ObservableObject
         // written back. This used to search the target profile; on a fresh
         // computer it has no cloud folders yet, and the prompt said "none
         // detected" while OneDrive was about to be restored.
-        var ort = IsRestoreMode ? Path.Combine(BackupPath, "Benutzerprofil") : SourcePath;
-        var gefunden = CloudProviders.Detect(ort);
-        var liste = gefunden.Count > 0
-            ? CloudProviders.Summarize(gefunden)
+        var location = IsRestoreMode ? Path.Combine(BackupPath, "Benutzerprofil") : SourcePath;
+        var found = CloudProviders.Detect(location);
+        var list = found.Count > 0
+            ? CloudProviders.Summarize(found)
             : Tr("keine erkannt", "none detected");
 
         // The real folder name makes it easier to see what is about to happen.
-        var beispielName = gefunden.Count > 0 ? Path.GetFileName(gefunden[0].Path) : "OneDrive";
-        var beispiel = CloudProviders.RestoredFolderName(beispielName);
+        var sampleName = found.Count > 0 ? Path.GetFileName(found[0].Path) : "OneDrive";
+        var sample = CloudProviders.RestoredFolderName(sampleName);
 
-        var frage = IsRestoreMode
-            ? Tr($"Cloud-Anbieter in der Sicherung: {liste}\n\n"
+        var question = IsRestoreMode
+            ? Tr($"Cloud-Anbieter in der Sicherung: {list}\n\n"
                  + "Die Cloud-Ordner werden NICHT in die laufenden Cloud-Ordner zurückgeschrieben, sondern "
-                 + $"daneben: \"{beispielName}\" landet in \"{beispiel}\". So lädt der Cloud-Client nichts "
+                 + $"daneben: \"{sampleName}\" landet in \"{sample}\". So lädt der Cloud-Client nichts "
                  + "doppelt hoch, und in geteilten Ordnern entstehen keine Konflikte. Was noch fehlt, lässt "
                  + "sich danach in Ruhe vergleichen und von Hand übernehmen.\n\n"
                  + "Das Zurückschreiben dauert entsprechend lange. Oft reicht es, den Cloud-Client auf dem "
                  + "neuen Rechner neu anzumelden - er holt die Daten dann selbst.\n\nTrotzdem fortfahren?",
-                 $"Cloud providers in the backup: {liste}\n\n"
+                 $"Cloud providers in the backup: {list}\n\n"
                  + "The cloud folders are NOT restored into the live cloud folders but next to them: "
-                 + $"\"{beispielName}\" goes to \"{beispiel}\". This way the cloud client does not upload "
+                 + $"\"{sampleName}\" goes to \"{sample}\". This way the cloud client does not upload "
                  + "anything twice and shared folders do not get conflicts. Anything still missing can be "
                  + "compared and copied over by hand afterwards.\n\n"
                  + "Restoring takes correspondingly long. Often it is enough to sign in to the cloud client "
                  + "on the new machine - it then fetches the data itself.\n\nContinue anyway?")
-            : Tr($"Erkannte Cloud-Anbieter: {liste}\n\n"
+            : Tr($"Erkannte Cloud-Anbieter: {list}\n\n"
                  + "Das Mitsichern dauert sehr lange. Dateien, die nur online liegen, werden dabei "
                  + "vollständig heruntergeladen - das Backup kann dadurch um ein Vielfaches größer "
                  + "werden, als die Anzeige im Explorer vermuten lässt.\n\n"
                  + "Beim späteren Zurückschreiben landen sie neben den Cloud-Ordnern "
-                 + $"(\"{beispielName}\" -> \"{beispiel}\"), damit der Cloud-Client nichts doppelt "
+                 + $"(\"{sampleName}\" -> \"{sample}\"), damit der Cloud-Client nichts doppelt "
                  + "hochlädt.\n\nTrotzdem mitsichern?",
-                 $"Detected cloud providers: {liste}\n\n"
+                 $"Detected cloud providers: {list}\n\n"
                  + "Including them takes a very long time. Files that exist only online are downloaded "
                  + "in full - the backup can therefore become many times larger than Explorer suggests.\n\n"
                  + "When restored later, they go next to the cloud folders "
-                 + $"(\"{beispielName}\" -> \"{beispiel}\"), so the cloud client does not upload "
+                 + $"(\"{sampleName}\" -> \"{sample}\"), so the cloud client does not upload "
                  + "anything twice.\n\nInclude them anyway?");
 
-        var weiter = await ShowYesNo(Tr("Cloud-Ordner", "Cloud folders"), frage);
-        if (!weiter)
+        var goOn = await ShowYesNo(Tr("Cloud-Ordner", "Cloud folders"), question);
+        if (!goOn)
             Log(Tr("[INFO] Start abgebrochen - Cloud-Ordner wurden nicht bestätigt.",
                    "[INFO] Start cancelled - cloud folders were not confirmed."));
-        return weiter;
+        return goOn;
     }
 
     /// <summary>
@@ -1250,7 +1250,7 @@ public partial class MainWindowViewModel : ObservableObject
     /// </summary>
     private async Task<bool> ConfirmAppDataRestoreAsync()
     {
-        var weiter = await ShowYesNo(
+        var goOn = await ShowYesNo(
             Tr("AppData wiederherstellen", "Restore AppData"),
             Tr("AppData wird zurückgeschrieben.\n\n"
                + "ACHTUNG: In AppData liegen Einstellungen, die an den Rechner gebunden sind - "
@@ -1267,10 +1267,10 @@ public partial class MainWindowViewModel : ObservableObject
                + "Close all programs first. Files that are in use will be skipped.\n\n"
                + "Really restore AppData?"));
 
-        if (!weiter)
+        if (!goOn)
             Log(Tr("[INFO] Start abgebrochen - AppData-Wiederherstellung wurde nicht bestätigt.",
                    "[INFO] Start cancelled - AppData restore was not confirmed."));
-        return weiter;
+        return goOn;
     }
 
     /// <summary>
@@ -1290,31 +1290,31 @@ public partial class MainWindowViewModel : ObservableObject
         UiEnabled = false;
         try
         {
-            var stand = await _winget.CheckReadinessAsync();
-            if (stand.Ready) return true;
+            var state = await _winget.CheckReadinessAsync();
+            if (state.Ready) return true;
 
-            Log(Tr($"[FEHLER] winget ist nicht einsatzbereit: {stand.Problem}",
-                   $"[ERROR] winget is not ready: {stand.Problem}"));
+            Log(Tr($"[FEHLER] winget ist nicht einsatzbereit: {state.Problem}",
+                   $"[ERROR] winget is not ready: {state.Problem}"));
 
-            var andere = tasks.Count(t => t is not ("Export-Winget" or "Import-Winget"));
-            if (andere == 0)
+            var others = tasks.Count(t => t is not ("Export-Winget" or "Import-Winget"));
+            if (others == 0)
             {
                 await ShowInfo(Tr("winget nicht einsatzbereit", "winget not ready"),
-                               stand.Problem + "\n\n" + stand.Hint);
+                               state.Problem + "\n\n" + state.Hint);
                 return false;
             }
 
-            var ohne = await ShowYesNo(
+            var without = await ShowYesNo(
                 Tr("winget nicht einsatzbereit", "winget not ready"),
-                stand.Problem + "\n\n" + stand.Hint + "\n\n" +
-                Tr((andere == 1 ? "Die übrige Aktion ist davon nicht betroffen."
-                                : $"Die übrigen {andere} Aktionen sind davon nicht betroffen.")
+                state.Problem + "\n\n" + state.Hint + "\n\n" +
+                Tr((others == 1 ? "Die übrige Aktion ist davon nicht betroffen."
+                                : $"Die übrigen {others} Aktionen sind davon nicht betroffen.")
                    + "\n\nOhne den winget-Schritt fortfahren?",
-                   (andere == 1 ? "The remaining action is not affected."
-                                : $"The remaining {andere} actions are not affected.")
+                   (others == 1 ? "The remaining action is not affected."
+                                : $"The remaining {others} actions are not affected.")
                    + "\n\nContinue without the winget step?"));
 
-            if (!ohne)
+            if (!without)
             {
                 Log(Tr("[INFO] Start abgebrochen.", "[INFO] Start cancelled."));
                 return false;
@@ -1454,13 +1454,13 @@ public partial class MainWindowViewModel : ObservableObject
             // Into an existing backup: it is updated (the profile mirrored with
             // /MIR). If it evidently comes from another computer, that computer's
             // state would be lost - ask first.
-            var vonRechner = BackupTarget.MachineOf(_runTarget);
-            if (vonRechner is not null
-                && !string.Equals(vonRechner, BackupTarget.SafeMachineName(Environment.MachineName), StringComparison.OrdinalIgnoreCase)
+            var fromComputer = BackupTarget.MachineOf(_runTarget);
+            if (fromComputer is not null
+                && !string.Equals(fromComputer, BackupTarget.SafeMachineName(Environment.MachineName), StringComparison.OrdinalIgnoreCase)
                 && !await ShowYesNo(Tr("Sicherung eines anderen Rechners", "Backup of another computer"),
-                    Tr($"Der gewählte Ordner enthält die Sicherung des Rechners \"{vonRechner}\":\n{_runTarget}\n\n"
+                    Tr($"Der gewählte Ordner enthält die Sicherung des Rechners \"{fromComputer}\":\n{_runTarget}\n\n"
                        + "Wird hineingesichert, wird sie mit diesem Rechner abgeglichen - was es hier nicht gibt, wird dort gelöscht.\n\nTrotzdem in diesen Ordner sichern?",
-                       $"The selected folder contains the backup of the computer \"{vonRechner}\":\n{_runTarget}\n\n"
+                       $"The selected folder contains the backup of the computer \"{fromComputer}\":\n{_runTarget}\n\n"
                        + "Backing up into it syncs it with this computer - anything that does not exist here is deleted there.\n\nBack up into this folder anyway?")))
             {
                 Log(Tr("[INFO] Start abgebrochen - bitte ein anderes Ziel wählen.",
@@ -1727,14 +1727,14 @@ public partial class MainWindowViewModel : ObservableObject
                 sb.AppendLine($"{mark} {FriendlyAction(action)}");
             }
             sb.AppendLine("========================================");
-            string? ablauf;
-            lock (_logLock) ablauf = _runLog?.ToString();
-            if (!string.IsNullOrEmpty(ablauf))
+            string? sequence;
+            lock (_logLock) sequence = _runLog?.ToString();
+            if (!string.IsNullOrEmpty(sequence))
             {
                 sb.AppendLine();
                 sb.AppendLine(Tr("Ablauf", "Details"));
                 sb.AppendLine("========================================");
-                sb.Append(ablauf.TrimStart('\r', '\n'));
+                sb.Append(sequence.TrimStart('\r', '\n'));
             }
 
             File.WriteAllText(path, sb.ToString(), new System.Text.UTF8Encoding(true));
@@ -1827,7 +1827,7 @@ public partial class MainWindowViewModel : ObservableObject
 
         if (win is not null)
         {
-            var frage = Tr(
+            var question = Tr(
                 $"Version {entry.Version} herunterladen und die laufende Fassung {VersionString} ersetzen?\n\n" +
                 $"Datei: {current}\n\n" +
                 "Das Programm wird dabei beendet und danach neu gestartet.",
@@ -1835,7 +1835,7 @@ public partial class MainWindowViewModel : ObservableObject
                 $"File: {current}\n\n" +
                 "The program will close and restart afterwards.");
 
-            if (!await MessageBox.ShowYesNo(win, Tr("Programm aktualisieren", "Update program"), frage))
+            if (!await MessageBox.ShowYesNo(win, Tr("Programm aktualisieren", "Update program"), question))
             {
                 Log(Tr("Abgebrochen.", "Cancelled."));
                 return;
@@ -1847,25 +1847,25 @@ public partial class MainWindowViewModel : ObservableObject
             UiEnabled = false;
             Log(Tr($"Lade Version {entry.Version}...", $"Downloading version {entry.Version}..."));
 
-            var ziel = Path.Combine(UpdateService.WorkFolder, "WindowsDaSiTool.exe");
-            var ergebnis = await UpdateService.DownloadAsync(
-                entry.Url, entry.Sha256, ziel, System.Threading.CancellationToken.None);
+            var target = Path.Combine(UpdateService.WorkFolder, "WindowsDaSiTool.exe");
+            var outcome = await UpdateService.DownloadAsync(
+                entry.Url, entry.Sha256, target, System.Threading.CancellationToken.None);
 
-            if (!ergebnis.Success)
+            if (!outcome.Success)
             {
-                Log(Tr($"[FEHLER] Download fehlgeschlagen: {ergebnis.Error}",
-                       $"[ERROR] Download failed: {ergebnis.Error}"));
+                Log(Tr($"[FEHLER] Download fehlgeschlagen: {outcome.Error}",
+                       $"[ERROR] Download failed: {outcome.Error}"));
                 if (win is not null)
                     await MessageBox.ShowInfo(win, Tr("Download fehlgeschlagen", "Download failed"),
-                                              ergebnis.Error ?? "");
+                                              outcome.Error ?? "");
                 return;
             }
 
-            Log(Tr($"Geladen ({ergebnis.Bytes / 1024 / 1024} MB), Prüfsumme stimmt. Wird ersetzt...",
-                   $"Downloaded ({ergebnis.Bytes / 1024 / 1024} MB), checksum matches. Replacing..."));
+            Log(Tr($"Geladen ({outcome.Bytes / 1024 / 1024} MB), Prüfsumme stimmt. Wird ersetzt...",
+                   $"Downloaded ({outcome.Bytes / 1024 / 1024} MB), checksum matches. Replacing..."));
 
-            var skript = UpdateService.WriteUpdateScript(ziel, current);
-            UpdateService.StartUpdateScript(skript, ziel, current);
+            var script = UpdateService.WriteUpdateScript(target, current);
+            UpdateService.StartUpdateScript(script, target, current);
 
             GetMainWindow()?.Close();
         }

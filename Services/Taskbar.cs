@@ -45,20 +45,20 @@ public static class Taskbar
     /// <summary>The folder of the pinned shortcuts, relative to the profile.</summary>
     public const string PinRel = @"AppData\Roaming\Microsoft\Internet Explorer\Quick Launch\User Pinned\TaskBar";
 
-    public static string PinFolder(string profil) => AppCatalog.PathIn(profil, PinRel);
+    public static string PinFolder(string profile) => AppCatalog.PathIn(profile, PinRel);
 
     /// <summary>Desktop-Symbole\Taskleiste in the backup.</summary>
-    public static string BackupFolder(string sicherung) => Path.Combine(sicherung, DesktopIcons.FolderName, FolderName);
+    public static string BackupFolder(string backup) => Path.Combine(backup, DesktopIcons.FolderName, FolderName);
 
-    public static string FilePath(string sicherung) => Path.Combine(BackupFolder(sicherung), FileName);
+    public static string FilePath(string backup) => Path.Combine(BackupFolder(backup), FileName);
 
     /// <summary>The shortcuts in a folder, sorted by name.</summary>
-    public static List<string> Shortcuts(string ordner)
+    public static List<string> Shortcuts(string folder)
     {
         try
         {
-            if (!Directory.Exists(ordner)) return new List<string>();
-            return Directory.GetFiles(ordner, "*.lnk")
+            if (!Directory.Exists(folder)) return new List<string>();
+            return Directory.GetFiles(folder, "*.lnk")
                 .Select(Path.GetFileName).OfType<string>()
                 .OrderBy(n => n, StringComparer.OrdinalIgnoreCase)
                 .ToList();
@@ -67,23 +67,23 @@ public static class Taskbar
     }
 
     /// <summary>"Firefox.lnk", "Microsoft Edge.lnk" -> "Firefox, Microsoft Edge".</summary>
-    public static string Names(IEnumerable<string> verknuepfungen)
-        => string.Join(", ", verknuepfungen.Select(Path.GetFileNameWithoutExtension));
+    public static string Names(IEnumerable<string> shortcuts)
+        => string.Join(", ", shortcuts.Select(Path.GetFileNameWithoutExtension));
 
     private static readonly JsonSerializerOptions Json = new() { WriteIndented = true };
 
-    public static void Save(string sicherung, TaskbarBackup s)
+    public static void Save(string backup, TaskbarBackup s)
     {
-        Directory.CreateDirectory(BackupFolder(sicherung));
-        File.WriteAllText(FilePath(sicherung), JsonSerializer.Serialize(s, Json));
+        Directory.CreateDirectory(BackupFolder(backup));
+        File.WriteAllText(FilePath(backup), JsonSerializer.Serialize(s, Json));
     }
 
     /// <summary>null if there is no (readable) file or it is empty.</summary>
-    public static TaskbarBackup? Load(string sicherung)
+    public static TaskbarBackup? Load(string backup)
     {
         try
         {
-            var d = FilePath(sicherung);
+            var d = FilePath(backup);
             if (!File.Exists(d)) return null;
             var s = JsonSerializer.Deserialize<TaskbarBackup>(File.ReadAllText(d));
             return s is not null && (s.Taskband.Count > 0 || s.Shortcuts.Count > 0) ? s : null;
@@ -91,7 +91,7 @@ public static class Taskbar
         catch { return null; }
     }
 
-    public static bool Exists(string sicherung) => Load(sicherung) is not null;
+    public static bool Exists(string backup) => Load(backup) is not null;
 
     /// <summary>The Favorites value from the backup (binary data), if present.</summary>
     public static byte[]? Favorites(IEnumerable<DesignEntry> taskband)
@@ -107,12 +107,12 @@ public static class Taskbar
     /// long file name in UTF-16 - so after an Explorer restart one can compare
     /// what Windows kept.
     /// </summary>
-    public static List<string> PinnedNames(byte[]? favorites, IEnumerable<string> verknuepfungen)
+    public static List<string> PinnedNames(byte[]? favorites, IEnumerable<string> shortcuts)
     {
         if (favorites is null || favorites.Length < 2) return new List<string>();
         // The names are not always at even offsets - try both alignments.
-        var texte = new[] { System.Text.Encoding.Unicode.GetString(favorites), System.Text.Encoding.Unicode.GetString(favorites, 1, favorites.Length - 1) };
-        return verknuepfungen.Where(n => n.Length > 0 && texte.Any(t => t.Contains(n, StringComparison.OrdinalIgnoreCase))).ToList();
+        var texts = new[] { System.Text.Encoding.Unicode.GetString(favorites), System.Text.Encoding.Unicode.GetString(favorites, 1, favorites.Length - 1) };
+        return shortcuts.Where(n => n.Length > 0 && texts.Any(t => t.Contains(n, StringComparison.OrdinalIgnoreCase))).ToList();
     }
 
     // ------------------------------------------------------------ App IDs in Favorites
@@ -131,19 +131,19 @@ public static class Taskbar
     /// </summary>
     public static List<string> AppIds(byte[]? favorites)
     {
-        var erg = new List<string>();
-        if (favorites is null) return erg;
+        var result = new List<string>();
+        if (favorites is null) return result;
         for (int i = 0; i + 12 <= favorites.Length; i++)
         {
             // Block: length (2), version (2), signature 0xBEEF001D (4), 2 bytes, text (UTF-16, null-terminated)
             if (favorites[i + 4] != 0x1D || favorites[i + 5] != 0x00 || favorites[i + 6] != 0xEF || favorites[i + 7] != 0xBE) continue;
-            var laenge = favorites[i] | (favorites[i + 1] << 8);
-            if (laenge < 12 || i + laenge > favorites.Length) continue;
-            var text = System.Text.Encoding.Unicode.GetString(favorites, i + 10, laenge - 10);
-            var ende = text.IndexOf('\0');
-            if (ende > 0) erg.Add(text[..ende]);
+            var length = favorites[i] | (favorites[i + 1] << 8);
+            if (length < 12 || i + length > favorites.Length) continue;
+            var text = System.Text.Encoding.Unicode.GetString(favorites, i + 10, length - 10);
+            var end = text.IndexOf('\0');
+            if (end > 0) result.Add(text[..end]);
         }
-        return erg;
+        return result;
     }
 
     /// <summary>A pinned entry from Favorites: its shortcut (if known) and app ID.</summary>
@@ -154,21 +154,21 @@ public static class Taskbar
     /// and the data; 0xFF at the end. Shortcut: which of the named files the
     /// entry refers to (Store apps have none).
     /// </summary>
-    public static List<Entry> Entries(byte[]? favorites, IEnumerable<string> verknuepfungen)
+    public static List<Entry> Entries(byte[]? favorites, IEnumerable<string> shortcuts)
     {
-        var erg = new List<Entry>();
-        if (favorites is null) return erg;
-        var namen = verknuepfungen.ToList();
+        var result = new List<Entry>();
+        if (favorites is null) return result;
+        var names = shortcuts.ToList();
         int pos = 0;
         while (pos + 5 <= favorites.Length && favorites[pos] == 0x00)
         {
-            var laenge = BitConverter.ToUInt32(favorites, pos + 1);
-            if (laenge == 0 || laenge > favorites.Length - pos - 5) break;
-            var daten = favorites.AsSpan(pos + 5, (int)laenge).ToArray();
-            erg.Add(new Entry(PinnedNames(daten, namen).FirstOrDefault(), AppIds(daten).FirstOrDefault()));
-            pos += 5 + (int)laenge;
+            var length = BitConverter.ToUInt32(favorites, pos + 1);
+            if (length == 0 || length > favorites.Length - pos - 5) break;
+            var data = favorites.AsSpan(pos + 5, (int)length).ToArray();
+            result.Add(new Entry(PinnedNames(data, names).FirstOrDefault(), AppIds(data).FirstOrDefault()));
+            pos += 5 + (int)length;
         }
-        return erg;
+        return result;
     }
 
     /// <summary>
@@ -176,15 +176,15 @@ public static class Taskbar
     /// binary data (UTF-16). Same length, so no length field of the entries has
     /// to be adjusted.
     /// </summary>
-    public static byte[] ReplaceAppId(byte[] daten, string alt, string neu)
+    public static byte[] ReplaceAppId(byte[] data, string old, string fresh)
     {
-        if (alt.Length != neu.Length) throw new ArgumentException("Die Kennungen muessen gleich lang sein.");
-        var a = System.Text.Encoding.Unicode.GetBytes(alt);
-        var n = System.Text.Encoding.Unicode.GetBytes(neu);
-        var erg = (byte[])daten.Clone();
-        for (int i = 0; i + a.Length <= erg.Length; i++)
-            if (erg.AsSpan(i, a.Length).SequenceEqual(a)) { n.CopyTo(erg, i); i += a.Length - 1; }
-        return erg;
+        if (old.Length != fresh.Length) throw new ArgumentException("Die Kennungen muessen gleich lang sein.");
+        var a = System.Text.Encoding.Unicode.GetBytes(old);
+        var n = System.Text.Encoding.Unicode.GetBytes(fresh);
+        var result = (byte[])data.Clone();
+        for (int i = 0; i + a.Length <= result.Length; i++)
+            if (result.AsSpan(i, a.Length).SequenceEqual(a)) { n.CopyTo(result, i); i += a.Length - 1; }
+        return result;
     }
 
     /// <summary>
@@ -192,25 +192,25 @@ public static class Taskbar
     /// (or no ID of the same length fits).
     /// </summary>
     /// <param name="mozilla">Firefox/Thunderbird: ID (hash) of the installation on the old PC -> on this one.</param>
-    /// <param name="ordner">Known folder (e.g. <see cref="KnownFolderProgramFilesX86"/>) -> its path on this PC.</param>
-    /// <param name="gibtEs">Is there a file at that path?</param>
-    public static string? NewAppId(string kennung, IReadOnlyDictionary<string, string> mozilla,
-                                      IReadOnlyDictionary<string, string> ordner, Func<string, bool> gibtEs)
+    /// <param name="folder">Known folder (e.g. <see cref="KnownFolderProgramFilesX86"/>) -> its path on this PC.</param>
+    /// <param name="exists">Is there a file at that path?</param>
+    public static string? NewAppId(string identifier, IReadOnlyDictionary<string, string> mozilla,
+                                      IReadOnlyDictionary<string, string> folder, Func<string, bool> exists)
     {
-        if (mozilla.TryGetValue(kennung, out var m))
-            return !m.Equals(kennung, StringComparison.OrdinalIgnoreCase) && m.Length == kennung.Length ? m : null;
+        if (mozilla.TryGetValue(identifier, out var m))
+            return !m.Equals(identifier, StringComparison.OrdinalIgnoreCase) && m.Length == identifier.Length ? m : null;
 
         // "{folder}\rest": is the program in another Program Files folder here?
-        var trenner = kennung.IndexOf('\\');
-        if (trenner != 38 || !kennung.StartsWith('{')) return null;
-        var guid = kennung[..38];
-        var rest = kennung[39..];
-        if (!ordner.Keys.Contains(guid, StringComparer.OrdinalIgnoreCase)) return null;
-        var hier = ordner.First(o => o.Key.Equals(guid, StringComparison.OrdinalIgnoreCase)).Value;
-        if (gibtEs(Path.Combine(hier, rest))) return null;
-        foreach (var (anderer, pfad) in ordner)
-            if (!anderer.Equals(guid, StringComparison.OrdinalIgnoreCase) && gibtEs(Path.Combine(pfad, rest)))
-                return anderer + "\\" + rest;
+        var separator = identifier.IndexOf('\\');
+        if (separator != 38 || !identifier.StartsWith('{')) return null;
+        var guid = identifier[..38];
+        var rest = identifier[39..];
+        if (!folder.Keys.Contains(guid, StringComparer.OrdinalIgnoreCase)) return null;
+        var here = folder.First(o => o.Key.Equals(guid, StringComparison.OrdinalIgnoreCase)).Value;
+        if (exists(Path.Combine(here, rest))) return null;
+        foreach (var (other, path) in folder)
+            if (!other.Equals(guid, StringComparison.OrdinalIgnoreCase) && exists(Path.Combine(path, rest)))
+                return other + "\\" + rest;
         return null;
     }
 
@@ -220,25 +220,25 @@ public static class Taskbar
     /// vice versa - like Firefox, which winget installs here as the 64-bit
     /// edition) or where Windows lists it under "App Paths".
     /// </summary>
-    /// <param name="gibtEs">Is there a file at that path?</param>
+    /// <param name="exists">Is there a file at that path?</param>
     /// <param name="appPath">The location according to "App Paths" for a file name (e.g. "firefox.exe").</param>
-    /// <param name="programme">This PC's Program Files folder (64 bit).</param>
-    /// <param name="programme86">The Program Files folder for 32-bit programs.</param>
+    /// <param name="programs">This PC's Program Files folder (64 bit).</param>
+    /// <param name="programs86">The Program Files folder for 32-bit programs.</param>
     /// <returns>null if the target exists or cannot be found anywhere.</returns>
-    public static string? NewTarget(string ziel, Func<string, bool> gibtEs, Func<string, string?> appPath,
-                                    string programme, string programme86)
+    public static string? NewTarget(string target, Func<string, bool> exists, Func<string, string?> appPath,
+                                    string programs, string programs86)
     {
-        if (string.IsNullOrWhiteSpace(ziel) || gibtEs(ziel)) return null;
+        if (string.IsNullOrWhiteSpace(target) || exists(target)) return null;
         // The part after the Program Files folder ("Mozilla Firefox\firefox.exe") -
         // looked for in every Program Files folder of this PC.
-        var wurzeln = new[] { programme86, programme, @"C:\Program Files (x86)", @"C:\Program Files" }
+        var roots = new[] { programs86, programs, @"C:\Program Files (x86)", @"C:\Program Files" }
             .Where(w => w.Length > 0).Select(w => w.TrimEnd('\\') + "\\").Distinct(StringComparer.OrdinalIgnoreCase).ToList();
-        var kandidaten = new List<string>();
-        foreach (var w in wurzeln.Where(w => ziel.StartsWith(w, StringComparison.OrdinalIgnoreCase)))
-            foreach (var nach in wurzeln)
-                kandidaten.Add(nach + ziel[w.Length..]);
-        var datei = ziel[(ziel.LastIndexOfAny(new[] { '\\', '/' }) + 1)..];
-        if (appPath(datei) is { Length: > 0 } laut) kandidaten.Add(laut);
-        return kandidaten.FirstOrDefault(k => !k.Equals(ziel, StringComparison.OrdinalIgnoreCase) && gibtEs(k));
+        var candidates = new List<string>();
+        foreach (var w in roots.Where(w => target.StartsWith(w, StringComparison.OrdinalIgnoreCase)))
+            foreach (var root in roots)
+                candidates.Add(root + target[w.Length..]);
+        var file = target[(target.LastIndexOfAny(new[] { '\\', '/' }) + 1)..];
+        if (appPath(file) is { Length: > 0 } fromAppPath) candidates.Add(fromAppPath);
+        return candidates.FirstOrDefault(k => !k.Equals(target, StringComparison.OrdinalIgnoreCase) && exists(k));
     }
 }

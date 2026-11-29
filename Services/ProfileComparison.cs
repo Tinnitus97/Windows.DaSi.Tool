@@ -35,24 +35,24 @@ public static class ProfileComparison
     /// "Profile 1" ...; for Firefox and Thunderbird "Profiles\xxxx.default-release".
     /// Recognized by their settings file, sorted by name.
     /// </summary>
-    public static List<string> Profiles(string ordner)
+    public static List<string> Profiles(string folder)
     {
-        var erg = new List<string>();
+        var result = new List<string>();
         try
         {
-            if (!Directory.Exists(ordner)) return erg;
-            var kandidaten = Directory.GetDirectories(ordner).ToList();
-            var profiles = Path.Combine(ordner, "Profiles");
-            if (Directory.Exists(profiles)) kandidaten.AddRange(Directory.GetDirectories(profiles));
-            foreach (var k in kandidaten)
+            if (!Directory.Exists(folder)) return result;
+            var candidates = Directory.GetDirectories(folder).ToList();
+            var profiles = Path.Combine(folder, "Profiles");
+            if (Directory.Exists(profiles)) candidates.AddRange(Directory.GetDirectories(profiles));
+            foreach (var k in candidates)
             {
                 if (File.Exists(Path.Combine(k, "Preferences")) || File.Exists(Path.Combine(k, "prefs.js")))
-                    erg.Add(Path.GetRelativePath(ordner, k));
+                    result.Add(Path.GetRelativePath(folder, k));
             }
         }
         catch { /* then there are none */ }
-        erg.Sort(StringComparer.OrdinalIgnoreCase);
-        return erg;
+        result.Sort(StringComparer.OrdinalIgnoreCase);
+        return result;
     }
 
     /// <summary>
@@ -60,27 +60,27 @@ public static class ProfileComparison
     /// a different size - relative to the data folder. Empty means: the profile
     /// is in the target exactly as it was backed up.
     /// </summary>
-    public static List<string> Differences(string quelle, string ziel)
+    public static List<string> Differences(string source, string target)
     {
-        var erg = new List<string>();
-        if (!Directory.Exists(quelle)) return erg;
+        var result = new List<string>();
+        if (!Directory.Exists(source)) return result;
 
         void Compare(string rel)
         {
-            var q = Path.Combine(quelle, rel);
+            var q = Path.Combine(source, rel);
             if (!File.Exists(q)) return;
-            var z = Path.Combine(ziel, rel);
+            var z = Path.Combine(target, rel);
             try
             {
-                if (!File.Exists(z) || new FileInfo(z).Length != new FileInfo(q).Length) erg.Add(rel);
+                if (!File.Exists(z) || new FileInfo(z).Length != new FileInfo(q).Length) result.Add(rel);
             }
-            catch { erg.Add(rel); }
+            catch { result.Add(rel); }
         }
 
-        foreach (var datei in TopLevel) Compare(datei);
-        foreach (var profil in Profiles(quelle))
-            foreach (var datei in PerProfile)
-                Compare(Path.Combine(profil, datei));
-        return erg;
+        foreach (var file in TopLevel) Compare(file);
+        foreach (var profile in Profiles(source))
+            foreach (var file in PerProfile)
+                Compare(Path.Combine(profile, file));
+        return result;
     }
 }

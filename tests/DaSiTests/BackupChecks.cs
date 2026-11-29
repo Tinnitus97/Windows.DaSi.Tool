@@ -25,34 +25,34 @@ internal static partial class Program
     private static readonly AppEntry BrokenPackage =
         new(BackupItem.Brave, "Kaputtpaket", @"AppData\Local\DaSiTest\Kaputtpaket\User Data", "dasi-kaputtpaket", "DaSi.Kaputt", true);
 
-    private static void WriteFile(string pfad, string inhalt = "x")
+    private static void WriteFile(string path, string content = "x")
     {
-        Directory.CreateDirectory(Path.GetDirectoryName(pfad)!);
-        File.WriteAllText(pfad, inhalt);
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        File.WriteAllText(path, content);
     }
 
     /// <summary>A user profile as it looks on a customer's computer - just small.</summary>
-    private static string CreateTestProfile(string pfad)
+    private static string CreateTestProfile(string path)
     {
-        WriteFile(Path.Combine(pfad, "Documents", "brief.txt"), "Sehr geehrte Damen und Herren");
-        WriteFile(Path.Combine(pfad, "Desktop", "Notizen.txt"), "Einkaufsliste");
-        WriteFile(Path.Combine(pfad, "NTUSER.DAT"), "Registry - darf nie kopiert werden");
-        WriteFile(Path.Combine(pfad, @"AppData\Roaming\Werkzeug\einstellungen.ini"), "a=1");
-        WriteFile(Path.Combine(pfad, @"AppData\Local\Temp\muell.tmp"), "Zwischenspeicher");
-        WriteFile(Path.Combine(pfad, "OneDrive", "Vertrag.docx"), "Cloud");
+        WriteFile(Path.Combine(path, "Documents", "brief.txt"), "Sehr geehrte Damen und Herren");
+        WriteFile(Path.Combine(path, "Desktop", "Notizen.txt"), "Einkaufsliste");
+        WriteFile(Path.Combine(path, "NTUSER.DAT"), "Registry - darf nie kopiert werden");
+        WriteFile(Path.Combine(path, @"AppData\Roaming\Werkzeug\einstellungen.ini"), "a=1");
+        WriteFile(Path.Combine(path, @"AppData\Local\Temp\muell.tmp"), "Zwischenspeicher");
+        WriteFile(Path.Combine(path, "OneDrive", "Vertrag.docx"), "Cloud");
         // A program profile like Chrome's: data folder with "Local State", profile "Default".
-        var daten = Path.Combine(pfad, TestBrowser.ProfileRel);
-        WriteFile(Path.Combine(daten, "Local State"), "{\"profile\":{}}");
-        WriteFile(Path.Combine(daten, "Default", "Preferences"), "{\"homepage\":\"https://example.test\"}");
-        WriteFile(Path.Combine(daten, "Default", "Bookmarks"), "{\"roots\":{}}");
-        WriteFile(Path.Combine(daten, "Default", "Cache", "Cache_Data", "f_000001"), new string('c', 2000));
+        var data = Path.Combine(path, TestBrowser.ProfileRel);
+        WriteFile(Path.Combine(data, "Local State"), "{\"profile\":{}}");
+        WriteFile(Path.Combine(data, "Default", "Preferences"), "{\"homepage\":\"https://example.test\"}");
+        WriteFile(Path.Combine(data, "Default", "Bookmarks"), "{\"roots\":{}}");
+        WriteFile(Path.Combine(data, "Default", "Cache", "Cache_Data", "f_000001"), new string('c', 2000));
         // Opera in three editions.
-        var opera = Path.Combine(pfad, AppCatalog.Opera.Rel);
+        var opera = Path.Combine(path, AppCatalog.Opera.Rel);
         WriteFile(Path.Combine(opera, "Opera Stable", "Local State"), "{}");
         WriteFile(Path.Combine(opera, "Opera Stable", "Preferences"), "{}");
         WriteFile(Path.Combine(opera, "Opera GX Stable", "Default", "Preferences"), "{}");
         WriteFile(Path.Combine(opera, "Opera Air", "Local State"), "{}");
-        return pfad;
+        return path;
     }
 
     /// <summary>Starts a "running browser": ping.exe under another name.</summary>
@@ -73,22 +73,22 @@ internal static partial class Program
         var c = new CancellationTokenState();
         var runner = new ProcessRunner(c);
         var log = new CapturedLog();
-        var basis = Path.Combine(root, "dienst");
-        var profil = CreateTestProfile(Path.Combine(basis, "Besitzer"));
-        var leerProfil = Path.Combine(basis, "Leer");
-        Directory.CreateDirectory(leerProfil);
-        var leer = Path.Combine(basis, "LeereSicherung");
-        Directory.CreateDirectory(leer);
-        BackupService Service(string quelle, string ziel) => new(runner, c, log.Write) { SourcePath = quelle, BackupPath = ziel };
+        var baseFolder = Path.Combine(root, "dienst");
+        var profile = CreateTestProfile(Path.Combine(baseFolder, "Besitzer"));
+        var emptyProfile = Path.Combine(baseFolder, "Leer");
+        Directory.CreateDirectory(emptyProfile);
+        var empty = Path.Combine(baseFolder, "LeereSicherung");
+        Directory.CreateDirectory(empty);
+        BackupService Service(string source, string target) => new(runner, c, log.Write) { SourcePath = source, BackupPath = target };
 
-        void RunCase(string name, Action<BackupService> a, string erwartet, string? quelle = null, string? ziel = null)
+        void RunCase(string name, Action<BackupService> a, string expected, string? source = null, string? target = null)
         {
             log.Clear();
-            a(Service(quelle ?? leerProfil, ziel ?? leer));
-            Check(name, log.Has(erwartet), log.Text);
+            a(Service(source ?? emptyProfile, target ?? empty));
+            Check(name, log.Has(expected), log.Text);
         }
         RunCase("profile restore without a backup", d => d.RestoreUserProfile().Wait(), "[FEHLER] Backup-Ordner nicht gefunden");
-        RunCase("back up the profile into the own profile: rejected", d => d.BackupUserProfile().Wait(), "Ziel liegt im Quellverzeichnis", profil, Path.Combine(profil, "Sicherung"));
+        RunCase("back up the profile into the own profile: rejected", d => d.BackupUserProfile().Wait(), "Ziel liegt im Quellverzeichnis", profile, Path.Combine(profile, "Sicherung"));
         RunCase("back up AppData without AppData", d => d.BackupAppDataOnly().Wait(), "[FEHLER] AppData nicht gefunden");
         RunCase("back up cloud without cloud folders", d => d.BackupCloudOnly().Wait(), "kein Cloud-Ordner gefunden");
         RunCase("AppData restore without a backup", d => d.RestoreAppDataOnly().Wait(), "In der Sicherung liegt kein AppData");
@@ -101,11 +101,11 @@ internal static partial class Program
         RunCase("icon restore without a backup", d => d.RestoreDesktopIcons().Wait(), "weder Symbolpositionen noch Taskleisten-Symbole");
         if (OperatingSystem.IsWindows())
         {
-            RunCase("back up AppData into the own AppData: rejected", d => d.BackupAppDataOnly().Wait(), "Ziel liegt im Quellverzeichnis", profil, Path.Combine(profil, "AppData", "x"));
+            RunCase("back up AppData into the own AppData: rejected", d => d.BackupAppDataOnly().Wait(), "Ziel liegt im Quellverzeichnis", profile, Path.Combine(profile, "AppData", "x"));
             RunCase("printer restore without a backup", d => d.ImportPrinters().Wait(), "Keine Druckersicherung gefunden");
-            RunCase("design of another user: rejected", d => d.ExportDesign().Wait(), "[FEHLER] Design: Angemeldet ist", profil);
-            RunCase("desktop screenshot of another user: rejected", d => d.CaptureDesktop().Wait(), "[FEHLER] Kein Desktop-Screenshot", profil);
-            RunCase("icons of another user: rejected", d => d.BackupDesktopIcons().Wait(), "Keine Symbolpositionen gesichert", profil);
+            RunCase("design of another user: rejected", d => d.ExportDesign().Wait(), "[FEHLER] Design: Angemeldet ist", profile);
+            RunCase("desktop screenshot of another user: rejected", d => d.CaptureDesktop().Wait(), "[FEHLER] Kein Desktop-Screenshot", profile);
+            RunCase("icons of another user: rejected", d => d.BackupDesktopIcons().Wait(), "Keine Symbolpositionen gesichert", profile);
         }
         else
         {
@@ -117,9 +117,9 @@ internal static partial class Program
 
         Console.WriteLine("\n== PrintBrm: error in the output despite exit code 0 ==");
         // Exactly what PrintBrm prints on Windows Server 2025 (exit code 0).
-        var englisch = "Operation mode: restore\r\nTarget server: local machine\r\nThe following error occurred: 0x80070057.\r\nThe parameter is incorrect.\r\n\r\nCheck the eventlog for detailed information about the error which occurred.";
+        var english = "Operation mode: restore\r\nTarget server: local machine\r\nThe following error occurred: 0x80070057.\r\nThe parameter is incorrect.\r\n\r\nCheck the eventlog for detailed information about the error which occurred.";
         Check("error code and explanation detected (English)",
-            BackupService.PrintBrmError(englisch) == "The following error occurred: 0x80070057. The parameter is incorrect.", BackupService.PrintBrmError(englisch));
+            BackupService.PrintBrmError(english) == "The following error occurred: 0x80070057. The parameter is incorrect.", BackupService.PrintBrmError(english));
         Check("error code detected (German)", BackupService.PrintBrmError("Betriebsmodus: Wiederherstellen\nFolgender Fehler ist aufgetreten: 0x80070002.\nDas System kann die Datei nicht finden.")
             ?.Contains("0x80070002") == true);
         Check("success without an error code: no error", BackupService.PrintBrmError("Operation mode: restore\nSuccessfully finished operation.") is null
@@ -129,251 +129,251 @@ internal static partial class Program
 
         // ---- Profile, AppData, cloud with real robocopy ----
         Console.WriteLine("\n== Backup service: user profile, AppData and cloud ==");
-        var sicherung = Path.Combine(basis, "Sicherung");
-        var aussen = Path.Combine(basis, "Spiele-auf-D");
-        WriteFile(Path.Combine(aussen, "spielstand.sav"));
-        try { Directory.CreateSymbolicLink(Path.Combine(profil, "Documents", "Spiele"), aussen); } catch { }
+        var backup = Path.Combine(baseFolder, "Sicherung");
+        var outer = Path.Combine(baseFolder, "Spiele-auf-D");
+        WriteFile(Path.Combine(outer, "spielstand.sav"));
+        try { Directory.CreateSymbolicLink(Path.Combine(profile, "Documents", "Spiele"), outer); } catch { }
 
         log.Clear();
-        var d = Service(profil, sicherung);
+        var d = Service(profile, backup);
         d.BackupUserProfile().Wait();
-        var gesichert = Path.Combine(sicherung, "Benutzerprofil");
-        Check("profile backed up", log.Has("[ERFOLG] Benutzerprofil gesichert.") && File.Exists(Path.Combine(gesichert, "Documents", "brief.txt")), log.Text);
+        var saved = Path.Combine(backup, "Benutzerprofil");
+        Check("profile backed up", log.Has("[ERFOLG] Benutzerprofil gesichert.") && File.Exists(Path.Combine(saved, "Documents", "brief.txt")), log.Text);
         Check("without tick: no AppData, no cloud folders, never NTUSER.DAT",
-            !Directory.Exists(Path.Combine(gesichert, "AppData")) && !Directory.Exists(Path.Combine(gesichert, "OneDrive")) && !File.Exists(Path.Combine(gesichert, "NTUSER.DAT")));
+            !Directory.Exists(Path.Combine(saved, "AppData")) && !Directory.Exists(Path.Combine(saved, "OneDrive")) && !File.Exists(Path.Combine(saved, "NTUSER.DAT")));
         Check("link pointing outside: warning in the log", log.Has("außerhalb des Profils"), log.Text);
 
         // With AppData and cloud - one file is locked as if by a running program.
-        var gesperrt = Path.Combine(profil, @"AppData\Roaming\Werkzeug\gesperrt.db");
-        WriteFile(gesperrt, "offen");
+        var locked = Path.Combine(profile, @"AppData\Roaming\Werkzeug\gesperrt.db");
+        WriteFile(locked, "offen");
         log.Clear();
-        using (new FileStream(gesperrt, FileMode.Open, FileAccess.ReadWrite, FileShare.None))
+        using (new FileStream(locked, FileMode.Open, FileAccess.ReadWrite, FileShare.None))
         {
-            d = Service(profil, sicherung);
+            d = Service(profile, backup);
             d.IncludeAppData = true;
             d.IncludeCloud = true;
             d.BackupUserProfile().Wait();
         }
         Check("with tick: AppData without caches, cloud folders included",
-            File.Exists(Path.Combine(gesichert, @"AppData\Roaming\Werkzeug\einstellungen.ini"))
-            && !Directory.Exists(Path.Combine(gesichert, @"AppData\Local\Temp"))
-            && File.Exists(Path.Combine(gesichert, "OneDrive", "Vertrag.docx")), log.Text);
+            File.Exists(Path.Combine(saved, @"AppData\Roaming\Werkzeug\einstellungen.ini"))
+            && !Directory.Exists(Path.Combine(saved, @"AppData\Local\Temp"))
+            && File.Exists(Path.Combine(saved, "OneDrive", "Vertrag.docx")), log.Text);
         Check("with tick: noted in the log", log.Has("AppData wird mitgesichert") && log.Has("Cloud-Ordner werden mitgesichert: OneDrive"), log.Text);
         Check("locked file: summarized, list next to the backup, success anyway",
-            log.Has("[ERFOLG] Benutzerprofil gesichert - bis auf") && File.Exists(Path.Combine(sicherung, RobocopySkips.ListFileName)), log.Text);
+            log.Has("[ERFOLG] Benutzerprofil gesichert - bis auf") && File.Exists(Path.Combine(backup, RobocopySkips.ListFileName)), log.Text);
 
         // Again without a locked file: the list from before is wrong then and is removed.
-        File.Delete(gesperrt);
+        File.Delete(locked);
         log.Clear();
-        d = Service(profil, sicherung);
+        d = Service(profile, backup);
         d.IncludeAppData = true;
         d.BackupUserProfile().Wait();
-        Check("without a locked file: old list removed", log.Has("[ERFOLG] Benutzerprofil gesichert.") && !File.Exists(Path.Combine(sicherung, RobocopySkips.ListFileName)), log.Text);
+        Check("without a locked file: old list removed", log.Has("[ERFOLG] Benutzerprofil gesichert.") && !File.Exists(Path.Combine(backup, RobocopySkips.ListFileName)), log.Text);
 
         log.Clear();
-        d = Service(leerProfil, Path.Combine(basis, "NurCloud"));
+        d = Service(emptyProfile, Path.Combine(baseFolder, "NurCloud"));
         d.IncludeCloud = true;
         d.BackupUserProfile().Wait();
         Check("cloud wanted, but none there: notice", log.Has("es wurde aber keiner gefunden"), log.Text);
 
         // Restore into a new profile.
-        var neu = Path.Combine(basis, "Anwender");
-        Directory.CreateDirectory(neu);
+        var fresh = Path.Combine(baseFolder, "Anwender");
+        Directory.CreateDirectory(fresh);
         log.Clear();
-        d = Service(neu, sicherung);
+        d = Service(fresh, backup);
         d.IncludeCloud = true;
         d.RestoreUserProfile().Wait();
         Check("profile restored: documents there, AppData without tick not",
-            log.Has("[ERFOLG] Benutzerprofil wiederhergestellt.") && File.Exists(Path.Combine(neu, "Documents", "brief.txt"))
-            && !Directory.Exists(Path.Combine(neu, "AppData")), log.Text);
+            log.Has("[ERFOLG] Benutzerprofil wiederhergestellt.") && File.Exists(Path.Combine(fresh, "Documents", "brief.txt"))
+            && !Directory.Exists(Path.Combine(fresh, "AppData")), log.Text);
         Check("cloud restored: next to the cloud folder, not into it",
-            File.Exists(Path.Combine(neu, CloudProviders.RestoredFolderName("OneDrive"), "Vertrag.docx")) && !Directory.Exists(Path.Combine(neu, "OneDrive")), log.Text);
+            File.Exists(Path.Combine(fresh, CloudProviders.RestoredFolderName("OneDrive"), "Vertrag.docx")) && !Directory.Exists(Path.Combine(fresh, "OneDrive")), log.Text);
         log.Clear();
-        d = Service(neu, sicherung);
+        d = Service(fresh, backup);
         d.IncludeAppData = true;
         d.IncludeCloud = true;
         d.RestoreUserProfile().Wait();
-        Check("profile restored with AppData", log.Has("AppData wird mit wiederhergestellt") && File.Exists(Path.Combine(neu, @"AppData\Roaming\Werkzeug\einstellungen.ini")), log.Text);
+        Check("profile restored with AppData", log.Has("AppData wird mit wiederhergestellt") && File.Exists(Path.Combine(fresh, @"AppData\Roaming\Werkzeug\einstellungen.ini")), log.Text);
         Check("cloud restored a second time: completed", log.Has("besteht schon"), log.Text);
 
         // AppData and cloud without the profile.
-        var nurTeile = Path.Combine(basis, "NurTeile");
+        var partsOnly = Path.Combine(baseFolder, "NurTeile");
         log.Clear();
-        d = Service(profil, nurTeile);
+        d = Service(profile, partsOnly);
         d.BackupAppDataOnly().Wait();
         d.BackupCloudOnly().Wait();
         Check("only AppData backed up - in the same place as with the profile",
-            log.Has("[ERFOLG] AppData gesichert.") && File.Exists(Path.Combine(nurTeile, @"Benutzerprofil\AppData\Roaming\Werkzeug\einstellungen.ini"))
-            && !Directory.Exists(Path.Combine(nurTeile, @"Benutzerprofil\AppData\Local\Temp")), log.Text);
-        Check("only cloud backed up", log.Has("[ERFOLG] OneDrive gesichert") && File.Exists(Path.Combine(nurTeile, @"Benutzerprofil\OneDrive\Vertrag.docx")), log.Text);
-        var neu2 = Path.Combine(basis, "Anwender2");
-        Directory.CreateDirectory(neu2);
+            log.Has("[ERFOLG] AppData gesichert.") && File.Exists(Path.Combine(partsOnly, @"Benutzerprofil\AppData\Roaming\Werkzeug\einstellungen.ini"))
+            && !Directory.Exists(Path.Combine(partsOnly, @"Benutzerprofil\AppData\Local\Temp")), log.Text);
+        Check("only cloud backed up", log.Has("[ERFOLG] OneDrive gesichert") && File.Exists(Path.Combine(partsOnly, @"Benutzerprofil\OneDrive\Vertrag.docx")), log.Text);
+        var fresh2 = Path.Combine(baseFolder, "Anwender2");
+        Directory.CreateDirectory(fresh2);
         log.Clear();
-        d = Service(neu2, nurTeile);
+        d = Service(fresh2, partsOnly);
         d.RestoreAppDataOnly().Wait();
         d.RestoreCloudOnly().Wait();
-        Check("only AppData restored", log.Has("[ERFOLG] AppData wiederhergestellt.") && File.Exists(Path.Combine(neu2, @"AppData\Roaming\Werkzeug\einstellungen.ini")), log.Text);
-        Check("only cloud restored - next to it", File.Exists(Path.Combine(neu2, @"OneDrive_wiederhergestellt\Vertrag.docx")), log.Text);
+        Check("only AppData restored", log.Has("[ERFOLG] AppData wiederhergestellt.") && File.Exists(Path.Combine(fresh2, @"AppData\Roaming\Werkzeug\einstellungen.ini")), log.Text);
+        Check("only cloud restored - next to it", File.Exists(Path.Combine(fresh2, @"OneDrive_wiederhergestellt\Vertrag.docx")), log.Text);
         log.Clear();
-        Service(neu2, leer).RestoreCloudOnly().Wait();
+        Service(fresh2, empty).RestoreCloudOnly().Wait();
         Check("cloud restore from a backup without cloud: notice", log.Has("[FEHLER] Backup-Ordner nicht gefunden") || log.Has("enthält keine Cloud-Ordner"), log.Text);
-        Directory.CreateDirectory(Path.Combine(leer, "Benutzerprofil"));
+        Directory.CreateDirectory(Path.Combine(empty, "Benutzerprofil"));
         log.Clear();
-        Service(neu2, leer).RestoreCloudOnly().Wait();
+        Service(fresh2, empty).RestoreCloudOnly().Wait();
         Check("backup without cloud folders: notice", log.Has("enthält keine Cloud-Ordner"), log.Text);
 
         // Running "browsers" are closed before AppData is restored.
         using (var edge = RunningProcess(root, AppCatalog.Edge.ProcessName))
         {
             log.Clear();
-            Service(neu2, nurTeile).RestoreAppDataOnly().Wait();
+            Service(fresh2, partsOnly).RestoreAppDataOnly().Wait();
             Check("running browser closed before writing AppData back", log.Has("Vor dem Zurückschreiben von AppData geschlossen: Edge") && !IsRunning(AppCatalog.Edge.ProcessName), log.Text);
         }
 
-        ProgramProfilesCheck(root, basis, profil, c, runner, log);
-        WifiAndPrintersCheck(basis, c, runner, log);
+        ProgramProfilesCheck(root, baseFolder, profile, c, runner, log);
+        WifiAndPrintersCheck(baseFolder, c, runner, log);
     }
 
-    private static void ProgramProfilesCheck(string root, string basis, string profil, CancellationTokenState c, ProcessRunner runner, CapturedLog log)
+    private static void ProgramProfilesCheck(string root, string baseFolder, string profile, CancellationTokenState c, ProcessRunner runner, CapturedLog log)
     {
         Console.WriteLine("\n== Backup service: program profiles (browsers, Opera) ==");
-        var attrappe = Fakes.WingetFake();
-        var ordner = Fakes.WingetScenario(root, Scenario(("install.DaSi.Kaputt.code", "1603"), ("install.Opera.OperaGX.code", "0")));
+        var fake = Fakes.WingetFake();
+        var folder = Fakes.WingetScenario(root, Scenario(("install.DaSi.Kaputt.code", "1603"), ("install.Opera.OperaGX.code", "0")));
         var winget = new WingetService(runner, c, log.Write)
         {
-            FixedCandidates = attrappe is null ? Array.Empty<string>() : new[] { attrappe },
+            FixedCandidates = fake is null ? Array.Empty<string>() : new[] { fake },
             FakeGitHubInstall = () => System.Threading.Tasks.Task.FromResult(false),
         };
-        var sicherung = Path.Combine(basis, "Programme");
-        BackupService Service(string quelle) => new(runner, c, log.Write) { SourcePath = quelle, BackupPath = sicherung, Winget = winget };
+        var backup = Path.Combine(baseFolder, "Programme");
+        BackupService Service(string source) => new(runner, c, log.Write) { SourcePath = source, BackupPath = backup, Winget = winget };
 
         using (var p = RunningProcess(root, TestBrowser.ProcessName))
         {
             log.Clear();
-            Service(profil).BackupAppProfile(TestBrowser).Wait();
+            Service(profile).BackupAppProfile(TestBrowser).Wait();
             Check("program profile backed up, running program ended first",
                 log.Has("[ERFOLG] Testbrowser Profil gesichert.") && log.Has("Beende Testbrowser") && !IsRunning(TestBrowser.ProcessName), log.Text);
         }
-        var gesichert = Path.Combine(sicherung, TestBrowser.BackupFolder);
-        Check("Chromium caches stay out", File.Exists(Path.Combine(gesichert, "Default", "Preferences"))
-            && !Directory.Exists(Path.Combine(gesichert, "Default", "Cache")));
+        var saved = Path.Combine(backup, TestBrowser.BackupFolder);
+        Check("Chromium caches stay out", File.Exists(Path.Combine(saved, "Default", "Preferences"))
+            && !Directory.Exists(Path.Combine(saved, "Default", "Cache")));
 
         // Restore into a profile that already has a (fresh) browser profile.
-        var ziel = Path.Combine(basis, "Browser-Anwender");
-        var vorhanden = Path.Combine(ziel, TestBrowser.ProfileRel);
-        WriteFile(Path.Combine(vorhanden, "Local State"), "frisch");
-        var d = Service(ziel);
-        bool nachgestartet = false;
+        var target = Path.Combine(baseFolder, "Browser-Anwender");
+        var present = Path.Combine(target, TestBrowser.ProfileRel);
+        WriteFile(Path.Combine(present, "Local State"), "frisch");
+        var d = Service(target);
+        bool restarted = false;
         // While copying, the browser starts by itself (as after an install).
-        d.OnFilesProgress = _ => { if (!nachgestartet) { nachgestartet = true; RunningProcess(root, TestBrowser.ProcessName)?.Dispose(); } };
+        d.OnFilesProgress = _ => { if (!restarted) { restarted = true; RunningProcess(root, TestBrowser.ProcessName)?.Dispose(); } };
         log.Clear();
         using (var p = RunningProcess(root, TestBrowser.ProcessName))
             d.RestoreAppProfile(TestBrowser).Wait();
         Check("not installed: installed through winget (fake)", log.Has("Testbrowser wurde per winget installiert"), log.Text);
         Check("previous profile set aside, not deleted", log.Has("Bisheriges Testbrowser-Profil gesichert nach")
-            && Directory.GetDirectories(Path.GetDirectoryName(vorhanden)!, "User Data_alt_*").Length == 1, log.Text);
+            && Directory.GetDirectories(Path.GetDirectoryName(present)!, "User Data_alt_*").Length == 1, log.Text);
         Check("started during the copy: ended and copied again", log.Has("während des Kopierens gestartet") && !IsRunning(TestBrowser.ProcessName), log.Text);
         Check("profile restored and mirrored", log.Has("[ERFOLG] Testbrowser Profil wiederhergestellt (Default)")
-            && File.ReadAllText(Path.Combine(vorhanden, "Local State")) != "frisch", log.Text);
+            && File.ReadAllText(Path.Combine(present, "Local State")) != "frisch", log.Text);
 
         // Without a winget package (like Edge) and with a failing install.
-        WriteFile(Path.Combine(sicherung, NoPackage.BackupFolder, "Local State"), "{}");
-        WriteFile(Path.Combine(sicherung, NoPackage.BackupFolder, "Default", "Preferences"), "{}");
+        WriteFile(Path.Combine(backup, NoPackage.BackupFolder, "Local State"), "{}");
+        WriteFile(Path.Combine(backup, NoPackage.BackupFolder, "Default", "Preferences"), "{}");
         log.Clear();
-        Service(ziel).RestoreAppProfile(NoPackage).Wait();
+        Service(target).RestoreAppProfile(NoPackage).Wait();
         Check("without a package: only write back", log.Has("Prüfe, ob Ohnepaket installiert ist") && log.Has("[ERFOLG] Ohnepaket Profil wiederhergestellt"), log.Text);
         log.Clear();
-        Service(ziel).RestoreAppProfile(BrokenPackage).Wait();
+        Service(target).RestoreAppProfile(BrokenPackage).Wait();
         Check("installation fails: warning, backup missing: error",
             log.Has("Kaputtpaket ließ sich per winget nicht installieren") && log.Has("[FEHLER] Kaputtpaket Backup nicht gefunden"), log.Text);
 
         // Without WingetService: "winget" from the search path - here the fake.
-        if (attrappe is not null)
+        if (fake is not null)
         {
-            var pfad = Environment.GetEnvironmentVariable("PATH");
-            Environment.SetEnvironmentVariable("PATH", Path.GetDirectoryName(attrappe) + ";" + pfad);
+            var path = Environment.GetEnvironmentVariable("PATH");
+            Environment.SetEnvironmentVariable("PATH", Path.GetDirectoryName(fake) + ";" + path);
             try
             {
-                Fakes.WriteScenario(ordner, Scenario(("install.*.code", WingetErrors.AlreadyInstalled.ToString())));
+                Fakes.WriteScenario(folder, Scenario(("install.*.code", WingetErrors.AlreadyInstalled.ToString())));
                 log.Clear();
-                new BackupService(runner, c, log.Write) { SourcePath = ziel, BackupPath = sicherung }.RestoreAppProfile(BrokenPackage).Wait();
+                new BackupService(runner, c, log.Write) { SourcePath = target, BackupPath = backup }.RestoreAppProfile(BrokenPackage).Wait();
                 Check("winget from the search path: 'bereits installiert' recognized", log.Has("Kaputtpaket ist bereits installiert"), log.Text);
             }
-            finally { Environment.SetEnvironmentVariable("PATH", pfad); }
+            finally { Environment.SetEnvironmentVariable("PATH", path); }
         }
 
         // The existing profile cannot be moved aside: touch nothing.
-        var sperre = Path.Combine(vorhanden, "Default", "Preferences");
+        var lockHandle = Path.Combine(present, "Default", "Preferences");
         log.Clear();
-        using (new FileStream(sperre, FileMode.Open, FileAccess.Read, FileShare.None))
-            Service(ziel).RestoreAppProfile(TestBrowser).Wait();
-        Check("locked profile: cancelled without changing anything", log.Has("ließ sich nicht beiseitelegen") && File.Exists(sperre), log.Text);
+        using (new FileStream(lockHandle, FileMode.Open, FileAccess.Read, FileShare.None))
+            Service(target).RestoreAppProfile(TestBrowser).Wait();
+        Check("locked profile: cancelled without changing anything", log.Has("ließ sich nicht beiseitelegen") && File.Exists(lockHandle), log.Text);
 
-        MozillaServiceCheck(basis, Service, log, ordner);
+        MozillaServiceCheck(baseFolder, Service, log, folder);
 
         // Opera: all editions, installed, reinstalled or just restored depending on the situation.
-        Fakes.WriteScenario(ordner, Scenario(("install.*.code", "0")));
+        Fakes.WriteScenario(folder, Scenario(("install.*.code", "0")));
         log.Clear();
-        Service(profil).BackupOpera().Wait();
+        Service(profile).BackupOpera().Wait();
         Check("Opera: all editions found and backed up", log.Has("Gefundene Opera-Fassungen: Opera, Opera Air, Opera GX")
             && log.Count("Profil gesichert") == 3, log.Text);
-        var operaZiel = Path.Combine(basis, "Opera-Anwender");
-        WriteFile(Path.Combine(operaZiel, @"AppData\Local\Programs\Opera\opera.exe"), "installiert");
+        var operaTarget = Path.Combine(baseFolder, "Opera-Anwender");
+        WriteFile(Path.Combine(operaTarget, @"AppData\Local\Programs\Opera\opera.exe"), "installiert");
         log.Clear();
         using (RunningProcess(root, AppCatalog.Opera.ProcessName))
-            Service(operaZiel).RestoreOpera().Wait();
+            Service(operaTarget).RestoreOpera().Wait();
         Check("Opera: existing edition recognized", log.Has("Opera ist bereits installiert"), log.Text);
         Check("Opera GX: installed afterwards through winget", log.Has("Opera GX wurde per winget installiert"), log.Text);
         Check("Opera Air: no package - notice, profile restored anyway", log.Has("Opera Air ist nicht installiert und lässt sich nicht automatisch"), log.Text);
         Check("Opera: all three written back", log.Count("Profil wiederhergestellt") == 3
-            && File.Exists(Path.Combine(operaZiel, AppCatalog.Opera.Rel, "Opera GX Stable", "Default", "Preferences")), log.Text);
+            && File.Exists(Path.Combine(operaTarget, AppCatalog.Opera.Rel, "Opera GX Stable", "Default", "Preferences")), log.Text);
 
         c.RequestCancel();
         log.Clear();
-        Service(operaZiel).RestoreOpera().Wait();
-        Service(profil).BackupOpera().Wait();
+        Service(operaTarget).RestoreOpera().Wait();
+        Service(profile).BackupOpera().Wait();
         c.Reset();
         Check("Opera: cancel copies nothing more", !log.Has("Profil wiederhergestellt") && !log.Has("Profil gesichert"), log.Text);
         Environment.SetEnvironmentVariable("DASI_WINGET_FAKE", null);
     }
 
-    private static void WifiAndPrintersCheck(string basis, CancellationTokenState c, ProcessRunner runner, CapturedLog log)
+    private static void WifiAndPrintersCheck(string baseFolder, CancellationTokenState c, ProcessRunner runner, CapturedLog log)
     {
         Console.WriteLine("\n== Backup service: WiFi (netsh) and printers (PrintBrm) ==");
-        var sicherung = Path.Combine(basis, "Netz");
-        var d = new BackupService(runner, c, log.Write) { SourcePath = basis, BackupPath = sicherung };
+        var backup = Path.Combine(baseFolder, "Netz");
+        var d = new BackupService(runner, c, log.Write) { SourcePath = baseFolder, BackupPath = backup };
 
         log.Clear();
         d.ExportWlan().Wait();
         Check("WiFi export: folder created, result reported (without the WLAN service: error with a reason)",
-            Directory.Exists(Path.Combine(sicherung, "WLAN-Profile")) && (log.Has("[FEHLER] WLAN-Export") || log.Has("WLAN-Profile exportiert") || log.Has("keine WLAN-Profile")), log.Text);
+            Directory.Exists(Path.Combine(backup, "WLAN-Profile")) && (log.Has("[FEHLER] WLAN-Export") || log.Has("WLAN-Profile exportiert") || log.Has("keine WLAN-Profile")), log.Text);
 
         log.Clear();
         d.ImportWlan().Wait();
         Check("WiFi import without profiles: 0 imported", log.Has("[ERFOLG] 0 WLAN-Profile importiert"), log.Text);
-        File.WriteAllText(Path.Combine(sicherung, "WLAN-Profile", "WLAN-Testnetz.xml"), "<WLANProfile>kaputt</WLANProfile>");
+        File.WriteAllText(Path.Combine(backup, "WLAN-Profile", "WLAN-Testnetz.xml"), "<WLANProfile>kaputt</WLANProfile>");
         log.Clear();
         d.ImportWlan().Wait();
         Check("WiFi import: unusable profile counts as an error", log.Has("-> [FEHLER] WLAN-Testnetz") && log.Has("0 importiert, 1 fehlgeschlagen"), log.Text);
 
         log.Clear();
-        var uhr = Stopwatch.StartNew();
+        var clock = Stopwatch.StartNew();
         d.ExportPrinters().Wait();
-        Console.WriteLine($"         PrintBrm: {uhr.Elapsed.TotalSeconds:F0} s");
+        Console.WriteLine($"         PrintBrm: {clock.Elapsed.TotalSeconds:F0} s");
         Check("printer export: result reported", log.Has("[ERFOLG] Drucker gesichert") || log.Has("[FEHLER] Druckersicherung fehlgeschlagen") || log.Has("PrintBrm.exe wurde nicht gefunden"), log.Text);
 
-        WriteFile(Path.Combine(sicherung, "Drucker", "Drucker.printerExport"), "keine echte Druckersicherung");
+        WriteFile(Path.Combine(backup, "Drucker", "Drucker.printerExport"), "keine echte Druckersicherung");
         // What does PrintBrm itself say about an unusable file? (For evaluation in the CI log.)
         var brm = Path.Combine(Environment.SystemDirectory, "spool", "tools", "PrintBrm.exe");
         if (File.Exists(brm))
         {
             var tmp = Path.Combine(Path.GetTempPath(), "WDST_Pruefung.printerExport");
-            File.Copy(Path.Combine(sicherung, "Drucker", "Drucker.printerExport"), tmp, true);
+            File.Copy(Path.Combine(backup, "Drucker", "Drucker.printerExport"), tmp, true);
             var p = Process.Start(new ProcessStartInfo(brm, "-R -F WDST_Pruefung.printerExport -O FORCE")
             { UseShellExecute = false, RedirectStandardOutput = true, RedirectStandardError = true, CreateNoWindow = true, WorkingDirectory = Path.GetTempPath() })!;
-            var aus = p.StandardOutput.ReadToEnd() + p.StandardError.ReadToEnd();
+            var output = p.StandardOutput.ReadToEnd() + p.StandardError.ReadToEnd();
             p.WaitForExit();
-            Console.WriteLine($"         PrintBrm -R with an unusable file: exit code {p.ExitCode}, output: {aus.Trim().Replace("\r", "").Replace("\n", " / ")}");
+            Console.WriteLine($"         PrintBrm -R with an unusable file: exit code {p.ExitCode}, output: {output.Trim().Replace("\r", "").Replace("\n", " / ")}");
             try { File.Delete(tmp); } catch { }
         }
         log.Clear();
@@ -391,40 +391,40 @@ internal static partial class Program
         Console.WriteLine("\n== Backup service: desktop icons (test desktop) ==");
         var log = new CapturedLog();
         // The service only works on the desktop of the signed-in user.
-        var profil = OperatingSystem.IsWindows() ? Environment.GetFolderPath(Environment.SpecialFolder.UserProfile) : Path.Combine(root, "dienst", "Besitzer");
-        var sicherung = Path.Combine(root, "dienst", "Symbole");
-        var dieserPc = "::{20D04FE0-3AEA-1069-A2D8-08002B30309D}";
-        var vorher = DesktopIcons.OpenDesktop;
+        var profile = OperatingSystem.IsWindows() ? Environment.GetFolderPath(Environment.SpecialFolder.UserProfile) : Path.Combine(root, "dienst", "Besitzer");
+        var backup = Path.Combine(root, "dienst", "Symbole");
+        var thisPc = "::{20D04FE0-3AEA-1069-A2D8-08002B30309D}";
+        var before = DesktopIcons.OpenDesktop;
         try
         {
-            var alt = new TestDesktop(1920, 1080, true, true,
+            var old = new TestDesktop(1920, 1080, true, true,
                 new DesktopIcon("Brief.lnk", "Brief", 10, 10),
                 new DesktopIcon("Rechnung.pdf", "Rechnung", 10, 110),
                 new DesktopIcon("Programm.lnk", "Programm", 10, 210),
-                new DesktopIcon(dieserPc, "Dieser PC", 110, 10));
-            DesktopIcons.OpenDesktop = () => alt;
-            var d = new BackupService(runner, c, log.Write) { SourcePath = profil, BackupPath = sicherung };
+                new DesktopIcon(thisPc, "Dieser PC", 110, 10));
+            DesktopIcons.OpenDesktop = () => old;
+            var d = new BackupService(runner, c, log.Write) { SourcePath = profile, BackupPath = backup };
             d.BackupDesktopIcons().Wait();
-            Check("icon positions backed up (4 icons)", log.Has("[ERFOLG] Positionen von 4 Desktop-Symbolen gesichert") && DesktopIcons.Exists(sicherung), log.Text);
+            Check("icon positions backed up (4 icons)", log.Has("[ERFOLG] Positionen von 4 Desktop-Symbolen gesichert") && DesktopIcons.Exists(backup), log.Text);
             Check("auto arrange: noted", log.Has("automatisch anordnen\" ist an"), log.Text);
             // Carry on without the taskbar - restoring it restarts Explorer.
-            try { Directory.Delete(Taskbar.BackupFolder(sicherung), true); } catch { }
+            try { Directory.Delete(Taskbar.BackupFolder(backup), true); } catch { }
             // What was on the desktop in the backup comes from the profile.
-            WriteFile(Path.Combine(sicherung, "Benutzerprofil", "Desktop", "Rechnung.pdf"));
+            WriteFile(Path.Combine(backup, "Benutzerprofil", "Desktop", "Rechnung.pdf"));
 
             log.Clear();
-            var leer = new TestDesktop(1920, 1080, false, false);
-            DesktopIcons.OpenDesktop = () => leer;
+            var empty = new TestDesktop(1920, 1080, false, false);
+            DesktopIcons.OpenDesktop = () => empty;
             d.BackupDesktopIcons().Wait();
             Check("empty desktop: nothing to back up", log.Has("keine Symbole"), log.Text);
 
             // New computer: smaller desktop, "This PC" off, two icons still missing.
-            var neu = new TestDesktop(1280, 720, false, true, new DesktopIcon("Brief.lnk", "Brief", 500, 500))
-            { AddedLater = (1, new DesktopIcon(dieserPc, "Dieser PC", 600, 600)) };
-            DesktopIcons.OpenDesktop = () => neu;
+            var fresh = new TestDesktop(1280, 720, false, true, new DesktopIcon("Brief.lnk", "Brief", 500, 500))
+            { AddedLater = (1, new DesktopIcon(thisPc, "Dieser PC", 600, 600)) };
+            DesktopIcons.OpenDesktop = () => fresh;
             log.Clear();
             d.RestoreDesktopIcons().Wait();
-            Check("icons restored: existing ones placed", log.Has("Desktop-Symbolen an ihre gesicherte Stelle gesetzt") && neu.Log.Contains("setzen Brief.lnk"), log.Text);
+            Check("icons restored: existing ones placed", log.Has("Desktop-Symbolen an ihre gesicherte Stelle gesetzt") && fresh.Log.Contains("setzen Brief.lnk"), log.Text);
             Check("different screen: positions converted", log.Has("im selben Verhältnis umgerechnet"), log.Text);
             Check("missing icon from the profile: notice of its own", log.Has("gibt es auf diesem Desktop nicht: Rechnung"), log.Text);
             Check("missing icon from outside: hint at the public desktop", log.Has("öffentlichen Desktop") && log.Has("Programm"), log.Text);
@@ -434,28 +434,28 @@ internal static partial class Program
 
             // Nothing matches: error.
             DesktopIcons.OpenDesktop = () => new TestDesktop(800, 600, false, false, new DesktopIcon("Fremd.lnk", "Fremd", 1, 1));
-            var nurFremd = Path.Combine(root, "dienst", "SymboleFremd");
-            DesktopIcons.Save(Path.Combine(nurFremd, DesktopIcons.FolderName), new DesktopLayout
+            var foreignOnly = Path.Combine(root, "dienst", "SymboleFremd");
+            DesktopIcons.Save(Path.Combine(foreignOnly, DesktopIcons.FolderName), new DesktopLayout
             {
                 Computer = "ALT", User = "x", Created = DateTime.Now, Width = 800, Height = 600,
                 Icons = { new DesktopIcon("Weg.lnk", "Weg", 5, 5) },
             });
             log.Clear();
-            new BackupService(runner, c, log.Write) { SourcePath = profil, BackupPath = nurFremd }.RestoreDesktopIcons().Wait();
+            new BackupService(runner, c, log.Write) { SourcePath = profile, BackupPath = foreignOnly }.RestoreDesktopIcons().Wait();
             Check("no icon to match: error", log.Has("[FEHLER] Kein gesichertes Symbol"), log.Text);
 
             // The desktop cannot be opened.
             DesktopIcons.OpenDesktop = () => throw new InvalidOperationException("Explorer laeuft nicht");
             log.Clear();
-            new BackupService(runner, c, log.Write) { SourcePath = profil, BackupPath = nurFremd }.RestoreDesktopIcons().Wait();
+            new BackupService(runner, c, log.Write) { SourcePath = profile, BackupPath = foreignOnly }.RestoreDesktopIcons().Wait();
             Check("desktop not reachable when placing: error with a reason", log.Has("Symbolpositionen ließen sich nicht setzen: Explorer laeuft nicht"), log.Text);
             log.Clear();
-            new BackupService(runner, c, log.Write) { SourcePath = profil, BackupPath = Path.Combine(root, "dienst", "SymboleNie") }.BackupDesktopIcons().Wait();
+            new BackupService(runner, c, log.Write) { SourcePath = profile, BackupPath = Path.Combine(root, "dienst", "SymboleNie") }.BackupDesktopIcons().Wait();
             Check("desktop not reachable when reading: error with a reason", log.Has("Desktop-Symbole ließen sich nicht lesen"), log.Text);
         }
         finally
         {
-            DesktopIcons.OpenDesktop = vorher;
+            DesktopIcons.OpenDesktop = before;
         }
     }
 
@@ -471,18 +471,18 @@ internal static partial class Program
         var c = new CancellationTokenState();
         var runner = new ProcessRunner(c);
         var log = new CapturedLog();
-        var profil = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
-        var sicherung = Path.Combine(root, "echt", "Sicherung");
-        var d = new BackupService(runner, c, log.Write) { SourcePath = profil, BackupPath = sicherung };
+        var profile = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+        var backup = Path.Combine(root, "echt", "Sicherung");
+        var d = new BackupService(runner, c, log.Write) { SourcePath = profile, BackupPath = backup };
 
         // Desktop picture: capture, open (without an image viewer), error while opening.
         d.CaptureDesktop().Wait();
-        Check("desktop screenshot saved through the service", log.Has("[ERFOLG] Desktop-Screenshot gespeichert") && AppCatalog.HasDesktopScreenshot(sicherung), log.Text);
-        var geoeffnet = new List<string>();
-        d.OpenImage = geoeffnet.Add;
+        Check("desktop screenshot saved through the service", log.Has("[ERFOLG] Desktop-Screenshot gespeichert") && AppCatalog.HasDesktopScreenshot(backup), log.Text);
+        var opened = new List<string>();
+        d.OpenImage = opened.Add;
         log.Clear();
         d.ShowDesktopScreenshot().Wait();
-        Check("open desktop screenshot: every image once", geoeffnet.Count >= 1 && log.Has("[ERFOLG] Desktop-Screenshot geöffnet"), log.Text);
+        Check("open desktop screenshot: every image once", opened.Count >= 1 && log.Has("[ERFOLG] Desktop-Screenshot geöffnet"), log.Text);
         d.OpenImage = _ => throw new InvalidOperationException("keine Bildanzeige");
         log.Clear();
         d.ShowDesktopScreenshot().Wait();
@@ -491,65 +491,65 @@ internal static partial class Program
         // Design: back up, set an image from an old backup, reset our own.
         log.Clear();
         d.ExportDesign().Wait();
-        Check("design backed up (Design.json)", DesignSettings.Load(sicherung) is not null && log.Has("[ERFOLG] Design-Einstellungen gesichert"), log.Text);
+        Check("design backed up (Design.json)", DesignSettings.Load(backup) is not null && log.Has("[ERFOLG] Design-Einstellungen gesichert"), log.Text);
 
-        var alt = Path.Combine(root, "echt", "AlteSicherung");
-        var bildAlt = Path.Combine(alt, "Hintergrundbild", "Urlaub.png");
-        Directory.CreateDirectory(Path.GetDirectoryName(bildAlt)!);
-        WallpaperReal.SolidColorPng(bildAlt, (0x20, 0x60, 0xA0));
-        File.WriteAllText(Path.Combine(alt, "Hintergrundbild", "Hintergrundbild-Pfad.txt"), @"C:\Users\Besitzer\Pictures\Urlaub.png");
-        File.WriteAllText(Path.Combine(alt, "Hintergrundbild", "Hintergrundbild-Profil.txt"), @"C:\Users\Besitzer");
+        var old = Path.Combine(root, "echt", "AlteSicherung");
+        var imageOld = Path.Combine(old, "Hintergrundbild", "Urlaub.png");
+        Directory.CreateDirectory(Path.GetDirectoryName(imageOld)!);
+        WallpaperReal.SolidColorPng(imageOld, (0x20, 0x60, 0xA0));
+        File.WriteAllText(Path.Combine(old, "Hintergrundbild", "Hintergrundbild-Pfad.txt"), @"C:\Users\Besitzer\Pictures\Urlaub.png");
+        File.WriteAllText(Path.Combine(old, "Hintergrundbild", "Hintergrundbild-Profil.txt"), @"C:\Users\Besitzer");
         log.Clear();
-        new BackupService(runner, c, log.Write) { SourcePath = profil, BackupPath = alt }.ImportDesign().Wait();
-        var bildNeu = Path.Combine(profil, "Pictures", "Urlaub.png");
-        Check("old backup: image transferred into the chosen profile", File.Exists(bildNeu) && log.Has("es kommt ins gewählte Profil"), log.Text);
+        new BackupService(runner, c, log.Write) { SourcePath = profile, BackupPath = old }.ImportDesign().Wait();
+        var imageNew = Path.Combine(profile, "Pictures", "Urlaub.png");
+        Check("old backup: image transferred into the chosen profile", File.Exists(imageNew) && log.Has("es kommt ins gewählte Profil"), log.Text);
         Check("old backup: wallpaper set", log.Has("[ERFOLG] Hintergrund gesetzt") || log.Has("[WARNUNG] Hintergrund eingetragen"), log.Text);
         Check("old backup: without design settings only the wallpaper", log.Has("enthält keine Design-Einstellungen"), log.Text);
 
         // A backup with a solid color instead of an image.
-        var farbig = Path.Combine(root, "echt", "Volltonfarbe");
-        DesignSettings.Save(farbig, new DesignBackup
+        var colored = Path.Combine(root, "echt", "Volltonfarbe");
+        DesignSettings.Save(colored, new DesignBackup
         {
             Computer = "ALT", Created = DateTime.Now,
             Wallpaper = new WallpaperSetting { Kind = "Volltonfarbe", Color = "30 90 150" },
         });
         log.Clear();
-        new BackupService(runner, c, log.Write) { SourcePath = profil, BackupPath = farbig }.ImportDesign().Wait();
+        new BackupService(runner, c, log.Write) { SourcePath = profile, BackupPath = colored }.ImportDesign().Wait();
         Check("solid color from the backup set", log.Has("Volltonfarbe RGB 30, 90, 150") && Wallpaper.ReadColor(UserWallpaper.Read(Microsoft.Win32.Registry.CurrentUser).Color) == (30, 90, 150), log.Text);
 
         // If the tool runs under another account: only register it, Windows shows it after sign-in.
-        var fremd = UserWallpaper.SetColor(Microsoft.Win32.Registry.CurrentUser, eigenerBenutzer: false, (40, 40, 40), profil);
-        Check("other account: registered, without going through Explorer", fremd.Registered && fremd.ExplorerError == "Tool läuft unter einem anderen Konto", fremd.ExplorerError);
+        var foreign = UserWallpaper.SetColor(Microsoft.Win32.Registry.CurrentUser, isOwnUser: false, (40, 40, 40), profile);
+        Check("other account: registered, without going through Explorer", foreign.Registered && foreign.ExplorerError == "Tool läuft unter einem anderen Konto", foreign.ExplorerError);
 
         // Black desktop where an image was expected: Verify also looks at the screen.
-        UserWallpaper.SetColor(Microsoft.Win32.Registry.CurrentUser, eigenerBenutzer: true, (0, 0, 0), profil);
+        UserWallpaper.SetColor(Microsoft.Win32.Registry.CurrentUser, isOwnUser: true, (0, 0, 0), profile);
         Thread.Sleep(1500);
-        var schwarz = UserWallpaper.Verify(new WallpaperState(@"C:\Bilder\Urlaub.png", "0 0 0", 0, "10", "0", Array.Empty<string>()), German);
-        Console.WriteLine($"         check for a black desktop: {schwarz ?? "(screen not mostly black)"}");
-        Check("black desktop instead of the image: detected (or screen not black)", schwarz is null || schwarz.Contains("schwarz statt des Bildes"), schwarz);
-        var schirm = DesktopScreenshot.CaptureVirtualScreen();
-        bool erwartet = DesktopScreenshot.ColorShare(schirm.Bgra, (0, 0, 0), 10) >= 0.5;
-        Check("screen mostly black? - like a screenshot of its own", UserWallpaper.IsScreenBlack() == erwartet, erwartet.ToString());
+        var black = UserWallpaper.Verify(new WallpaperState(@"C:\Bilder\Urlaub.png", "0 0 0", 0, "10", "0", Array.Empty<string>()), German);
+        Console.WriteLine($"         check for a black desktop: {black ?? "(screen not mostly black)"}");
+        Check("black desktop instead of the image: detected (or screen not black)", black is null || black.Contains("schwarz statt des Bildes"), black);
+        var screen = DesktopScreenshot.CaptureVirtualScreen();
+        bool expected = DesktopScreenshot.ColorShare(screen.Bgra, (0, 0, 0), 10) >= 0.5;
+        Check("screen mostly black? - like a screenshot of its own", UserWallpaper.IsScreenBlack() == expected, expected.ToString());
 
         // Apply a theme without a known user (directly through explorer.exe) - and with one that does not exist.
-        var aktuell = UserWallpaper.ThemeFilePath(Microsoft.Win32.Registry.CurrentUser, profil);
-        if (aktuell is not null && File.Exists(aktuell))
+        var current = UserWallpaper.ThemeFilePath(Microsoft.Win32.Registry.CurrentUser, profile);
+        if (current is not null && File.Exists(current))
         {
-            var kopie = Path.Combine(Path.GetDirectoryName(aktuell)!, WindowsDesign.NewFileName());
-            File.Copy(aktuell, kopie);
-            var seit = DateTime.Now;
-            var (ok, fehler) = WindowsDesign.Apply(kopie, null).GetAwaiter().GetResult();
-            Check("design without a known user: directly through explorer.exe", ok, fehler);
+            var copy = Path.Combine(Path.GetDirectoryName(current)!, WindowsDesign.NewFileName());
+            File.Copy(current, copy);
+            var since = DateTime.Now;
+            var (ok, error) = WindowsDesign.Apply(copy, null).GetAwaiter().GetResult();
+            Check("design without a known user: directly through explorer.exe", ok, error);
             Thread.Sleep(4000);
-            WindowsDesign.CloseSettings(seit);
-            var (ok2, fehler2) = WindowsDesign.Apply(kopie, @"NIEMAND\gibt-es-nicht").GetAwaiter().GetResult();
-            Check("design for an unknown user: rejected, with a reason", !ok2 && !string.IsNullOrWhiteSpace(fehler2), fehler2);
+            WindowsDesign.CloseSettings(since);
+            var (ok2, error2) = WindowsDesign.Apply(copy, @"NIEMAND\gibt-es-nicht").GetAwaiter().GetResult();
+            Check("design for an unknown user: rejected, with a reason", !ok2 && !string.IsNullOrWhiteSpace(error2), error2);
         }
 
         log.Clear();
         d.ImportDesign().Wait();
         Check("own design restored: settings applied", log.Has("[ERFOLG] Design-Einstellungen übernommen"), log.Text);
-        try { File.Delete(bildNeu); } catch { }
+        try { File.Delete(imageNew); } catch { }
     }
 
     /// <summary>Icons and taskbar on the real desktop - restarts Explorer, so it runs at the very end.</summary>
@@ -571,7 +571,7 @@ internal static partial class Program
 
         // Alter the backup so that everything changes on the real desktop: another
         // grid, auto arrange, one more system icon.
-        var ordner = Path.Combine(d.BackupPath, DesktopIcons.FolderName);
+        var folder = Path.Combine(d.BackupPath, DesktopIcons.FolderName);
         var layout = DesktopIcons.Load(DesktopIcons.FilePath(d.BackupPath)) ?? new DesktopLayout
         {
             Computer = Environment.MachineName, User = Environment.UserName, Created = DateTime.Now, Width = 1024, Height = 768,
@@ -581,7 +581,7 @@ internal static partial class Program
         layout.SnapToGrid = !layout.SnapToGrid;
         layout.AutoArrange = true;
         layout.Icons.Add(new DesktopIcon("::{F02C1A0D-BE21-4350-88B0-7367FC96EF3C}", "Netzwerk", 120, 20));
-        DesktopIcons.Save(ordner, layout);
+        DesktopIcons.Save(folder, layout);
 
         log.Clear();
         d.RestoreDesktopIcons().Wait();
@@ -598,12 +598,12 @@ internal static partial class Program
 
         // What the taskbar shows: an icon is missing although the program is
         // there - or the taskbar cannot be read.
-        if (Taskbar.Load(d.BackupPath) is { Taskband.Count: > 0 } tl
-            && Taskbar.Entries(Taskbar.Favorites(tl.Taskband), tl.Shortcuts) is { Count: > 1 } eintraege
-            && eintraege[0].AppId is { } nurDiese)
+        if (Taskbar.Load(d.BackupPath) is { Taskband.Count: > 0 } loadedTaskbar
+            && Taskbar.Entries(Taskbar.Favorites(loadedTaskbar.Taskband), loadedTaskbar.Shortcuts) is { Count: > 1 } entries
+            && entries[0].AppId is { } onlyThis)
         {
             d.TaskbarCheckDelay = TimeSpan.FromSeconds(1);
-            d.ReadTaskbarView = () => new HashSet<string> { nurDiese };
+            d.ReadTaskbarView = () => new HashSet<string> { onlyThis };
             log.Clear();
             d.RestoreDesktopIcons().Wait();
             Check("taskbar does not show an icon: error with name and ID instead of success",
@@ -630,11 +630,11 @@ internal static partial class Program
         }
 
         // And back to how it was.
-        var zurueck = new BackupService(new ProcessRunner(c), c, log.Write)
+        var isRestore = new BackupService(new ProcessRunner(c), c, log.Write)
         {
             SourcePath = d.SourcePath,
             BackupPath = Path.Combine(root, "echt", "SymboleOriginal"),
         };
-        zurueck.RestoreDesktopIcons().Wait();
+        isRestore.RestoreDesktopIcons().Wait();
     }
 }

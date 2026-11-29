@@ -117,16 +117,16 @@ public sealed class WingetService
             foreach (var mode in new[] { "Direct", "Cmd" })
             {
                 if (_cancel.IsCancelled) return null;
-                var probe = await RunWingetRaw(exe, mode, "--version", 20000);
-                if (probe.Started && probe.ExitCode == 0 && Regex.IsMatch(probe.Output, @"\d+\.\d+"))
+                var sample = await RunWingetRaw(exe, mode, "--version", 20000);
+                if (sample.Started && sample.ExitCode == 0 && Regex.IsMatch(sample.Output, @"\d+\.\d+"))
                 {
-                    _log(Loc.Tr($"[INFO] Verwende winget {probe.Output.Trim()}: {exe} (Startmethode: {mode})", $"[INFO] Using winget {probe.Output.Trim()}: {exe} (launch method: {mode})"));
+                    _log(Loc.Tr($"[INFO] Verwende winget {sample.Output.Trim()}: {exe} (Startmethode: {mode})", $"[INFO] Using winget {sample.Output.Trim()}: {exe} (launch method: {mode})"));
                     return (exe, mode);
                 }
-                var reason = probe.StartError ??
-                             ("ExitCode " + probe.ExitCode +
-                              (string.IsNullOrWhiteSpace(probe.Output) ? "" : ": " +
-                               probe.Output.Split('\n').FirstOrDefault(l => l.Trim().Length > 0)?.Trim()));
+                var reason = sample.StartError ??
+                             ("ExitCode " + sample.ExitCode +
+                              (string.IsNullOrWhiteSpace(sample.Output) ? "" : ": " +
+                               sample.Output.Split('\n').FirstOrDefault(l => l.Trim().Length > 0)?.Trim()));
                 attempts.Add($"{exe} [{mode}] -> {reason}");
             }
         }
@@ -250,10 +250,10 @@ public sealed class WingetService
     /// <summary>Does the "winget" package source respond? null = yes, otherwise what is missing.</summary>
     private async Task<WingetReadiness?> CheckSources()
     {
-        var quellen = await InvokeWinget("source list --disable-interactivity", 60000);
+        var sources = await InvokeWinget("source list --disable-interactivity", 60000);
         if (_cancel.IsCancelled) return Cancelled();
 
-        if (!quellen.Started || quellen.ExitCode != 0)
+        if (!sources.Started || sources.ExitCode != 0)
             return WingetReadiness.Fail(
                 Loc.Tr("winget startet, kann aber seine Paketquellen nicht lesen.",
                        "winget starts but cannot read its package sources."),
@@ -265,7 +265,7 @@ public sealed class WingetService
                        + "Resetting the sources and reinstalling the App Installer from GitHub did not help "
                        + "(details in the log). Run 'winget source reset --force' and then 'winget source update' in a console."));
 
-        if (!quellen.Output.Contains("winget", StringComparison.OrdinalIgnoreCase))
+        if (!sources.Output.Contains("winget", StringComparison.OrdinalIgnoreCase))
             return WingetReadiness.Fail(
                 Loc.Tr("Die Paketquelle 'winget' ist nicht eingerichtet.",
                        "The 'winget' package source is not set up."),
@@ -367,9 +367,9 @@ public sealed class WingetService
         if (problem is not null) return problem;
 
         var version = await InvokeWinget("--version", 20000);
-        var nummer = version.Started && version.ExitCode == 0 ? version.Output.Trim() : "?";
-        _log(Loc.Tr($"[INFO] winget ist einsatzbereit ({nummer}).", $"[INFO] winget is ready ({nummer})."));
-        return WingetReadiness.Ok(nummer);
+        var number = version.Started && version.ExitCode == 0 ? version.Output.Trim() : "?";
+        _log(Loc.Tr($"[INFO] winget ist einsatzbereit ({number}).", $"[INFO] winget is ready ({number})."));
+        return WingetReadiness.Ok(number);
     }
 
     private async Task<bool> PackageExists(string id)
@@ -452,25 +452,25 @@ public sealed class WingetService
         // whether winget would start. If the export failed, the old list was gone
         // and there was no new one. But the later reinstall of all programs
         // depends on exactly this file.
-        var neuFile = exportFile + ".neu";
-        SafeDelete(neuFile);
+        var newFile = exportFile + ".neu";
+        SafeDelete(newFile);
         try
         {
-            await ExportInto(neuFile, exportFile, unresolvedFile);
+            await ExportInto(newFile, exportFile, unresolvedFile);
         }
         finally
         {
-            SafeDelete(neuFile);
+            SafeDelete(newFile);
         }
     }
 
-    private async Task ExportInto(string neuFile, string exportFile, string unresolvedFile)
+    private async Task ExportInto(string newFile, string exportFile, string unresolvedFile)
     {
         if (await ResolveLauncher() is null) return;
         _log(Loc.Tr("[INFO] Starte nativen Winget-Export (das kann einen Moment dauern)...", "[INFO] Starting native winget export (this may take a moment)..."));
 
         var result = await InvokeWinget(
-            $"export -o {Quote(neuFile)} --source winget --accept-source-agreements --disable-interactivity");
+            $"export -o {Quote(newFile)} --source winget --accept-source-agreements --disable-interactivity");
         if (_cancel.IsCancelled) { _log(Loc.Tr("[ABBRUCH] Winget-Export durch Benutzer abgebrochen.", "[CANCELLED] Winget export cancelled by user.")); return; }
         if (!result.Started) { _log(Loc.Tr($"[FEHLER] winget konnte nicht gestartet werden: {result.StartError}", $"[ERROR] winget could not be started: {result.StartError}")); return; }
 
@@ -491,7 +491,7 @@ public sealed class WingetService
             }
         }
 
-        if (!File.Exists(neuFile))
+        if (!File.Exists(newFile))
         {
             _log(Loc.Tr($"[FEHLER] 'winget export' hat keine Datei erzeugt (ExitCode: {result.ExitCode}).", $"[ERROR] 'winget export' did not produce a file (ExitCode: {result.ExitCode})."));
             if (!string.IsNullOrWhiteSpace(result.Output)) _log(Loc.Tr("[INFO] Winget-Ausgabe: ", "[INFO] Winget output: ") + result.Output.Trim());
@@ -501,7 +501,7 @@ public sealed class WingetService
         WingetExport? json;
         try
         {
-            json = JsonSerializer.Deserialize<WingetExport>(await File.ReadAllTextAsync(neuFile));
+            json = JsonSerializer.Deserialize<WingetExport>(await File.ReadAllTextAsync(newFile));
         }
         catch (Exception ex)
         {
@@ -590,8 +590,8 @@ public sealed class WingetService
         // Write the finished list completely to the temporary file first, then
         // move it over the old one in one step. If writing already fails (disk
         // full), the old Export.json stays untouched.
-        await File.WriteAllTextAsync(neuFile, JsonSerializer.Serialize(json, opts));
-        File.Move(neuFile, exportFile, overwrite: true);
+        await File.WriteAllTextAsync(newFile, JsonSerializer.Serialize(json, opts));
+        File.Move(newFile, exportFile, overwrite: true);
         SafeDelete(unresolvedFile);   // belongs to the old state
         _log(Loc.Tr($"[ERFOLG] {keptTotal} Programme exportiert nach: {exportFile} ({skipped.Count} Zusatzpakete herausgefiltert)", $"[SUCCESS] {keptTotal} programs exported to: {exportFile} ({skipped.Count} companion packages filtered out)"));
 
@@ -648,17 +648,17 @@ public sealed class WingetService
         if (await ResolveLauncher() is null) return;
 
         // ESR -> current release; duplicates (ESR and current in the list) only once.
-        var liste = new List<WingetPackage>();
+        var list = new List<WingetPackage>();
         foreach (var p in selected)
         {
-            var ziel = TargetPackage(p.PackageIdentifier);
-            if (!ziel.Equals(p.PackageIdentifier, StringComparison.OrdinalIgnoreCase))
-                _log(Loc.Tr($"[INFO] {p.PackageIdentifier} -> {ziel}: Firefox kommt auf diesem PC in der aktuellen Fassung statt ESR. Das Firefox-Profil übernimmt sie.",
-                            $"[INFO] {p.PackageIdentifier} -> {ziel}: Firefox is installed in the current release instead of ESR on this PC. The Firefox profile carries over."));
-            if (!liste.Any(x => x.PackageIdentifier.Equals(ziel, StringComparison.OrdinalIgnoreCase)))
-                liste.Add(new WingetPackage { PackageIdentifier = ziel, Version = ziel == p.PackageIdentifier ? p.Version : null });
+            var target = TargetPackage(p.PackageIdentifier);
+            if (!target.Equals(p.PackageIdentifier, StringComparison.OrdinalIgnoreCase))
+                _log(Loc.Tr($"[INFO] {p.PackageIdentifier} -> {target}: Firefox kommt auf diesem PC in der aktuellen Fassung statt ESR. Das Firefox-Profil übernimmt sie.",
+                            $"[INFO] {p.PackageIdentifier} -> {target}: Firefox is installed in the current release instead of ESR on this PC. The Firefox profile carries over."));
+            if (!list.Any(x => x.PackageIdentifier.Equals(target, StringComparison.OrdinalIgnoreCase)))
+                list.Add(new WingetPackage { PackageIdentifier = target, Version = target == p.PackageIdentifier ? p.Version : null });
         }
-        selected = liste;
+        selected = list;
 
         _log(Loc.Tr($"[INFO] Starte Winget-Import für {selected.Count} Programme...", $"[INFO] Starting winget import for {selected.Count} programs..."));
         int ok = 0, skip = 0, fail = 0, i = 0;
@@ -712,8 +712,8 @@ public sealed class WingetService
 
         // The summary line only says [ERFOLG] if nothing really failed. It used to
         // always say [ERFOLG] - even for "0 installed, 5 failed".
-        var kennung = fail > 0 ? Loc.Tr("[WARNUNG]", "[WARNING]") : Loc.Tr("[ERFOLG]", "[SUCCESS]");
-        _log(Loc.Tr($"{kennung} Winget-Import abgeschlossen: {ok} installiert, {skip} übersprungen (bereits vorhanden), {fail} fehlgeschlagen.", $"{kennung} Winget import finished: {ok} installed, {skip} skipped (already present), {fail} failed."));
+        var identifier = fail > 0 ? Loc.Tr("[WARNUNG]", "[WARNING]") : Loc.Tr("[ERFOLG]", "[SUCCESS]");
+        _log(Loc.Tr($"{identifier} Winget-Import abgeschlossen: {ok} installiert, {skip} übersprungen (bereits vorhanden), {fail} fehlgeschlagen.", $"{identifier} Winget import finished: {ok} installed, {skip} skipped (already present), {fail} failed."));
     }
 
     /// <summary>
@@ -730,10 +730,10 @@ public sealed class WingetService
         var r = await InstallOnce(id);
         if (!IsBroken(r) || _cancel.IsCancelled) return r;
 
-        var erklaerung = WingetErrors.Explanation(r.ExitCode, Loc.Tr);
-        _log(Loc.Tr($"[WARNUNG] winget meldet {WingetErrors.Hex(r.ExitCode)}{(erklaerung is null ? "" : ": " + erklaerung)} "
+        var explanation = WingetErrors.Explanation(r.ExitCode, Loc.Tr);
+        _log(Loc.Tr($"[WARNUNG] winget meldet {WingetErrors.Hex(r.ExitCode)}{(explanation is null ? "" : ": " + explanation)} "
                     + "Das betrifft jedes Paket - winget wird repariert, danach geht es weiter.",
-                    $"[WARNING] winget reports {WingetErrors.Hex(r.ExitCode)}{(erklaerung is null ? "" : ": " + erklaerung)} "
+                    $"[WARNING] winget reports {WingetErrors.Hex(r.ExitCode)}{(explanation is null ? "" : ": " + explanation)} "
                     + "This affects every package - winget is being repaired, then it continues."));
 
         if (!_sourcesReset)
@@ -768,10 +768,10 @@ public sealed class WingetService
     public static string DescribeResult(ProcessResult r)
     {
         var text = $"ExitCode {r.ExitCode} ({WingetErrors.Hex(r.ExitCode)})";
-        var erklaerung = WingetErrors.Explanation(r.ExitCode, Loc.Tr);
-        if (erklaerung is not null) text += ": " + erklaerung;
-        var meldung = WingetErrors.LastMessage(r.Output);
-        if (meldung.Length > 0) text += (erklaerung is null ? ": " : " - ") + meldung;
+        var explanation = WingetErrors.Explanation(r.ExitCode, Loc.Tr);
+        if (explanation is not null) text += ": " + explanation;
+        var message = WingetErrors.LastMessage(r.Output);
+        if (message.Length > 0) text += (explanation is null ? ": " : " - ") + message;
         return text;
     }
 

@@ -53,57 +53,57 @@ public static class DriveFolders
            || (attribute.HasFlag(FileAttributes.Hidden) && attribute.HasFlag(FileAttributes.System));
 
     /// <summary>
-    /// The folders directly under <paramref name="wurzel"/>, sorted by name.
+    /// The folders directly under <paramref name="root"/>, sorted by name.
     /// Never included: junctions (such as "Documents and Settings", which only
     /// points to Users) and the folder that holds the backup itself - the
     /// backup would otherwise copy itself.
     /// </summary>
-    public static List<Entry> ListFolders(string wurzel, string? sicherungsZiel)
+    public static List<Entry> ListFolders(string root, string? backupTarget)
     {
-        var liste = new List<Entry>();
+        var list = new List<Entry>();
         try
         {
-            foreach (var d in new DirectoryInfo(wurzel).EnumerateDirectories())
+            foreach (var d in new DirectoryInfo(root).EnumerateDirectories())
             {
                 try
                 {
                     if (d.Attributes.HasFlag(FileAttributes.ReparsePoint)) continue;
-                    if (!string.IsNullOrWhiteSpace(sicherungsZiel) && Contains(d.FullName, sicherungsZiel)) continue;
-                    liste.Add(new Entry(d.Name, d.FullName, IsWindowsFolder(d.Name, d.Attributes)));
+                    if (!string.IsNullOrWhiteSpace(backupTarget) && Contains(d.FullName, backupTarget)) continue;
+                    list.Add(new Entry(d.Name, d.FullName, IsWindowsFolder(d.Name, d.Attributes)));
                 }
                 catch { /* not readable - skip it */ }
             }
         }
         catch { /* drive not readable - then there are none */ }
-        return liste.OrderBy(e => e.Name, StringComparer.OrdinalIgnoreCase).ToList();
+        return list.OrderBy(e => e.Name, StringComparer.OrdinalIgnoreCase).ToList();
     }
 
     /// <summary>The folders contained in the backup.</summary>
-    public static List<Entry> InBackup(string? sicherung)
+    public static List<Entry> InBackup(string? backup)
     {
-        var liste = new List<Entry>();
+        var list = new List<Entry>();
         try
         {
-            if (string.IsNullOrWhiteSpace(sicherung)) return liste;
-            var ort = Path.Combine(sicherung, BackupFolder);
-            if (!Directory.Exists(ort)) return liste;
-            foreach (var d in new DirectoryInfo(ort).EnumerateDirectories())
-                liste.Add(new Entry(d.Name, d.FullName, IsWindowsFolder(d.Name)));
+            if (string.IsNullOrWhiteSpace(backup)) return list;
+            var location = Path.Combine(backup, BackupFolder);
+            if (!Directory.Exists(location)) return list;
+            foreach (var d in new DirectoryInfo(location).EnumerateDirectories())
+                list.Add(new Entry(d.Name, d.FullName, IsWindowsFolder(d.Name)));
         }
         catch { /* not readable - then there are none */ }
-        return liste.OrderBy(e => e.Name, StringComparer.OrdinalIgnoreCase).ToList();
+        return list.OrderBy(e => e.Name, StringComparer.OrdinalIgnoreCase).ToList();
     }
 
     /// <summary>Are there folders from C:\ in the backup?</summary>
-    public static bool Exists(string? sicherung) => InBackup(sicherung).Count > 0;
+    public static bool Exists(string? backup) => InBackup(backup).Count > 0;
 
-    /// <summary>Is <paramref name="pfad"/> the folder itself or inside it?</summary>
-    public static bool Contains(string ordner, string pfad)
+    /// <summary>Is <paramref name="path"/> the folder itself or inside it?</summary>
+    public static bool Contains(string folder, string path)
     {
         try
         {
-            var o = Path.TrimEndingDirectorySeparator(Path.GetFullPath(ordner));
-            var p = Path.TrimEndingDirectorySeparator(Path.GetFullPath(pfad));
+            var o = Path.TrimEndingDirectorySeparator(Path.GetFullPath(folder));
+            var p = Path.TrimEndingDirectorySeparator(Path.GetFullPath(path));
             return p.Equals(o, StringComparison.OrdinalIgnoreCase)
                 || p.StartsWith(o + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase)
                 || p.StartsWith(o + Path.AltDirectorySeparatorChar, StringComparison.OrdinalIgnoreCase);
@@ -115,10 +115,10 @@ public static class DriveFolders
     /// How large is the folder? Junctions are not followed, unreadable entries
     /// do not count. -1 if cancelled.
     /// </summary>
-    public static long SizeOf(string ordner, CancellationToken stop = default)
+    public static long SizeOf(string folder, CancellationToken stop = default)
     {
-        long summe = 0;
-        var optionen = new EnumerationOptions
+        long sum = 0;
+        var optionsPanel = new EnumerationOptions
         {
             RecurseSubdirectories = true,
             IgnoreInaccessible = true,
@@ -126,13 +126,13 @@ public static class DriveFolders
         };
         try
         {
-            foreach (var f in new DirectoryInfo(ordner).EnumerateFiles("*", optionen))
+            foreach (var f in new DirectoryInfo(folder).EnumerateFiles("*", optionsPanel))
             {
                 if (stop.IsCancellationRequested) return -1;
-                summe += f.Length;
+                sum += f.Length;
             }
         }
         catch { /* up to here */ }
-        return stop.IsCancellationRequested ? -1 : summe;
+        return stop.IsCancellationRequested ? -1 : sum;
     }
 }

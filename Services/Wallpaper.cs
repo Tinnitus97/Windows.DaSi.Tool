@@ -96,32 +96,32 @@ public static class Wallpaper
     /// Windows version, never switched), the image path decides: empty means
     /// solid color.
     /// </summary>
-    /// <param name="bildPfad">Control Panel\Desktop\WallPaper.</param>
-    /// <param name="bildVorhanden">Does the file exist?</param>
-    /// <param name="hintergrundTyp">BackgroundType, if set.</param>
-    /// <param name="farbe">Control Panel\Colors\Background.</param>
-    public static WallpaperKind Determine(string? bildPfad, bool bildVorhanden, int? hintergrundTyp, string? farbe)
+    /// <param name="imagePath">Control Panel\Desktop\WallPaper.</param>
+    /// <param name="imagePresent">Does the file exist?</param>
+    /// <param name="backgroundType">BackgroundType, if set.</param>
+    /// <param name="color">Control Panel\Colors\Background.</param>
+    public static WallpaperKind Determine(string? imagePath, bool imagePresent, int? backgroundType, string? color)
     {
-        switch (hintergrundTyp)
+        switch (backgroundType)
         {
             case 1:
-                return ReadColor(farbe) is null ? WallpaperKind.Unknown : WallpaperKind.SolidColor;
+                return ReadColor(color) is null ? WallpaperKind.Unknown : WallpaperKind.SolidColor;
             case 2:
             case 3:
                 // A slideshow is showing an image right now - it is backed up if it exists.
-                return bildVorhanden ? WallpaperKind.Image : WallpaperKind.Changing;
+                return imagePresent ? WallpaperKind.Image : WallpaperKind.Changing;
         }
-        if (!string.IsNullOrWhiteSpace(bildPfad))
-            return bildVorhanden ? WallpaperKind.Image : WallpaperKind.Unknown;
-        return ReadColor(farbe) is null ? WallpaperKind.Unknown : WallpaperKind.SolidColor;
+        if (!string.IsNullOrWhiteSpace(imagePath))
+            return imagePresent ? WallpaperKind.Image : WallpaperKind.Unknown;
+        return ReadColor(color) is null ? WallpaperKind.Unknown : WallpaperKind.SolidColor;
     }
 
     /// <summary>Windows' own copy of the wallpaper, relative to the profile.</summary>
     public const string TranscodedRel = @"AppData\Roaming\Microsoft\Windows\Themes\TranscodedWallpaper";
 
     /// <summary>The copy of the currently shown wallpaper in a profile.</summary>
-    public static string? Cache(string? profil)
-        => string.IsNullOrWhiteSpace(profil) ? null : AppCatalog.PathIn(profil, TranscodedRel);
+    public static string? Cache(string? profile)
+        => string.IsNullOrWhiteSpace(profile) ? null : AppCatalog.PathIn(profile, TranscodedRel);
 
     /// <summary>
     /// Is the image in Windows' cache - "TranscodedWallpaper" or "CachedFiles"
@@ -129,24 +129,24 @@ public static class Wallpaper
     /// files itself: registered as the wallpaper, they get overwritten or
     /// deleted the next time a wallpaper is set.
     /// </summary>
-    public static bool IsWindowsCache(string? pfad)
+    public static bool IsWindowsCache(string? path)
     {
-        if (string.IsNullOrWhiteSpace(pfad)) return false;
-        var p = pfad.Replace('/', '\\');
+        if (string.IsNullOrWhiteSpace(path)) return false;
+        var p = path.Replace('/', '\\');
         if (p.Contains(@"\Roaming\Microsoft\Windows\Themes\", StringComparison.OrdinalIgnoreCase)) return true;
         var name = FileName(p);
         return name.StartsWith("TranscodedWallpaper", StringComparison.OrdinalIgnoreCase);
     }
 
     /// <summary>The file extension for the image type based on the first bytes - null if unknown.</summary>
-    public static string? ImageExtension(ReadOnlySpan<byte> kopf)
+    public static string? ImageExtension(ReadOnlySpan<byte> header)
     {
-        if (kopf.Length >= 3 && kopf[0] == 0xFF && kopf[1] == 0xD8 && kopf[2] == 0xFF) return ".jpg";
-        if (kopf.Length >= 4 && kopf[0] == 0x89 && kopf[1] == 0x50 && kopf[2] == 0x4E && kopf[3] == 0x47) return ".png";
-        if (kopf.Length >= 4 && kopf[0] == 0x47 && kopf[1] == 0x49 && kopf[2] == 0x46 && kopf[3] == 0x38) return ".gif";
-        if (kopf.Length >= 12 && kopf[0] == 0x52 && kopf[1] == 0x49 && kopf[2] == 0x46 && kopf[3] == 0x46
-            && kopf[8] == 0x57 && kopf[9] == 0x45 && kopf[10] == 0x42 && kopf[11] == 0x50) return ".webp";
-        if (kopf.Length >= 2 && kopf[0] == 0x42 && kopf[1] == 0x4D) return ".bmp";
+        if (header.Length >= 3 && header[0] == 0xFF && header[1] == 0xD8 && header[2] == 0xFF) return ".jpg";
+        if (header.Length >= 4 && header[0] == 0x89 && header[1] == 0x50 && header[2] == 0x4E && header[3] == 0x47) return ".png";
+        if (header.Length >= 4 && header[0] == 0x47 && header[1] == 0x49 && header[2] == 0x46 && header[3] == 0x38) return ".gif";
+        if (header.Length >= 12 && header[0] == 0x52 && header[1] == 0x49 && header[2] == 0x46 && header[3] == 0x46
+            && header[8] == 0x57 && header[9] == 0x45 && header[10] == 0x42 && header[11] == 0x50) return ".webp";
+        if (header.Length >= 2 && header[0] == 0x42 && header[1] == 0x4D) return ".bmp";
         return null;
     }
 
@@ -155,33 +155,33 @@ public static class Wallpaper
     /// own - but Windows' cache as "Hintergrundbild.jpg" (matching extension),
     /// and a file without an extension gets the one for its image type.
     /// </summary>
-    public static string BackupName(string pfad, ReadOnlySpan<byte> kopf)
+    public static string BackupName(string path, ReadOnlySpan<byte> header)
     {
-        var endung = ImageExtension(kopf);
-        if (IsWindowsCache(pfad)) return "Hintergrundbild" + (endung ?? ".jpg");
-        var name = FileName(pfad.Replace('/', '\\'));
-        if (name.Length == 0) return "Hintergrundbild" + (endung ?? ".jpg");
-        return name.Contains('.') || endung is null ? name : name + endung;
+        var extension = ImageExtension(header);
+        if (IsWindowsCache(path)) return "Hintergrundbild" + (extension ?? ".jpg");
+        var name = FileName(path.Replace('/', '\\'));
+        if (name.Length == 0) return "Hintergrundbild" + (extension ?? ".jpg");
+        return name.Contains('.') || extension is null ? name : name + extension;
     }
 
-    private static string FileName(string windowsPfad)
+    private static string FileName(string windowsPath)
     {
-        int i = windowsPfad.LastIndexOf('\\');
-        return i < 0 ? windowsPfad : windowsPfad[(i + 1)..];
+        int i = windowsPath.LastIndexOf('\\');
+        return i < 0 ? windowsPath : windowsPath[(i + 1)..];
     }
 
     private static readonly JsonSerializerOptions Json = new() { WriteIndented = true };
 
-    public static void Save(string ordner, WallpaperSetting e)
-        => File.WriteAllText(Path.Combine(ordner, WallpaperSetting.FileName), JsonSerializer.Serialize(e, Json));
+    public static void Save(string folder, WallpaperSetting e)
+        => File.WriteAllText(Path.Combine(folder, WallpaperSetting.FileName), JsonSerializer.Serialize(e, Json));
 
     /// <summary>Reads Hintergrund.json - null if it does not exist (older backup) or is broken.</summary>
-    public static WallpaperSetting? Load(string ordner)
+    public static WallpaperSetting? Load(string folder)
     {
         try
         {
-            var datei = Path.Combine(ordner, WallpaperSetting.FileName);
-            return File.Exists(datei) ? JsonSerializer.Deserialize<WallpaperSetting>(File.ReadAllText(datei)) : null;
+            var file = Path.Combine(folder, WallpaperSetting.FileName);
+            return File.Exists(file) ? JsonSerializer.Deserialize<WallpaperSetting>(File.ReadAllText(file)) : null;
         }
         catch { return null; }
     }

@@ -125,11 +125,11 @@ public static class WingetSelectionDialog
         return await tcs.Task;
     }
 
-    /// <param name="art">"yes", "cancel" or nothing (neutral) - see Button.dialog in App.axaml.</param>
-    private static Button MakeSmall(string content, string? art = null)
+    /// <param name="kind">"yes", "cancel" or nothing (neutral) - see Button.dialog in App.axaml.</param>
+    private static Button MakeSmall(string content, string? kind = null)
     {
         var b = new Button { Content = content, Width = 70, Height = 30, CornerRadius = new Avalonia.CornerRadius(4), Classes = { "dialog" } };
-        if (art is not null) b.Classes.Add(art);
+        if (kind is not null) b.Classes.Add(kind);
         return b;
     }
 }

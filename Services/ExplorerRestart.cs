@@ -21,13 +21,13 @@ public static class ExplorerRestart
     public static bool TaskbarPresent() => FindWindowW("Shell_TrayWnd", null) != IntPtr.Zero;
 
     /// <returns>Ok: the taskbar is back. VonSelbst: Windows restarted the shell by itself.</returns>
-    public static async Task<(bool Ok, bool ByItself)> Restart(TimeSpan warten)
+    public static async Task<(bool Ok, bool ByItself)> Restart(TimeSpan waitTime)
     {
-        int sitzung;
-        using (var ich = Process.GetCurrentProcess()) sitzung = ich.SessionId;
+        int session;
+        using (var me = Process.GetCurrentProcess()) session = me.SessionId;
         foreach (var p in Process.GetProcessesByName("explorer"))
         {
-            try { if (p.SessionId == sitzung) p.Kill(); }
+            try { if (p.SessionId == session) p.Kill(); }
             catch { /* next one */ }
             finally { p.Dispose(); }
         }
@@ -35,20 +35,20 @@ public static class ExplorerRestart
         // Let it disappear first - otherwise the old taskbar would count as "back".
         for (int i = 0; i < 40 && TaskbarPresent(); i++) await Task.Delay(250);
 
-        if (await WaitForTaskbar(warten)) return (true, true);
+        if (await WaitForTaskbar(waitTime)) return (true, true);
 
         try
         {
-            using var neu = Process.Start(new ProcessStartInfo("explorer.exe") { UseShellExecute = true });
+            using var fresh = Process.Start(new ProcessStartInfo("explorer.exe") { UseShellExecute = true });
         }
         catch { return (false, false); }
-        return (await WaitForTaskbar(warten), false);
+        return (await WaitForTaskbar(waitTime), false);
     }
 
-    private static async Task<bool> WaitForTaskbar(TimeSpan warten)
+    private static async Task<bool> WaitForTaskbar(TimeSpan waitTime)
     {
-        var uhr = Stopwatch.StartNew();
-        while (uhr.Elapsed < warten)
+        var clock = Stopwatch.StartNew();
+        while (clock.Elapsed < waitTime)
         {
             await Task.Delay(500);
             if (TaskbarPresent())

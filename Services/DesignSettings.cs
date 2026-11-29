@@ -134,20 +134,20 @@ public static class DesignSettings
     }
 
     /// <summary>
-    /// Reads all values of the catalog. <paramref name="lesen"/> returns
+    /// Reads all values of the catalog. <paramref name="reader"/> returns
     /// (type, value) for a key and name, or null if the value does not exist.
     /// </summary>
-    public static List<DesignEntry> ReadAll(Func<string, string, (string Kind, string Data)?> lesen)
+    public static List<DesignEntry> ReadAll(Func<string, string, (string Kind, string Data)?> reader)
     {
-        var erg = new List<DesignEntry>();
+        var result = new List<DesignEntry>();
         foreach (var w in Catalog)
         {
             (string Kind, string Data)? v;
-            try { v = lesen(w.Key, w.Name); } catch { v = null; }
+            try { v = reader(w.Key, w.Name); } catch { v = null; }
             if (v is null) continue;
-            erg.Add(new DesignEntry { Group = w.Group, Key = w.Key, Name = w.Name, Kind = v.Value.Kind, Value = v.Value.Data });
+            result.Add(new DesignEntry { Group = w.Group, Key = w.Key, Name = w.Name, Kind = v.Value.Kind, Value = v.Value.Data });
         }
-        return erg;
+        return result;
     }
 
     /// <summary>
@@ -155,38 +155,38 @@ public static class DesignSettings
     /// old computer)? Then it is skipped - otherwise Windows would show no
     /// pointer at all in that place.
     /// </summary>
-    /// <param name="dateiDa">Does the file exist (after expanding %SystemRoot% etc.)?</param>
-    public static bool PointerMissing(DesignEntry e, Func<string, bool> dateiDa)
+    /// <param name="filePresent">Does the file exist (after expanding %SystemRoot% etc.)?</param>
+    public static bool PointerMissing(DesignEntry e, Func<string, bool> filePresent)
         => e.Group == "Mauszeiger" && CursorNames.Contains(e.Name) && e.Kind is "String" or "ExpandString"
-           && e.Value.Trim().Length > 0 && !dateiDa(e.Value.Trim());
+           && e.Value.Trim().Length > 0 && !filePresent(e.Value.Trim());
 
     /// <summary>
     /// Short version for the log, e.g. "Windows dunkel, Apps dunkel,
     /// Transparenz an, Akzentfarbe #0063B1, Mauszeiger "Windows-Standard",
     /// Taskleiste zentriert" (in the UI language).
     /// </summary>
-    public static string Summary(IReadOnlyList<DesignEntry> werte, Func<string, string, string> tr)
+    public static string Summary(IReadOnlyList<DesignEntry> values, Func<string, string, string> tr)
     {
-        int? Number(string schluessel, string name)
+        int? Number(string key, string name)
         {
-            var e = werte.FirstOrDefault(x => x.Key == schluessel && x.Name == name && x.Kind == "DWord");
+            var e = values.FirstOrDefault(x => x.Key == key && x.Name == name && x.Kind == "DWord");
             return e is not null && long.TryParse(e.Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out var l) ? unchecked((int)l) : null;
         }
         string LightDark(int v) => v == 0 ? tr("dunkel", "dark") : tr("hell", "light");
         string OnOff(int v) => v == 0 ? tr("aus", "off") : tr("an", "on");
 
-        var teile = new List<string>();
-        if (Number(Personalize, "SystemUsesLightTheme") is { } sys) teile.Add(tr($"Windows {LightDark(sys)}", $"Windows {LightDark(sys)}"));
-        if (Number(Personalize, "AppsUseLightTheme") is { } apps) teile.Add(tr($"Apps {LightDark(apps)}", $"apps {LightDark(apps)}"));
-        if (Number(Personalize, "EnableTransparency") is { } tr1) teile.Add(tr($"Transparenz {OnOff(tr1)}", $"transparency {OnOff(tr1)}"));
+        var parts = new List<string>();
+        if (Number(Personalize, "SystemUsesLightTheme") is { } sys) parts.Add(tr($"Windows {LightDark(sys)}", $"Windows {LightDark(sys)}"));
+        if (Number(Personalize, "AppsUseLightTheme") is { } apps) parts.Add(tr($"Apps {LightDark(apps)}", $"apps {LightDark(apps)}"));
+        if (Number(Personalize, "EnableTransparency") is { } tr1) parts.Add(tr($"Transparenz {OnOff(tr1)}", $"transparency {OnOff(tr1)}"));
         if (Number(@"Control Panel\Desktop", "AutoColorization") == 1)
-            teile.Add(tr("Akzentfarbe automatisch", "accent color automatic"));
-        else if (Number(Dwm, "AccentColor") is { } akzent)
-            teile.Add(tr($"Akzentfarbe {AccentHex(akzent)}", $"accent color {AccentHex(akzent)}"));
-        var schema = werte.FirstOrDefault(x => x.Key == Cursors && x.Name == "")?.Value;
-        if (!string.IsNullOrWhiteSpace(schema)) teile.Add(tr($"Mauszeiger \"{schema}\"", $"pointer \"{schema}\""));
-        if (Number(Advanced, "TaskbarAl") is { } al) teile.Add(al == 0 ? tr("Taskleiste links", "taskbar left") : tr("Taskleiste zentriert", "taskbar centered"));
-        return string.Join(", ", teile);
+            parts.Add(tr("Akzentfarbe automatisch", "accent color automatic"));
+        else if (Number(Dwm, "AccentColor") is { } accent)
+            parts.Add(tr($"Akzentfarbe {AccentHex(accent)}", $"accent color {AccentHex(accent)}"));
+        var schema = values.FirstOrDefault(x => x.Key == Cursors && x.Name == "")?.Value;
+        if (!string.IsNullOrWhiteSpace(schema)) parts.Add(tr($"Mauszeiger \"{schema}\"", $"pointer \"{schema}\""));
+        if (Number(Advanced, "TaskbarAl") is { } al) parts.Add(al == 0 ? tr("Taskleiste links", "taskbar left") : tr("Taskleiste zentriert", "taskbar centered"));
+        return string.Join(", ", parts);
     }
 
     /// <summary>DWM color 0xAABBGGRR -> "#RRGGBB".</summary>
@@ -194,30 +194,30 @@ public static class DesignSettings
         => $"#{abgr & 0xFF:X2}{(abgr >> 8) & 0xFF:X2}{(abgr >> 16) & 0xFF:X2}";
 
     /// <summary>Which groups occur - "Farben, Akzentfarbe, Mauszeiger ..."?</summary>
-    public static string Groups(IEnumerable<DesignEntry> werte)
-        => string.Join(", ", werte.Select(w => w.Group).Distinct());
+    public static string Groups(IEnumerable<DesignEntry> values)
+        => string.Join(", ", values.Select(w => w.Group).Distinct());
 
     private static readonly JsonSerializerOptions Json = new() { WriteIndented = true };
 
-    public static string FilePath(string sicherung) => Path.Combine(sicherung, FolderName, FileName);
+    public static string FilePath(string backup) => Path.Combine(backup, FolderName, FileName);
 
-    public static void Save(string sicherung, DesignBackup s)
+    public static void Save(string backup, DesignBackup s)
     {
-        Directory.CreateDirectory(Path.Combine(sicherung, FolderName));
-        File.WriteAllText(FilePath(sicherung), JsonSerializer.Serialize(s, Json));
+        Directory.CreateDirectory(Path.Combine(backup, FolderName));
+        File.WriteAllText(FilePath(backup), JsonSerializer.Serialize(s, Json));
     }
 
     /// <summary>
     /// Design.json - or the interim version's file. null if there is no
     /// (readable) one or it is empty.
     /// </summary>
-    public static DesignBackup? Load(string sicherung)
+    public static DesignBackup? Load(string backup)
     {
         foreach (var name in new[] { FileName, LegacyFileName })
         {
             try
             {
-                var d = Path.Combine(sicherung, FolderName, name);
+                var d = Path.Combine(backup, FolderName, name);
                 if (!File.Exists(d)) continue;
                 var s = JsonSerializer.Deserialize<DesignBackup>(File.ReadAllText(d));
                 if (s is not null && (s.Values.Count > 0 || s.Wallpaper is not null)) return s;
@@ -228,5 +228,5 @@ public static class DesignSettings
     }
 
     /// <summary>Are there design settings in the backup?</summary>
-    public static bool Exists(string sicherung) => Load(sicherung) is not null;
+    public static bool Exists(string backup) => Load(backup) is not null;
 }

@@ -49,8 +49,8 @@ public static class AppCatalog
     /// by one - on Windows the same as Path.Combine with "\", and a real path in
     /// the test environment as well.
     /// </summary>
-    public static string PathIn(string basis, string rel)
-        => Path.Combine(new[] { basis }.Concat(rel.Split('\\', StringSplitOptions.RemoveEmptyEntries)).ToArray());
+    public static string PathIn(string baseFolder, string rel)
+        => Path.Combine(new[] { baseFolder }.Concat(rel.Split('\\', StringSplitOptions.RemoveEmptyEntries)).ToArray());
 
     // ------------------------------------------------------------ Opera
 
@@ -70,33 +70,33 @@ public static class AppCatalog
         /// <summary>Marks a Chromium profile (directly or in "Default", depending on the Opera edition).</summary>
         private static readonly string[] Markers = { "Local State", "Preferences", "Bookmarks" };
 
-        /// <summary>The profile folders of all Opera editions under <paramref name="wurzel"/>, sorted by display name.</summary>
-        public static List<string> Variants(string wurzel)
+        /// <summary>The profile folders of all Opera editions under <paramref name="root"/>, sorted by display name.</summary>
+        public static List<string> Variants(string root)
         {
-            var liste = new List<string>();
+            var list = new List<string>();
             try
             {
-                if (!Directory.Exists(wurzel)) return liste;
-                foreach (var d in Directory.GetDirectories(wurzel))
+                if (!Directory.Exists(root)) return list;
+                foreach (var d in Directory.GetDirectories(root))
                 {
                     var name = Path.GetFileName(d);
                     if (!name.StartsWith("Opera", StringComparison.OrdinalIgnoreCase)) continue;
                     if (Markers.Any(m => File.Exists(Path.Combine(d, m)) || File.Exists(Path.Combine(d, "Default", m))))
-                        liste.Add(name);
+                        list.Add(name);
                 }
             }
             catch { /* not readable - then there are none */ }
             // By display name: "Opera, Opera Beta, Opera GX" instead of by folder name.
-            return liste.OrderBy(DisplayName, StringComparer.OrdinalIgnoreCase)
+            return list.OrderBy(DisplayName, StringComparer.OrdinalIgnoreCase)
                         .ThenBy(v => v, StringComparer.OrdinalIgnoreCase).ToList();
         }
 
         /// <summary>"Opera GX Stable" -> "Opera GX", "Opera Stable" -> "Opera", "Opera Beta" stays.</summary>
-        public static string DisplayName(string variante)
-            => variante.EndsWith(" Stable", StringComparison.OrdinalIgnoreCase) ? variante[..^" Stable".Length] : variante;
+        public static string DisplayName(string variant)
+            => variant.EndsWith(" Stable", StringComparison.OrdinalIgnoreCase) ? variant[..^" Stable".Length] : variant;
 
         /// <summary>winget package for reinstalling - only for the editions whose package is known for sure.</summary>
-        public static string? WingetId(string variante) => DisplayName(variante).ToLowerInvariant() switch
+        public static string? WingetId(string variant) => DisplayName(variant).ToLowerInvariant() switch
         {
             "opera" => "Opera.Opera",
             "opera gx" => "Opera.OperaGX",
@@ -143,7 +143,7 @@ public static class AppCatalog
     /// there is nothing to back up. If no existing profile is selected (yet),
     /// nothing is locked - there is nothing to base it on.
     /// </summary>
-    public static (string De, string En)? ForBackup(BackupItem p, string? profil)
+    public static (string De, string En)? ForBackup(BackupItem p, string? profile)
     {
         // Wi-Fi belongs to the computer, not to the user: no adapter, no profiles.
         if (p == BackupItem.Wlan) return HasWifiAdapter() ? null : NoWifiBackup;
@@ -152,21 +152,21 @@ public static class AppCatalog
             return Directory.Exists(DriveFolders.Root) ? null
                 : ($"Das Laufwerk {DriveFolders.Root} gibt es hier nicht.", $"The drive {DriveFolders.Root} does not exist here.");
 
-        if (string.IsNullOrWhiteSpace(profil) || !Directory.Exists(profil)) return null;
+        if (string.IsNullOrWhiteSpace(profile) || !Directory.Exists(profile)) return null;
 
         if (p == BackupItem.Opera)
         {
-            var wurzel = PathIn(profil, Opera.Rel);
-            return Opera.Variants(wurzel).Count > 0 ? null
-                : ($"Opera ist bei diesem Benutzer nicht eingerichtet - kein Profil unter {wurzel}.",
-                   $"Opera is not set up for this user - no profile under {wurzel}.");
+            var root = PathIn(profile, Opera.Rel);
+            return Opera.Variants(root).Count > 0 ? null
+                : ($"Opera ist bei diesem Benutzer nicht eingerichtet - kein Profil unter {root}.",
+                   $"Opera is not set up for this user - no profile under {root}.");
         }
         var app = Programs.FirstOrDefault(a => a.Item == p);
         if (app is null) return null;
-        var ort = PathIn(profil, app.ProfileRel);
-        return Directory.Exists(ort) ? null
-            : ($"{app.Name} ist bei diesem Benutzer nicht eingerichtet - kein Profil unter {ort}.",
-               $"{app.Name} is not set up for this user - no profile under {ort}.");
+        var location = PathIn(profile, app.ProfileRel);
+        return Directory.Exists(location) ? null
+            : ($"{app.Name} ist bei diesem Benutzer nicht eingerichtet - kein Profil unter {location}.",
+               $"{app.Name} is not set up for this user - no profile under {location}.");
     }
 
     /// <summary>
@@ -174,47 +174,47 @@ public static class AppCatalog
     /// Everything the backup does not contain is locked. If no existing backup
     /// folder is selected (yet), nothing is locked.
     /// </summary>
-    public static (string De, string En)? ForRestore(BackupItem p, string? sicherung)
-        => ForRestore(sicherung)[p];
+    public static (string De, string En)? ForRestore(BackupItem p, string? backup)
+        => ForRestore(backup)[p];
 
     /// <summary>
     /// All items at once - each one is looked up exactly once, even if the
     /// backup lives on a slow network drive.
     /// </summary>
-    public static Dictionary<BackupItem, (string De, string En)?> ForRestore(string? sicherung)
+    public static Dictionary<BackupItem, (string De, string En)?> ForRestore(string? backup)
     {
-        var punkte = Enum.GetValues<BackupItem>();
-        var erg = punkte.ToDictionary(p => p, _ => ((string De, string En)?)null);
-        if (!string.IsNullOrWhiteSpace(sicherung) && Directory.Exists(sicherung))
+        var items = Enum.GetValues<BackupItem>();
+        var result = items.ToDictionary(p => p, _ => ((string De, string En)?)null);
+        if (!string.IsNullOrWhiteSpace(backup) && Directory.Exists(backup))
         {
-            var da = punkte.ToDictionary(p => p, p => Contains(sicherung, p));
+            var present = items.ToDictionary(p => p, p => Contains(backup, p));
             // If the folder contains none of these, it is not a backup - usually the
             // folder above it was picked (D:\DaSi instead of D:\DaSi\DASI_...).
             // Then one shared hint instead of fourteen separate reasons.
-            bool keine = !da.Values.Any(x => x);
-            foreach (var p in punkte)
-                if (!da[p]) erg[p] = keine ? NoBackup : MissingReason(p);
+            bool none = !present.Values.Any(x => x);
+            foreach (var p in items)
+                if (!present[p]) result[p] = none ? NoBackup : MissingReason(p);
         }
 
         // Even if the backup contains Wi-Fi profiles, importing them still needs
         // an adapter - "netsh wlan add profile" fails otherwise. If they are
         // missing from the backup, that remains the reason.
-        if (erg[BackupItem.Wlan] is null && !HasWifiAdapter()) erg[BackupItem.Wlan] = NoWifiRestore;
-        return erg;
+        if (result[BackupItem.Wlan] is null && !HasWifiAdapter()) result[BackupItem.Wlan] = NoWifiRestore;
+        return result;
     }
 
     /// <summary>
     /// Does the folder already hold a backup? Any item or a log written by the
     /// tool is enough.
     /// </summary>
-    public static bool IsBackup(string? ordner)
+    public static bool IsBackup(string? folder)
     {
         try
         {
-            if (string.IsNullOrWhiteSpace(ordner) || !Directory.Exists(ordner)) return false;
-            if (Enum.GetValues<BackupItem>().Any(p => Contains(ordner, p))) return true;
-            return Directory.EnumerateFiles(ordner, "Sicherung-Protokoll_*.txt").Any()
-                || Directory.EnumerateFiles(ordner, "Wiederherstellung-Protokoll_*.txt").Any();
+            if (string.IsNullOrWhiteSpace(folder) || !Directory.Exists(folder)) return false;
+            if (Enum.GetValues<BackupItem>().Any(p => Contains(folder, p))) return true;
+            return Directory.EnumerateFiles(folder, "Sicherung-Protokoll_*.txt").Any()
+                || Directory.EnumerateFiles(folder, "Wiederherstellung-Protokoll_*.txt").Any();
         }
         catch { return false; }
     }
@@ -225,7 +225,7 @@ public static class AppCatalog
 
     private static (string De, string En) MissingReason(BackupItem p)
     {
-        var was = p switch
+        var what = p switch
         {
             BackupItem.Profile => ("kein Benutzerprofil", "no user profile"),
             BackupItem.AppData => ("kein AppData", "no AppData"),
@@ -239,47 +239,47 @@ public static class AppCatalog
             BackupItem.Opera => ("kein Opera-Profil", "no Opera profile"),
             _ => ($"kein {p}-Profil", $"no {p} profile"),
         };
-        return ($"Die gewählte Sicherung enthält {was.Item1}.", $"The selected backup contains {was.Item2}.");
+        return ($"Die gewählte Sicherung enthält {what.Item1}.", $"The selected backup contains {what.Item2}.");
     }
 
     /// <summary>Design &amp; Desktop, part Screenshot: are there images in the backup?</summary>
-    public static bool HasDesktopScreenshot(string sicherung)
-        => DesktopScreenshot.FindImages(Path.Combine(sicherung, DesktopScreenshot.FolderName)).Count > 0;
+    public static bool HasDesktopScreenshot(string backup)
+        => DesktopScreenshot.FindImages(Path.Combine(backup, DesktopScreenshot.FolderName)).Count > 0;
 
     /// <summary>Design &amp; Desktop, part Icons + taskbar: icon positions or taskbar in the backup?</summary>
-    public static bool HasDesktopIcons(string sicherung) => DesktopIcons.Exists(sicherung) || Taskbar.Exists(sicherung);
+    public static bool HasDesktopIcons(string backup) => DesktopIcons.Exists(backup) || Taskbar.Exists(backup);
 
     /// <summary>Is there a wallpaper image in the backup?</summary>
-    public static bool HasWallpaper(string sicherung)
-        => HasFiles(Path.Combine(sicherung, "Hintergrundbild"), "*", ohne: ".txt");
+    public static bool HasWallpaper(string backup)
+        => HasFiles(Path.Combine(backup, "Hintergrundbild"), "*", without: ".txt");
 
     /// <summary>Is the item in the backup?</summary>
-    private static bool Contains(string sicherung, BackupItem p)
+    private static bool Contains(string backup, BackupItem p)
     {
-        var profil = Path.Combine(sicherung, "Benutzerprofil");
+        var profile = Path.Combine(backup, "Benutzerprofil");
         return p switch
         {
-            BackupItem.Profile => Directory.Exists(profil),
-            BackupItem.AppData => Directory.Exists(Path.Combine(profil, "AppData")),
-            BackupItem.Cloud => CloudProviders.Detect(profil).Count > 0,
-            BackupItem.Opera => Opera.Variants(Path.Combine(sicherung, Opera.BackupFolder)).Count > 0,
-            BackupItem.Winget => File.Exists(Path.Combine(sicherung, "Winget", "Export.json"))
-                            || File.Exists(Path.Combine(sicherung, "Export.json")),
-            BackupItem.Wlan => HasFiles(Path.Combine(sicherung, "WLAN-Profile"), "*.xml"),
-            BackupItem.Printer => File.Exists(Path.Combine(sicherung, "Drucker", "Drucker.printerExport")),
-            BackupItem.Design => HasWallpaper(sicherung) || DesignSettings.Exists(sicherung),
-            BackupItem.DesktopShot => HasDesktopScreenshot(sicherung) || HasDesktopIcons(sicherung),
-            BackupItem.Drive => DriveFolders.Exists(sicherung),
-            _ => Programs.FirstOrDefault(a => a.Item == p) is { } app && Directory.Exists(Path.Combine(sicherung, app.BackupFolder)),
+            BackupItem.Profile => Directory.Exists(profile),
+            BackupItem.AppData => Directory.Exists(Path.Combine(profile, "AppData")),
+            BackupItem.Cloud => CloudProviders.Detect(profile).Count > 0,
+            BackupItem.Opera => Opera.Variants(Path.Combine(backup, Opera.BackupFolder)).Count > 0,
+            BackupItem.Winget => File.Exists(Path.Combine(backup, "Winget", "Export.json"))
+                            || File.Exists(Path.Combine(backup, "Export.json")),
+            BackupItem.Wlan => HasFiles(Path.Combine(backup, "WLAN-Profile"), "*.xml"),
+            BackupItem.Printer => File.Exists(Path.Combine(backup, "Drucker", "Drucker.printerExport")),
+            BackupItem.Design => HasWallpaper(backup) || DesignSettings.Exists(backup),
+            BackupItem.DesktopShot => HasDesktopScreenshot(backup) || HasDesktopIcons(backup),
+            BackupItem.Drive => DriveFolders.Exists(backup),
+            _ => Programs.FirstOrDefault(a => a.Item == p) is { } app && Directory.Exists(Path.Combine(backup, app.BackupFolder)),
         };
     }
 
-    private static bool HasFiles(string ordner, string muster, string? ohne = null)
+    private static bool HasFiles(string folder, string pattern, string? without = null)
     {
         try
         {
-            return Directory.Exists(ordner) && Directory.EnumerateFiles(ordner, muster)
-                .Any(f => ohne is null || !f.EndsWith(ohne, StringComparison.OrdinalIgnoreCase));
+            return Directory.Exists(folder) && Directory.EnumerateFiles(folder, pattern)
+                .Any(f => without is null || !f.EndsWith(without, StringComparison.OrdinalIgnoreCase));
         }
         catch { return false; }
     }

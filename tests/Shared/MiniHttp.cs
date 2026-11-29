@@ -33,8 +33,8 @@ internal sealed class MiniHttp : IDisposable
         _ = Task.Run(Accept);
     }
 
-    public void Set(string pfad, byte[] inhalt, int status = 200) => _pages[pfad.TrimStart('/')] = (status, inhalt);
-    public void Set(string pfad, string text, int status = 200) => Set(pfad, Encoding.UTF8.GetBytes(text), status);
+    public void Set(string path, byte[] content, int status = 200) => _pages[path.TrimStart('/')] = (status, content);
+    public void Set(string path, string text, int status = 200) => Set(path, Encoding.UTF8.GetBytes(text), status);
 
     private async Task Accept()
     {
@@ -53,21 +53,21 @@ internal sealed class MiniHttp : IDisposable
         {
             try
             {
-                var strom = client.GetStream();
-                var leser = new StreamReader(strom, Encoding.ASCII, false, 1024, leaveOpen: true);
-                var anfrage = await leser.ReadLineAsync() ?? "";
-                string? zeile;
-                while (!string.IsNullOrEmpty(zeile = await leser.ReadLineAsync())) { /* skip the header lines */ }
-                var teile = anfrage.Split(' ');
-                var pfad = teile.Length > 1 ? Uri.UnescapeDataString(teile[1].TrimStart('/')) : "";
-                Requests.AddOrUpdate(pfad, 1, (_, n) => n + 1);
-                var (status, inhalt) = _pages.TryGetValue(pfad, out var s) ? s : (404, Encoding.UTF8.GetBytes("nicht da"));
-                var kopf = $"HTTP/1.1 {status} {(status == 200 ? "OK" : "Fehler")}\r\nContent-Length: {inhalt.Length}\r\n"
+                var stream = client.GetStream();
+                var streamReader = new StreamReader(stream, Encoding.ASCII, false, 1024, leaveOpen: true);
+                var request = await streamReader.ReadLineAsync() ?? "";
+                string? line;
+                while (!string.IsNullOrEmpty(line = await streamReader.ReadLineAsync())) { /* skip the header lines */ }
+                var parts = request.Split(' ');
+                var path = parts.Length > 1 ? Uri.UnescapeDataString(parts[1].TrimStart('/')) : "";
+                Requests.AddOrUpdate(path, 1, (_, n) => n + 1);
+                var (status, content) = _pages.TryGetValue(path, out var s) ? s : (404, Encoding.UTF8.GetBytes("nicht da"));
+                var header = $"HTTP/1.1 {status} {(status == 200 ? "OK" : "Fehler")}\r\nContent-Length: {content.Length}\r\n"
                            + "Content-Type: application/octet-stream\r\nConnection: close\r\n\r\n";
-                var k = Encoding.ASCII.GetBytes(kopf);
-                await strom.WriteAsync(k);
-                await strom.WriteAsync(inhalt);
-                await strom.FlushAsync();
+                var k = Encoding.ASCII.GetBytes(header);
+                await stream.WriteAsync(k);
+                await stream.WriteAsync(content);
+                await stream.FlushAsync();
             }
             catch { /* connection dropped - does not matter */ }
         }

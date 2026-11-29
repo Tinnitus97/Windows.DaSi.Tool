@@ -31,19 +31,19 @@ public static class TaskbarView
             var uia = (IUIAutomation)new CUIAutomation();
             try
             {
-                uia.ElementFromHandle(tray, out var taskleiste);
-                uia.CreateTrueCondition(out var alle);
-                taskleiste.FindAll(4 /* TreeScope_Descendants */, alle, out var gefunden);
-                gefunden.get_Length(out var anzahl);
-                var erg = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-                for (int i = 0; i < anzahl; i++)
+                uia.ElementFromHandle(tray, out var taskbar);
+                uia.CreateTrueCondition(out var all);
+                taskbar.FindAll(4 /* TreeScope_Descendants */, all, out var found);
+                found.get_Length(out var count);
+                var result = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                for (int i = 0; i < count; i++)
                 {
-                    gefunden.GetElement(i, out var el);
+                    found.GetElement(i, out var el);
                     el.get_CurrentAutomationId(out var id);
                     if (id is not null && id.StartsWith("Appid: ", StringComparison.OrdinalIgnoreCase))
-                        erg.Add(id["Appid: ".Length..].Trim());
+                        result.Add(id["Appid: ".Length..].Trim());
                 }
-                return erg.Count > 0 ? erg : null;
+                return result.Count > 0 ? result : null;
             }
             finally { Marshal.ReleaseComObject(uia); }
         }

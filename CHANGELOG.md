@@ -38,7 +38,8 @@ die Versionierung folgt [Semantic Versioning](https://semver.org/lang/de/).
   `Taskleiste.json` …) – ältere Sicherungen lassen sich weiter wiederherstellen.
 - Auch die übrigen deutschen Bezeichner sind englisch: Typen wie `DesignEntry`,
   `WallpaperSetting` oder `BackupItem`, Eigenschaften, Felder, Konstanten, Enum-Werte,
-  Tupel-Feldnamen und der Namespace der Prüfhilfen (`DaSiTesting`). Was eine Sicherung
+  Tupel-Feldnamen, Parameter und lokale Variablen und der Namespace der Prüfhilfen
+  (`DaSiTesting`). Was eine Sicherung
   als JSON speichert, behält per `[JsonPropertyName]` seine bisherigen Namen
   (`Rechner`, `Erstellt`, `Symbole`, `Anzeige` …). Eine neue Prüfung liest dazu
   Sicherungsdateien von 1.2.8 und verlangt, dass sie Zeichen für Zeichen gleich

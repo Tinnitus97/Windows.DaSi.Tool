@@ -114,14 +114,14 @@ public static class UpdateService
     {
         try
         {
-            var datei = Path.Combine(programFolder, UrlOverrideFileName);
-            if (!File.Exists(datei)) return DefaultManifestUrl;
+            var file = Path.Combine(programFolder, UrlOverrideFileName);
+            if (!File.Exists(file)) return DefaultManifestUrl;
 
-            var zeile = File.ReadAllLines(datei)
+            var line = File.ReadAllLines(file)
                 .Select(l => l.Trim())
                 .FirstOrDefault(l => l.StartsWith("http", StringComparison.OrdinalIgnoreCase));
 
-            return string.IsNullOrWhiteSpace(zeile) ? DefaultManifestUrl : zeile;
+            return string.IsNullOrWhiteSpace(line) ? DefaultManifestUrl : line;
         }
         catch
         {
@@ -162,10 +162,10 @@ public static class UpdateService
     {
         try
         {
-            using var dokument = JsonDocument.Parse(json);
-            var wurzel = dokument.RootElement;
+            using var document = JsonDocument.Parse(json);
+            var root = document.RootElement;
 
-            if (!wurzel.TryGetProperty("program", out var teil) || teil.ValueKind != JsonValueKind.Object)
+            if (!root.TryGetProperty("program", out var part) || part.ValueKind != JsonValueKind.Object)
                 return new UpdateManifest { Success = true };
 
             return new UpdateManifest
@@ -173,11 +173,11 @@ public static class UpdateService
                 Success = true,
                 Program = new UpdateEntry
                 {
-                    Version = Text(teil, "version"),
-                    Released = Text(teil, "released"),
-                    Url = Text(teil, "url"),
-                    Sha256 = Text(teil, "sha256").ToLowerInvariant(),
-                    Notes = Text(teil, "notes")
+                    Version = Text(part, "version"),
+                    Released = Text(part, "released"),
+                    Url = Text(part, "url"),
+                    Sha256 = Text(part, "sha256").ToLowerInvariant(),
+                    Notes = Text(part, "notes")
                 }
             };
         }
@@ -189,11 +189,11 @@ public static class UpdateService
 
     /// <summary>Reads a value and accepts a number as well as text.</summary>
     private static string Text(JsonElement element, string name)
-        => element.TryGetProperty(name, out var wert)
-            ? wert.ValueKind switch
+        => element.TryGetProperty(name, out var regValue)
+            ? regValue.ValueKind switch
             {
-                JsonValueKind.String => wert.GetString() ?? "",
-                JsonValueKind.Number => wert.ToString(),
+                JsonValueKind.String => regValue.GetString() ?? "",
+                JsonValueKind.Number => regValue.ToString(),
                 _ => ""
             }
             : "";
@@ -206,9 +206,9 @@ public static class UpdateService
     /// thing.
     /// </summary>
     public static bool IsProgramNewer(string? installed, string? offered)
-        => Version.TryParse(installed, out var hier)
-           && Version.TryParse(offered, out var dort)
-           && dort > hier;
+        => Version.TryParse(installed, out var here)
+           && Version.TryParse(offered, out var there)
+           && there > here;
 
     // ------------------------------------------------------------ Download
 
@@ -232,30 +232,30 @@ public static class UpdateService
             {
                 client.DefaultRequestHeaders.UserAgent.ParseAdd("WindowsDaSiTool");
 
-                using var antwort = await client.GetAsync(url, HttpCompletionOption.ResponseHeadersRead, ct);
-                antwort.EnsureSuccessStatusCode();
+                using var answer = await client.GetAsync(url, HttpCompletionOption.ResponseHeadersRead, ct);
+                answer.EnsureSuccessStatusCode();
 
-                await using var quelle = await antwort.Content.ReadAsStreamAsync(ct);
-                await using var ziel = File.Create(targetFile);
-                await quelle.CopyToAsync(ziel, ct);
+                await using var source = await answer.Content.ReadAsStreamAsync(ct);
+                await using var target = File.Create(targetFile);
+                await source.CopyToAsync(target, ct);
             }
 
-            var groesse = new FileInfo(targetFile).Length;
+            var size = new FileInfo(targetFile).Length;
 
             if (!string.IsNullOrWhiteSpace(expectedSha256))
             {
-                var tatsaechlich = ComputeSha256(targetFile);
-                if (!string.Equals(tatsaechlich, expectedSha256, StringComparison.OrdinalIgnoreCase))
+                var actual = ComputeSha256(targetFile);
+                if (!string.Equals(actual, expectedSha256, StringComparison.OrdinalIgnoreCase))
                 {
                     TryDelete(targetFile);
                     return new DownloadResult(false, targetFile,
-                        Loc.Tr($"Prüfsumme stimmt nicht (erwartet {Short(expectedSha256)}, erhalten {Short(tatsaechlich)})",
-                               $"Checksum does not match (expected {Short(expectedSha256)}, got {Short(tatsaechlich)})"),
-                        groesse);
+                        Loc.Tr($"Prüfsumme stimmt nicht (erwartet {Short(expectedSha256)}, erhalten {Short(actual)})",
+                               $"Checksum does not match (expected {Short(expectedSha256)}, got {Short(actual)})"),
+                        size);
                 }
             }
 
-            return new DownloadResult(true, targetFile, null, groesse);
+            return new DownloadResult(true, targetFile, null, size);
         }
         catch (OperationCanceledException) { throw; }
         catch (Exception ex)
@@ -268,8 +268,8 @@ public static class UpdateService
     /// <summary>Computes a file's SHA256 checksum in lower case.</summary>
     public static string ComputeSha256(string file)
     {
-        using var strom = File.OpenRead(file);
-        return Convert.ToHexString(SHA256.HashData(strom)).ToLowerInvariant();
+        using var stream = File.OpenRead(file);
+        return Convert.ToHexString(SHA256.HashData(stream)).ToLowerInvariant();
     }
 
     private static string Short(string hash) => hash.Length > 12 ? hash[..12] + "…" : hash;
@@ -325,7 +325,7 @@ public static class UpdateService
     public static string WriteUpdateScript(string newExe, string currentExe)
     {
         Directory.CreateDirectory(WorkFolder);
-        var skript = Path.Combine(WorkFolder, "austausch.cmd");
+        var script = Path.Combine(WorkFolder, "austausch.cmd");
 
         var text = $"""
             @echo off
@@ -364,12 +364,12 @@ public static class UpdateService
 
         // ASCII only, without a BOM - a BOM turned "@echo off" into an unknown
         // command.
-        File.WriteAllText(skript, text, new UTF8Encoding(encoderShouldEmitUTF8Identifier: false));
+        File.WriteAllText(script, text, new UTF8Encoding(encoderShouldEmitUTF8Identifier: false));
 
         // The explanation for the failure case: with a BOM, so the editor shows
         // the umlauts in the paths correctly. Bilingual, because the script does
         // not know the program's language setting.
-        var notiz = $"""
+        var note = $"""
             Windows DaSi Tool - Die Aktualisierung konnte nicht abgeschlossen werden
             =========================================================================
 
@@ -394,10 +394,10 @@ public static class UpdateService
             to replace the second. Possible causes: no write permission in the
             program folder, or the program is running elsewhere from the same folder.
             """;
-        File.WriteAllText(Path.Combine(WorkFolder, FailureNoteFileName), notiz,
+        File.WriteAllText(Path.Combine(WorkFolder, FailureNoteFileName), note,
                           new UTF8Encoding(encoderShouldEmitUTF8Identifier: true));
 
-        return skript;
+        return script;
     }
 
     /// <summary>
@@ -432,19 +432,19 @@ public static class UpdateService
     {
         if (!Directory.Exists(WorkFolder)) return;
 
-        for (var versuch = 1; versuch <= 3; versuch++)
+        for (var attempt = 1; attempt <= 3; attempt++)
         {
             try
             {
-                foreach (var datei in Directory.EnumerateFiles(WorkFolder, "*", SearchOption.AllDirectories))
+                foreach (var file in Directory.EnumerateFiles(WorkFolder, "*", SearchOption.AllDirectories))
                 {
-                    try { File.SetAttributes(datei, FileAttributes.Normal); } catch { /* does not matter */ }
+                    try { File.SetAttributes(file, FileAttributes.Normal); } catch { /* does not matter */ }
                 }
 
                 Directory.Delete(WorkFolder, recursive: true);
                 return;
             }
-            catch when (versuch < 3)
+            catch when (attempt < 3)
             {
                 Thread.Sleep(300);
             }

@@ -19,16 +19,16 @@ namespace WindowsDaSiTool.Services;
 public static class DesignRegistry
 {
     /// <summary>(type, value) or null if the value does not exist or its type is not supported.</summary>
-    public static (string Kind, string Data)? Read(RegistryKey wurzel, string schluessel, string name)
+    public static (string Kind, string Data)? Read(RegistryKey root, string key, string name)
     {
-        using var k = wurzel.OpenSubKey(schluessel);
+        using var k = root.OpenSubKey(key);
         if (k is null) return null;
-        RegistryValueKind art;
-        try { art = k.GetValueKind(name); }
+        RegistryValueKind kind;
+        try { kind = k.GetValueKind(name); }
         catch { return null; }
         // %SystemRoot% etc. are kept as they are - they are expanded only when used.
         var v = k.GetValue(name, null, RegistryValueOptions.DoNotExpandEnvironmentNames);
-        return (art, v) switch
+        return (kind, v) switch
         {
             (RegistryValueKind.DWord, int i) => ("DWord", i.ToString(CultureInfo.InvariantCulture)),
             (RegistryValueKind.String, string s) => ("String", s),
@@ -48,25 +48,25 @@ public static class DesignRegistry
     /// Writes the backed-up values and notifies Windows and the running
     /// programs. Pointers whose file does not exist here are skipped.
     /// </summary>
-    /// <param name="eigenerBenutzer">Does the tool run as the user of <paramref name="wurzel"/>?
+    /// <param name="isOwnUser">Does the tool run as the user of <paramref name="root"/>?
     /// Windows loads the mouse pointers from the PROCESS's registry - otherwise only from the next sign-in on.</param>
-    public static Result Apply(RegistryKey wurzel, IEnumerable<DesignEntry> werte, bool eigenerBenutzer)
+    public static Result Apply(RegistryKey root, IEnumerable<DesignEntry> values, bool isOwnUser)
     {
         var r = new Result(new List<DesignEntry>(), new List<string>(), new List<string>());
-        foreach (var e in werte)
+        foreach (var e in values)
         {
             if (DesignSettings.PointerMissing(e, p => File.Exists(Environment.ExpandEnvironmentVariables(p))))
             {
                 r.MissingFile.Add(e.Name);
                 continue;
             }
-            try { Write(wurzel, e); r.Applied.Add(e); }
+            try { Write(root, e); r.Applied.Add(e); }
             catch { r.NotWritable.Add(e.Name.Length == 0 ? e.Key : e.Name); }
         }
-        if (r.CursorsApplied && eigenerBenutzer)
+        if (r.CursorsApplied && isOwnUser)
             SystemParametersInfo(SPI_SETCURSORS, 0, null, SPIF_UPDATEINIFILE | SPIF_SENDCHANGE);
-        foreach (var bereich in new[] { "ImmersiveColorSet", "WindowsThemeElement", "TraySettings" })
-            SendMessageTimeoutW(HWND_BROADCAST, WM_SETTINGCHANGE, UIntPtr.Zero, bereich, SMTO_ABORTIFHUNG, 2000, out _);
+        foreach (var area in new[] { "ImmersiveColorSet", "WindowsThemeElement", "TraySettings" })
+            SendMessageTimeoutW(HWND_BROADCAST, WM_SETTINGCHANGE, UIntPtr.Zero, area, SMTO_ABORTIFHUNG, 2000, out _);
         return r;
     }
 
@@ -83,9 +83,9 @@ public static class DesignRegistry
                                                      uint fuFlags, uint uTimeout, out UIntPtr lpdwResult);
 
     /// <summary>Writes one backed-up value back. Throws if that is not possible.</summary>
-    public static void Write(RegistryKey wurzel, DesignEntry e)
+    public static void Write(RegistryKey root, DesignEntry e)
     {
-        using var k = wurzel.CreateSubKey(e.Key, writable: true)
+        using var k = root.CreateSubKey(e.Key, writable: true)
                       ?? throw new InvalidOperationException(Loc.Tr($"Schlüssel nicht anlegbar: {e.Key}", $"Key cannot be created: {e.Key}"));
         switch (e.Kind)
         {

@@ -19,11 +19,11 @@ internal static class Fakes
     /// <summary>The built winget fake (tests/WingetFake) - null if it is not built.</summary>
     public static string? WingetFake()
     {
-        var basis = Path.Combine(Repository(), "tests", "WingetFake", "bin");
-        foreach (var konfig in new[] { "Release", "Debug" })
+        var baseFolder = Path.Combine(Repository(), "tests", "WingetFake", "bin");
+        foreach (var config in new[] { "Release", "Debug" })
             foreach (var name in new[] { "winget.exe", "winget" })
             {
-                var p = Path.Combine(basis, konfig, "net10.0-windows", name);
+                var p = Path.Combine(baseFolder, config, "net10.0-windows", name);
                 if (File.Exists(p)) return p;
             }
         return null;
@@ -33,23 +33,23 @@ internal static class Fakes
     /// Sets up a scenario for the fake: a new folder, scenario.txt, an
     /// environment variable for the started processes.
     /// </summary>
-    public static string WingetScenario(string wurzel, IDictionary<string, string> werte)
+    public static string WingetScenario(string root, IDictionary<string, string> values)
     {
-        var ordner = Path.Combine(wurzel, "winget-" + Guid.NewGuid().ToString("N")[..8]);
-        Directory.CreateDirectory(ordner);
-        WriteScenario(ordner, werte);
-        Environment.SetEnvironmentVariable("DASI_WINGET_FAKE", ordner);
-        return ordner;
+        var folder = Path.Combine(root, "winget-" + Guid.NewGuid().ToString("N")[..8]);
+        Directory.CreateDirectory(folder);
+        WriteScenario(folder, values);
+        Environment.SetEnvironmentVariable("DASI_WINGET_FAKE", folder);
+        return folder;
     }
 
-    public static void WriteScenario(string ordner, IDictionary<string, string> werte)
-        => File.WriteAllLines(Path.Combine(ordner, "scenario.txt"),
-                              werte.Select(kv => kv.Key + "=" + kv.Value.Replace("\n", "\\n")));
+    public static void WriteScenario(string folder, IDictionary<string, string> values)
+        => File.WriteAllLines(Path.Combine(folder, "scenario.txt"),
+                              values.Select(kv => kv.Key + "=" + kv.Value.Replace("\n", "\\n")));
 
     /// <summary>What the fake has been asked so far - one line per call.</summary>
-    public static List<string> Calls(string ordner)
+    public static List<string> Calls(string folder)
     {
-        var p = Path.Combine(ordner, "calls.txt");
+        var p = Path.Combine(folder, "calls.txt");
         return File.Exists(p) ? File.ReadAllLines(p).ToList() : new List<string>();
     }
 }

@@ -88,7 +88,7 @@ public static class BackupTarget
     private static string LastSegment(string path)
     {
         var name = (path ?? "").TrimEnd('\\', '/');
-        var schnitt = name.LastIndexOfAny(new[] { '\\', '/' });
-        return schnitt >= 0 ? name[(schnitt + 1)..] : name;
+        var cut = name.LastIndexOfAny(new[] { '\\', '/' });
+        return cut >= 0 ? name[(cut + 1)..] : name;
     }
 }

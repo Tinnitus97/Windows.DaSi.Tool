@@ -76,11 +76,11 @@ public static class MessageBox
         return await tcs.Task;
     }
 
-    /// <param name="art">"yes", "ok", "cancel" or nothing (neutral) - see Button.dialog in App.axaml.</param>
-    private static Button MakeButton(string content, string? art = null)
+    /// <param name="kind">"yes", "ok", "cancel" or nothing (neutral) - see Button.dialog in App.axaml.</param>
+    private static Button MakeButton(string content, string? kind = null)
     {
         var b = new Button { Content = content, Width = 90, Height = 32, Classes = { "dialog" } };
-        if (art is not null) b.Classes.Add(art);
+        if (kind is not null) b.Classes.Add(kind);
         return b;
     }
 }

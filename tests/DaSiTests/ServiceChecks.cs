@@ -24,8 +24,8 @@ internal static partial class Program
         private readonly List<string> _lines = new();
         public void Write(string z) { lock (_lines) _lines.Add(z); }
         public List<string> Lines { get { lock (_lines) return _lines.ToList(); } }
-        public bool Has(string teil) => Lines.Any(z => z.Contains(teil, StringComparison.OrdinalIgnoreCase));
-        public int Count(string teil) => Lines.Count(z => z.Contains(teil, StringComparison.OrdinalIgnoreCase));
+        public bool Has(string part) => Lines.Any(z => z.Contains(part, StringComparison.OrdinalIgnoreCase));
+        public int Count(string part) => Lines.Count(z => z.Contains(part, StringComparison.OrdinalIgnoreCase));
         public string Text => string.Join(" | ", Lines).Replace("\r", "").Replace("\n", " / ");
         public void Clear() { lock (_lines) _lines.Clear(); }
     }
@@ -33,10 +33,10 @@ internal static partial class Program
     private static void LocalizerCheck()
     {
         Console.WriteLine("\n== Language (Localizer) ==");
-        var vorher = Localizer.I.Lang;
-        int meldungen = 0;
-        Action zaehlen = () => meldungen++;
-        Localizer.I.LanguageChanged += zaehlen;
+        var before = Localizer.I.Lang;
+        int messages = 0;
+        Action counting = () => messages++;
+        Localizer.I.LanguageChanged += counting;
         try
         {
             Localizer.I.Lang = AppLang.En;
@@ -44,12 +44,12 @@ internal static partial class Program
             Localizer.I.Lang = AppLang.En;   // no change - no event
             Localizer.I.Lang = AppLang.De;
             Check("German: Tr returns the German text", Loc.Tr("Ja", "Yes") == "Ja");
-            Check("every real language change is reported exactly once", meldungen == 2, $"{meldungen} messages");
+            Check("every real language change is reported exactly once", messages == 2, $"{messages} messages");
         }
         finally
         {
-            Localizer.I.LanguageChanged -= zaehlen;
-            Localizer.I.Lang = vorher;
+            Localizer.I.LanguageChanged -= counting;
+            Localizer.I.Lang = before;
         }
     }
 
@@ -67,14 +67,14 @@ internal static partial class Program
                              Path.GetFullPath(Path.GetDirectoryName(Environment.ProcessPath)!).TrimEnd('\\', '/'), StringComparison.OrdinalIgnoreCase),
             appDir);
 
-        bool hell = SystemHelpers.IsWindowsLightTheme();
+        bool light = SystemHelpers.IsWindowsLightTheme();
         if (OperatingSystem.IsWindows())
         {
             using var k = Microsoft.Win32.Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize");
-            var erwartet = k?.GetValue("AppsUseLightTheme") is int v && v != 0;
-            Check("light/dark as in the registry (AppsUseLightTheme)", hell == erwartet, $"{hell} / {erwartet}");
+            var expected = k?.GetValue("AppsUseLightTheme") is int v && v != 0;
+            Check("light/dark as in the registry (AppsUseLightTheme)", light == expected, $"{light} / {expected}");
         }
-        else Check("without registry: dark", !hell);
+        else Check("without registry: dark", !light);
 
         // The test project runs with the invariant culture - which is neither de
         // nor en, so the fallback applies. The UI tests check de/en.
@@ -86,52 +86,52 @@ internal static partial class Program
             string.Join(", ", profile));
         if (OperatingSystem.IsWindows())
         {
-            var eigenes = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
-            Check("profile list contains the own profile", profile.Contains(eigenes, StringComparer.OrdinalIgnoreCase), string.Join(", ", profile));
+            var own = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+            Check("profile list contains the own profile", profile.Contains(own, StringComparer.OrdinalIgnoreCase), string.Join(", ", profile));
             Check("profile list is sorted by name",
                 profile.SequenceEqual(profile.OrderBy(Path.GetFileName, StringComparer.OrdinalIgnoreCase)));
         }
 
-        bool akku = SystemHelpers.IsOnBattery(out var prozent);
-        Check("battery level: -1 (unknown) or 0-100", prozent >= -1 && prozent <= 100, $"{akku}, {prozent} %");
-        if (OperatingSystem.IsWindows()) Check("test computer without a battery does not count as running on battery", !akku);
+        bool batteryLevel = SystemHelpers.IsOnBattery(out var percent);
+        Check("battery level: -1 (unknown) or 0-100", percent >= -1 && percent <= 100, $"{batteryLevel}, {percent} %");
+        if (OperatingSystem.IsWindows()) Check("test computer without a battery does not count as running on battery", !batteryLevel);
 
         Check("free space in the temp folder > 0", SystemHelpers.GetFreeSpace(Path.GetTempPath()) > 0);
         Check("free space: empty path -> -1", SystemHelpers.GetFreeSpace("") == -1);
         if (OperatingSystem.IsWindows())
         {
-            var frei = "QRSTUVWXYZ".Select(c => c + @":\").FirstOrDefault(l => !DriveInfo.GetDrives().Any(d => string.Equals(d.Name, l, StringComparison.OrdinalIgnoreCase)));
-            if (frei is not null) Check($"free space: drive {frei} missing -> -1", SystemHelpers.GetFreeSpace(frei + "x") == -1);
+            var available = "QRSTUVWXYZ".Select(c => c + @":\").FirstOrDefault(l => !DriveInfo.GetDrives().Any(d => string.Equals(d.Name, l, StringComparison.OrdinalIgnoreCase)));
+            if (available is not null) Check($"free space: drive {available} missing -> -1", SystemHelpers.GetFreeSpace(available + "x") == -1);
         }
 
         // Folder size with exclusion and cancellation.
-        var baum = Path.Combine(root, "groesse");
-        Directory.CreateDirectory(Path.Combine(baum, "a", "tief"));
-        Directory.CreateDirectory(Path.Combine(baum, "weg"));
-        File.WriteAllBytes(Path.Combine(baum, "eins.bin"), new byte[1000]);
-        File.WriteAllBytes(Path.Combine(baum, "a", "zwei.bin"), new byte[234]);
-        File.WriteAllBytes(Path.Combine(baum, "a", "tief", "drei.bin"), new byte[66]);
-        File.WriteAllBytes(Path.Combine(baum, "weg", "gross.bin"), new byte[50_000]);
-        Check("folder size: everything", SystemHelpers.GetDirectorySize(baum) == 51_300, SystemHelpers.GetDirectorySize(baum).ToString());
+        var tree = Path.Combine(root, "groesse");
+        Directory.CreateDirectory(Path.Combine(tree, "a", "tief"));
+        Directory.CreateDirectory(Path.Combine(tree, "weg"));
+        File.WriteAllBytes(Path.Combine(tree, "eins.bin"), new byte[1000]);
+        File.WriteAllBytes(Path.Combine(tree, "a", "zwei.bin"), new byte[234]);
+        File.WriteAllBytes(Path.Combine(tree, "a", "tief", "drei.bin"), new byte[66]);
+        File.WriteAllBytes(Path.Combine(tree, "weg", "gross.bin"), new byte[50_000]);
+        Check("folder size: everything", SystemHelpers.GetDirectorySize(tree) == 51_300, SystemHelpers.GetDirectorySize(tree).ToString());
         Check("folder size: excluded folder does not count",
-            SystemHelpers.GetDirectorySize(baum, new[] { Path.Combine(baum, "weg") }) == 1_300);
+            SystemHelpers.GetDirectorySize(tree, new[] { Path.Combine(tree, "weg") }) == 1_300);
         Check("folder size: missing folder -> 0", SystemHelpers.GetDirectorySize(Path.Combine(root, "gibt-es-nicht")) == 0);
-        using (var abbruch = new CancellationTokenSource())
+        using (var cancellation = new CancellationTokenSource())
         {
-            abbruch.Cancel();
-            bool geworfen = false;
-            try { SystemHelpers.GetDirectorySize(baum, ct: abbruch.Token); }
-            catch (OperationCanceledException) { geworfen = true; }
-            Check("folder size: cancel is obeyed", geworfen);
+            cancellation.Cancel();
+            bool thrown = false;
+            try { SystemHelpers.GetDirectorySize(tree, ct: cancellation.Token); }
+            catch (OperationCanceledException) { thrown = true; }
+            Check("folder size: cancel is obeyed", thrown);
         }
         if (OperatingSystem.IsWindows())
         {
             // A link to the folder itself must not cause an endless loop.
-            var schleife = Path.Combine(baum, "a", "schleife");
+            var loop = Path.Combine(tree, "a", "schleife");
             try
             {
-                Directory.CreateSymbolicLink(schleife, baum);
-                Check("folder size: links are skipped", SystemHelpers.GetDirectorySize(baum) == 51_300);
+                Directory.CreateSymbolicLink(loop, tree);
+                Check("folder size: links are skipped", SystemHelpers.GetDirectorySize(tree) == 51_300);
             }
             catch (Exception ex) { Console.WriteLine($"         (link cannot be created: {ex.Message})"); }
         }
@@ -165,18 +165,18 @@ internal static partial class Program
         Process LongRunner() => OperatingSystem.IsWindows()
             ? Process.Start(new ProcessStartInfo("ping.exe", "-n 60 127.0.0.1") { UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true })!
             : Process.Start(new ProcessStartInfo("sleep", "60") { UseShellExecute = false })!;
-        using var angemeldet = LongRunner();
-        using var abgemeldet = LongRunner();
-        c.Register(angemeldet.Id);
-        c.Register(abgemeldet.Id);
-        c.Unregister(abgemeldet.Id);
+        using var signedIn = LongRunner();
+        using var unregistered = LongRunner();
+        c.Register(signedIn.Id);
+        c.Register(unregistered.Id);
+        c.Unregister(unregistered.Id);
         c.KillAll();
-        Check("KillAll ends the registered process", angemeldet.WaitForExit(10_000));
-        Check("KillAll leaves unregistered processes alone", !abgemeldet.HasExited);
-        try { abgemeldet.Kill(true); } catch { }
+        Check("KillAll ends the registered process", signedIn.WaitForExit(10_000));
+        Check("KillAll leaves unregistered processes alone", !unregistered.HasExited);
+        try { unregistered.Kill(true); } catch { }
 
         var log = new CapturedLog();
-        var vorher = Process.GetCurrentProcess().PriorityClass;
+        var before = Process.GetCurrentProcess().PriorityClass;
         using (var perf = new PerformanceMode(log.Write))
         {
             perf.Enable();
@@ -188,7 +188,7 @@ internal static partial class Program
             perf.Dispose();
             perf.Dispose();   // calling it twice must not do anything twice
         }
-        Check("performance mode: priority as before", Process.GetCurrentProcess().PriorityClass == vorher);
+        Check("performance mode: priority as before", Process.GetCurrentProcess().PriorityClass == before);
         Check("performance mode: ended exactly once", log.Count("Leistungsmodus beendet") == 1, log.Text);
     }
 
@@ -209,64 +209,64 @@ internal static partial class Program
         var b = r.RunAsync(cmd, "/c cd", workingDirectory: wd).GetAwaiter().GetResult();
         Check("working folder is set", b.Output.Trim().Equals(wd, StringComparison.OrdinalIgnoreCase), b.Output.Trim());
 
-        var fehlt = r.RunAsync(Path.Combine(root, "gibt-es-nicht.exe"), "").GetAwaiter().GetResult();
-        Check("missing program: not started, with a reason", !fehlt.Started && fehlt.ExitCode == -1 && !string.IsNullOrEmpty(fehlt.StartError));
+        var isMissing = r.RunAsync(Path.Combine(root, "gibt-es-nicht.exe"), "").GetAwaiter().GetResult();
+        Check("missing program: not started, with a reason", !isMissing.Started && isMissing.ExitCode == -1 && !string.IsNullOrEmpty(isMissing.StartError));
 
-        var uhr = Stopwatch.StartNew();
-        var zeit = r.RunAsync("ping.exe", "-n 30 127.0.0.1", timeoutMs: 700).GetAwaiter().GetResult();
-        Check("time limit: process is ended and reported", zeit.StartError == "Zeitüberschreitung" && uhr.Elapsed.TotalSeconds < 15,
-            $"{zeit.StartError}, {uhr.Elapsed.TotalSeconds:F1} s");
+        var clock = Stopwatch.StartNew();
+        var timeout = r.RunAsync("ping.exe", "-n 30 127.0.0.1", timeoutMs: 700).GetAwaiter().GetResult();
+        Check("time limit: process is ended and reported", timeout.StartError == "Zeitüberschreitung" && clock.Elapsed.TotalSeconds < 15,
+            $"{timeout.StartError}, {clock.Elapsed.TotalSeconds:F1} s");
         // The same message in English - it ends up in English log lines.
         Localizer.I.Lang = AppLang.En;
-        var zeitEn = r.RunAsync("ping.exe", "-n 30 127.0.0.1", timeoutMs: 700).GetAwaiter().GetResult();
+        var timeoutEn = r.RunAsync("ping.exe", "-n 30 127.0.0.1", timeoutMs: 700).GetAwaiter().GetResult();
         Localizer.I.Lang = AppLang.De;
-        Check("time limit in English: \"Timed out\"", zeitEn.StartError == "Timed out", zeitEn.StartError);
+        Check("time limit in English: \"Timed out\"", timeoutEn.StartError == "Timed out", timeoutEn.StartError);
 
-        uhr.Restart();
-        var lauf = r.RunAsync("ping.exe", "-n 30 127.0.0.1");
+        clock.Restart();
+        var run = r.RunAsync("ping.exe", "-n 30 127.0.0.1");
         Thread.Sleep(600);
         c.RequestCancel();
-        var abgebrochen = lauf.GetAwaiter().GetResult();
-        Check("cancel ends the running process", uhr.Elapsed.TotalSeconds < 15, $"{uhr.Elapsed.TotalSeconds:F1} s");
+        var cancelled = run.GetAwaiter().GetResult();
+        Check("cancel ends the running process", clock.Elapsed.TotalSeconds < 15, $"{clock.Elapsed.TotalSeconds:F1} s");
         c.Reset();
 
         var viaCmd = r.RunViaCmdAsync(cmd, "/c echo ueber-cmd").GetAwaiter().GetResult();
         Check("through cmd: output comes from the intermediate file", viaCmd.Started && viaCmd.ExitCode == 0 && viaCmd.Output.Contains("ueber-cmd"), viaCmd.Output);
-        var viaZeit = r.RunViaCmdAsync("ping.exe", "-n 30 127.0.0.1", timeoutMs: 700).GetAwaiter().GetResult();
-        Check("through cmd: time limit", viaZeit.StartError == "Zeitüberschreitung");
-        var viaAbbruch = r.RunViaCmdAsync("ping.exe", "-n 30 127.0.0.1");
+        var viaTimeout = r.RunViaCmdAsync("ping.exe", "-n 30 127.0.0.1", timeoutMs: 700).GetAwaiter().GetResult();
+        Check("through cmd: time limit", viaTimeout.StartError == "Zeitüberschreitung");
+        var viaCancel = r.RunViaCmdAsync("ping.exe", "-n 30 127.0.0.1");
         Thread.Sleep(600);
         c.RequestCancel();
-        uhr.Restart();
-        viaAbbruch.GetAwaiter().GetResult();
-        Check("through cmd: cancel", uhr.Elapsed.TotalSeconds < 15);
+        clock.Restart();
+        viaCancel.GetAwaiter().GetResult();
+        Check("through cmd: cancel", clock.Elapsed.TotalSeconds < 15);
         c.Reset();
 
         // robocopy: in fast mode only count, otherwise every line goes to the log.
-        var quelle = Path.Combine(root, "robo-zaehlen", "quelle");
-        Directory.CreateDirectory(quelle);
-        for (int i = 0; i < 60; i++) File.WriteAllText(Path.Combine(quelle, $"datei{i:00}.txt"), "x" + i);
+        var source = Path.Combine(root, "robo-zaehlen", "quelle");
+        Directory.CreateDirectory(source);
+        for (int i = 0; i < 60; i++) File.WriteAllText(Path.Combine(source, $"datei{i:00}.txt"), "x" + i);
         var log = new CapturedLog();
-        var zaehler = new List<int>();
-        int code = r.RunRobocopyAsync($"\"{quelle}\" \"{Path.Combine(root, "robo-zaehlen", "ziel1")}\" /E /NP /NJH",
-                                      log.Write, n => { lock (zaehler) zaehler.Add(n); }).GetAwaiter().GetResult();
+        var counter = new List<int>();
+        int code = r.RunRobocopyAsync($"\"{source}\" \"{Path.Combine(root, "robo-zaehlen", "ziel1")}\" /E /NP /NJH",
+                                      log.Write, n => { lock (counter) counter.Add(n); }).GetAwaiter().GetResult();
         Check("robocopy: exit code < 8", code is > 0 and < 8, code.ToString());
         // robocopy's indented lines are counted - files and folders. This is about
         // progress, not an exact summary.
         Check("robocopy fast: counted, reported every 25, final state with all 60 files",
-            zaehler.Count >= 3 && zaehler[0] == 25 && zaehler[1] == 50 && zaehler.Last() >= 60, string.Join(",", zaehler));
+            counter.Count >= 3 && counter[0] == 25 && counter[1] == 50 && counter.Last() >= 60, string.Join(",", counter));
         Check("robocopy fast: no file lines in the log", !log.Has("datei07.txt"), log.Text);
 
         c.FastMode = false;
         log.Clear();
-        code = r.RunRobocopyAsync($"\"{quelle}\" \"{Path.Combine(root, "robo-zaehlen", "ziel2")}\" /E /NP",
+        code = r.RunRobocopyAsync($"\"{source}\" \"{Path.Combine(root, "robo-zaehlen", "ziel2")}\" /E /NP",
                                   log.Write, _ => { }).GetAwaiter().GetResult();
         Check("robocopy detailed: file lines in the log", log.Has("datei07.txt"), log.Text.Length > 300 ? log.Text[..300] : log.Text);
         c.FastMode = true;
 
         c.RequestCancel();
         Check("robocopy after cancel: does not start at all (999)",
-            r.RunRobocopyAsync($"\"{quelle}\" \"{Path.Combine(root, "robo-zaehlen", "ziel3")}\"", log.Write).GetAwaiter().GetResult() == 999
+            r.RunRobocopyAsync($"\"{source}\" \"{Path.Combine(root, "robo-zaehlen", "ziel3")}\"", log.Write).GetAwaiter().GetResult() == 999
             && !Directory.Exists(Path.Combine(root, "robo-zaehlen", "ziel3")));
         c.Reset();
     }
@@ -277,9 +277,9 @@ internal static partial class Program
         using var server = new MiniHttp();
         var exe = new byte[300_000];
         new Random(7).NextBytes(exe);
-        var exeDatei = Path.Combine(root, "update-quelle.bin");
-        File.WriteAllBytes(exeDatei, exe);
-        var sha = UpdateService.ComputeSha256(exeDatei);
+        var exeFile = Path.Combine(root, "update-quelle.bin");
+        File.WriteAllBytes(exeFile, exe);
+        var sha = UpdateService.ComputeSha256(exeFile);
         server.Set("update.json", $$"""{ "program": { "version": "9.9.9", "url": "{{server.BaseUrl}}neu.exe", "sha256": "{{sha.ToUpperInvariant()}}" } }""");
         server.Set("kaputt.json", "{ nicht json");
         server.Set("neu.exe", exe);
@@ -288,56 +288,56 @@ internal static partial class Program
         Check("query: update.json read", m.Success && m.Program.Version == "9.9.9" && m.Program.Sha256 == sha, m.Error ?? m.Program.Version);
         var m404 = UpdateService.FetchAsync(server.BaseUrl + "fehlt.json", CancellationToken.None).GetAwaiter().GetResult();
         Check("query: 404 -> no success, with a reason", !m404.Success && !string.IsNullOrEmpty(m404.Error));
-        var mKaputt = UpdateService.FetchAsync(server.BaseUrl + "kaputt.json", CancellationToken.None).GetAwaiter().GetResult();
-        Check("query: unreadable JSON -> no success", !mKaputt.Success);
-        bool geworfen = false;
-        using (var abbruch = new CancellationTokenSource())
+        var mBroken = UpdateService.FetchAsync(server.BaseUrl + "kaputt.json", CancellationToken.None).GetAwaiter().GetResult();
+        Check("query: unreadable JSON -> no success", !mBroken.Success);
+        bool thrown = false;
+        using (var cancellation = new CancellationTokenSource())
         {
-            abbruch.Cancel();
-            try { UpdateService.FetchAsync(server.BaseUrl + "update.json", abbruch.Token).GetAwaiter().GetResult(); }
-            catch (OperationCanceledException) { geworfen = true; }
+            cancellation.Cancel();
+            try { UpdateService.FetchAsync(server.BaseUrl + "update.json", cancellation.Token).GetAwaiter().GetResult(); }
+            catch (OperationCanceledException) { thrown = true; }
         }
-        Check("query: cancel is passed on", geworfen);
+        Check("query: cancel is passed on", thrown);
 
-        var ziel = Path.Combine(root, "update-ziel", "neu.exe");
-        var d = UpdateService.DownloadAsync(server.BaseUrl + "neu.exe", sha, ziel, CancellationToken.None).GetAwaiter().GetResult();
-        Check("download: checksum matches, file complete", d.Success && d.Bytes == exe.Length && File.ReadAllBytes(ziel).AsSpan().SequenceEqual(exe), d.Error);
-        var falsch = UpdateService.DownloadAsync(server.BaseUrl + "neu.exe", new string('0', 64), ziel, CancellationToken.None).GetAwaiter().GetResult();
+        var target = Path.Combine(root, "update-ziel", "neu.exe");
+        var d = UpdateService.DownloadAsync(server.BaseUrl + "neu.exe", sha, target, CancellationToken.None).GetAwaiter().GetResult();
+        Check("download: checksum matches, file complete", d.Success && d.Bytes == exe.Length && File.ReadAllBytes(target).AsSpan().SequenceEqual(exe), d.Error);
+        var wrong = UpdateService.DownloadAsync(server.BaseUrl + "neu.exe", new string('0', 64), target, CancellationToken.None).GetAwaiter().GetResult();
         Check("download: wrong checksum -> rejected and file deleted",
-            !falsch.Success && falsch.Error!.Contains("Prüfsumme") && !File.Exists(ziel), falsch.Error);
+            !wrong.Success && wrong.Error!.Contains("Prüfsumme") && !File.Exists(target), wrong.Error);
         Localizer.I.Lang = AppLang.En;
-        var falschEn = UpdateService.DownloadAsync(server.BaseUrl + "neu.exe", new string('0', 64), ziel, CancellationToken.None).GetAwaiter().GetResult();
+        var wrongEn = UpdateService.DownloadAsync(server.BaseUrl + "neu.exe", new string('0', 64), target, CancellationToken.None).GetAwaiter().GetResult();
         Localizer.I.Lang = AppLang.De;
-        Check("download: wrong checksum reported in English", !falschEn.Success && falschEn.Error!.StartsWith("Checksum does not match"), falschEn.Error);
-        var ohne = UpdateService.DownloadAsync(server.BaseUrl + "neu.exe", "", ziel, CancellationToken.None).GetAwaiter().GetResult();
-        Check("download: without a checksum it is only downloaded", ohne.Success && File.Exists(ziel));
-        var nichtDa = UpdateService.DownloadAsync(server.BaseUrl + "fehlt.exe", sha, ziel, CancellationToken.None).GetAwaiter().GetResult();
-        Check("download: 404 -> rejected, nothing left behind", !nichtDa.Success && !File.Exists(ziel));
-        geworfen = false;
-        using (var abbruch = new CancellationTokenSource())
+        Check("download: wrong checksum reported in English", !wrongEn.Success && wrongEn.Error!.StartsWith("Checksum does not match"), wrongEn.Error);
+        var without = UpdateService.DownloadAsync(server.BaseUrl + "neu.exe", "", target, CancellationToken.None).GetAwaiter().GetResult();
+        Check("download: without a checksum it is only downloaded", without.Success && File.Exists(target));
+        var absent = UpdateService.DownloadAsync(server.BaseUrl + "fehlt.exe", sha, target, CancellationToken.None).GetAwaiter().GetResult();
+        Check("download: 404 -> rejected, nothing left behind", !absent.Success && !File.Exists(target));
+        thrown = false;
+        using (var cancellation = new CancellationTokenSource())
         {
-            abbruch.Cancel();
-            try { UpdateService.DownloadAsync(server.BaseUrl + "neu.exe", sha, ziel, abbruch.Token).GetAwaiter().GetResult(); }
-            catch (OperationCanceledException) { geworfen = true; }
+            cancellation.Cancel();
+            try { UpdateService.DownloadAsync(server.BaseUrl + "neu.exe", sha, target, cancellation.Token).GetAwaiter().GetResult(); }
+            catch (OperationCanceledException) { thrown = true; }
         }
-        Check("download: cancel is passed on", geworfen);
+        Check("download: cancel is passed on", thrown);
 
         if (OperatingSystem.IsWindows())
         {
             // StartUpdateScript: exactly the way the program calls it.
-            var neu = Path.Combine(root, "start-skript", "neu", "WindowsDaSiTool.exe");
-            var alt = Path.Combine(root, "start-skript", "alt", "WindowsDaSiTool.exe");
-            Directory.CreateDirectory(Path.GetDirectoryName(neu)!);
-            Directory.CreateDirectory(Path.GetDirectoryName(alt)!);
-            File.Copy(Path.Combine(Environment.SystemDirectory, "hostname.exe"), neu);
-            File.WriteAllText(alt, "alte Fassung");
-            var skript = UpdateService.WriteUpdateScript(neu, alt);
-            UpdateService.StartUpdateScript(skript, neu, alt);
-            var bis = DateTime.Now.AddSeconds(40);
-            while (DateTime.Now < bis && File.Exists(neu)) Thread.Sleep(250);
+            var fresh = Path.Combine(root, "start-skript", "neu", "WindowsDaSiTool.exe");
+            var old = Path.Combine(root, "start-skript", "alt", "WindowsDaSiTool.exe");
+            Directory.CreateDirectory(Path.GetDirectoryName(fresh)!);
+            Directory.CreateDirectory(Path.GetDirectoryName(old)!);
+            File.Copy(Path.Combine(Environment.SystemDirectory, "hostname.exe"), fresh);
+            File.WriteAllText(old, "alte Fassung");
+            var script = UpdateService.WriteUpdateScript(fresh, old);
+            UpdateService.StartUpdateScript(script, fresh, old);
+            var to = DateTime.Now.AddSeconds(40);
+            while (DateTime.Now < to && File.Exists(fresh)) Thread.Sleep(250);
             Thread.Sleep(500);
             Check("StartUpdateScript: the script swaps the file",
-                !File.Exists(neu) && File.ReadAllBytes(alt).AsSpan().SequenceEqual(File.ReadAllBytes(Path.Combine(Environment.SystemDirectory, "hostname.exe"))));
+                !File.Exists(fresh) && File.ReadAllBytes(old).AsSpan().SequenceEqual(File.ReadAllBytes(Path.Combine(Environment.SystemDirectory, "hostname.exe"))));
             UpdateService.CleanUp();
         }
     }
@@ -353,14 +353,14 @@ internal static partial class Program
         }
         using var server = new MiniHttp();
         // Dependencies as in the real package: one folder per architecture.
-        var zipDatei = Path.Combine(root, "abhaengigkeiten.zip");
-        using (var zip = ZipFile.Open(zipDatei, ZipArchiveMode.Create))
+        var zipFile = Path.Combine(root, "abhaengigkeiten.zip");
+        using (var zip = ZipFile.Open(zipFile, ZipArchiveMode.Create))
             foreach (var arch in new[] { "x64", "arm64", "x86" })
             {
                 using var w = new StreamWriter(zip.CreateEntry($"{arch}/Microsoft.VCLibs.140.00_14.0.33519.0_{arch}.appx").Open());
                 w.Write("keine echte appx");
             }
-        server.Set(WingetInstaller.DependenciesFile, File.ReadAllBytes(zipDatei));
+        server.Set(WingetInstaller.DependenciesFile, File.ReadAllBytes(zipFile));
         var bundle = new byte[600_000];
         server.Set(WingetInstaller.BundleFile, bundle);
 

@@ -61,14 +61,14 @@ public static class CloudProviders
     /// </summary>
     public static List<CloudFolder> Detect(string userDir)
     {
-        var gefunden = new List<CloudFolder>();
-        if (string.IsNullOrWhiteSpace(userDir)) return gefunden;
+        var found = new List<CloudFolder>();
+        if (string.IsNullOrWhiteSpace(userDir)) return found;
 
-        string[] unterordner;
+        string[] subfolders;
         try
         {
-            if (!Directory.Exists(userDir)) return gefunden;
-            unterordner = Directory.GetDirectories(userDir)
+            if (!Directory.Exists(userDir)) return found;
+            subfolders = Directory.GetDirectories(userDir)
                 .Select(System.IO.Path.GetFileName)
                 .Where(n => !string.IsNullOrEmpty(n))
                 .Select(n => n!)
@@ -77,29 +77,29 @@ public static class CloudProviders
         catch
         {
             // A profile that cannot be read must not hold up the backup.
-            return gefunden;
+            return found;
         }
 
-        var schonGemeldet = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var alreadyReported = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
-        foreach (var (provider, muster) in Known)
+        foreach (var (provider, pattern) in Known)
         {
-            foreach (var name in unterordner)
+            foreach (var name in subfolders)
             {
-                if (schonGemeldet.Contains(name)) continue;
+                if (alreadyReported.Contains(name)) continue;
                 // "OneDrive_wiederhergestellt" matches the pattern "OneDrive*", but is a
                 // plain copy that is NOT synchronized. Detected as a cloud folder, it would
                 // be left out of the next backup by default - and with it possibly the only
                 // copy of these files.
                 if (IsRestoredCopy(name)) continue;
-                if (!muster.Any(m => Matches(name, m))) continue;
+                if (!pattern.Any(m => Matches(name, m))) continue;
 
-                schonGemeldet.Add(name);
-                gefunden.Add(new CloudFolder(provider, System.IO.Path.Combine(userDir, name)));
+                alreadyReported.Add(name);
+                found.Add(new CloudFolder(provider, System.IO.Path.Combine(userDir, name)));
             }
         }
 
-        return gefunden;
+        return found;
     }
 
     /// <summary>
@@ -111,14 +111,14 @@ public static class CloudProviders
     /// "OneDrive*" would report the folder that "OneDrive" already matched a
     /// second time - harmless thanks to the duplicate check, but misleading.
     /// </summary>
-    private static bool Matches(string ordnerName, string muster)
+    private static bool Matches(string folderName, string pattern)
     {
-        if (!muster.EndsWith('*'))
-            return string.Equals(ordnerName, muster, StringComparison.OrdinalIgnoreCase);
+        if (!pattern.EndsWith('*'))
+            return string.Equals(folderName, pattern, StringComparison.OrdinalIgnoreCase);
 
-        var praefix = muster[..^1];
-        return ordnerName.Length > praefix.Length
-               && ordnerName.StartsWith(praefix, StringComparison.OrdinalIgnoreCase);
+        var prefix = pattern[..^1];
+        return folderName.Length > prefix.Length
+               && folderName.StartsWith(prefix, StringComparison.OrdinalIgnoreCase);
     }
 
     /// <summary>

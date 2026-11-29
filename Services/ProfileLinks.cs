@@ -36,29 +36,29 @@ public static class ProfileLinks
     public static List<Link> FindOutsideLinks(string userDir, IEnumerable<string> skip, out bool truncated)
     {
         truncated = false;
-        var gefunden = new List<Link>();
-        if (string.IsNullOrWhiteSpace(userDir) || !Directory.Exists(userDir)) return gefunden;
+        var found = new List<Link>();
+        if (string.IsNullOrWhiteSpace(userDir) || !Directory.Exists(userDir)) return found;
 
-        var auslassen = new HashSet<string>(skip.Select(Normal), StringComparer.OrdinalIgnoreCase)
+        var leaveOut = new HashSet<string>(skip.Select(Normal), StringComparer.OrdinalIgnoreCase)
         {
             Normal(Path.Combine(userDir, "AppData"))
         };
-        var profil = Normal(userDir);
-        var offen = new Stack<string>();
-        offen.Push(userDir);
-        int gesehen = 0;
+        var profile = Normal(userDir);
+        var openCount = new Stack<string>();
+        openCount.Push(userDir);
+        int seen = 0;
 
-        while (offen.Count > 0)
+        while (openCount.Count > 0)
         {
-            var ordner = offen.Pop();
-            IEnumerable<string> unter;
-            try { unter = Directory.EnumerateDirectories(ordner); }
+            var folder = openCount.Pop();
+            IEnumerable<string> subfolder;
+            try { subfolder = Directory.EnumerateDirectories(folder); }
             catch { continue; }   // not readable - robocopy reports that itself
 
-            foreach (var u in unter)
+            foreach (var u in subfolder)
             {
-                if (++gesehen > MaxFolders) { truncated = true; return gefunden; }
-                if (auslassen.Contains(Normal(u))) continue;
+                if (++seen > MaxFolders) { truncated = true; return found; }
+                if (leaveOut.Contains(Normal(u))) continue;
 
                 FileAttributes attr;
                 try { attr = File.GetAttributes(u); }
@@ -66,28 +66,28 @@ public static class ProfileLinks
 
                 if ((attr & FileAttributes.ReparsePoint) == 0)
                 {
-                    offen.Push(u);
+                    openCount.Push(u);
                     continue;
                 }
 
-                string? ziel = null;
+                string? target = null;
                 try
                 {
                     var t = new DirectoryInfo(u).LinkTarget;
                     if (!string.IsNullOrEmpty(t))
-                        ziel = Path.IsPathRooted(t) ? t : Path.GetFullPath(Path.Combine(Path.GetDirectoryName(u) ?? "", t));
+                        target = Path.IsPathRooted(t) ? t : Path.GetFullPath(Path.Combine(Path.GetDirectoryName(u) ?? "", t));
                 }
                 catch { /* target not readable */ }
 
                 // Without a target it is not a link but another kind of reparse point
                 // (e.g. a cloud placeholder) - do not report it.
-                if (ziel is null) continue;
+                if (target is null) continue;
                 // If it points into the profile, its content is in the backup anyway.
-                if (IsInside(Normal(ziel), profil)) continue;
-                gefunden.Add(new Link(u, ziel));
+                if (IsInside(Normal(target), profile)) continue;
+                found.Add(new Link(u, target));
             }
         }
-        return gefunden;
+        return found;
     }
 
     private static string Normal(string p)
@@ -96,7 +96,7 @@ public static class ProfileLinks
         return p.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
     }
 
-    private static bool IsInside(string pfad, string basis)
-        => pfad.Equals(basis, StringComparison.OrdinalIgnoreCase)
-           || pfad.StartsWith(basis + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase);
+    private static bool IsInside(string path, string baseFolder)
+        => path.Equals(baseFolder, StringComparison.OrdinalIgnoreCase)
+           || path.StartsWith(baseFolder + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase);
 }
