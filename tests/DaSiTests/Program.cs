@@ -380,6 +380,15 @@ internal static partial class Program
         // ================================================================
         // When does an action count as failed?
         // ================================================================
+        Console.WriteLine("\n== Progress lines stay out of the log file ==");
+        Check("robocopy's percentages are progress lines",
+            ActionOutcome.IsProgressLine("  0%  ") && ActionOutcome.IsProgressLine("100%") && ActionOutcome.IsProgressLine(" 12.5%")
+            && ActionOutcome.IsProgressLine("99,9 % "));
+        Check("lines with more than a percentage are kept",
+            !ActionOutcome.IsProgressLine("[INFO] 50% erledigt") && !ActionOutcome.IsProgressLine("    Neue Datei 67 C:\\a.txt")
+            && !ActionOutcome.IsProgressLine("0%\n100%") && !ActionOutcome.IsProgressLine("1000%") && !ActionOutcome.IsProgressLine("")
+            && !ActionOutcome.IsProgressLine(null) && !ActionOutcome.IsProgressLine("%"));
+
         Console.WriteLine("\n== Error lines in the log ==");
         Check("[FEHLER] at the start of the line counts",
             ActionOutcome.IsErrorLine("[FEHLER] Robocopy Fehlercode: 16"));
@@ -1240,6 +1249,12 @@ internal static partial class Program
                 && !WingetErrors.SourceBroken(1, "Installer failed with exit code: 1603"));
             Check("explanation for 0x8A150009", WingetErrors.Explanation(WingetErrors.IndexTooNew, De)?.Contains("neueren winget-Fassung") == true);
             Check("no explanation for unknown values", WingetErrors.Explanation(1603, De) is null);
+            // As on 2026-11-29 with Microsoft.Office.
+            var hash = WingetService.DescribeResult(new ProcessResult(WingetErrors.HashMismatch,
+                "Downloading https://officecdn.microsoft.com/pr/wsus/setup.exe\nInstaller hash does not match; this cannot be overridden when running as admin", null));
+            Check("hash mismatch (0x8A150011): explained, winget's message kept",
+                hash.StartsWith("ExitCode -1978335215 (0x8A150011): Der Hersteller hat die Setup-Datei geändert") && hash.Contains("von der Seite des Herstellers")
+                && hash.EndsWith("Installer hash does not match; this cannot be overridden when running as admin"), hash);
 
             // That is how the output arrived: progress spinner and a line full of
             // spaces, overwritten by carriage returns.

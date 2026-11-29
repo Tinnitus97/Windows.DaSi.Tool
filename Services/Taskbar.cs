@@ -225,6 +225,47 @@ public static class Taskbar
     /// <param name="programs">This PC's Program Files folder (64 bit).</param>
     /// <param name="programs86">The Program Files folder for 32-bit programs.</param>
     /// <returns>null if the target exists or cannot be found anywhere.</returns>
+    /// <summary>
+    /// Does the target belong to Windows itself - the Windows folder,
+    /// WordPad, Internet Explorer? If such a program is missing here, it does
+    /// not come back by installing anything: this Windows version no longer
+    /// has it (Windows 11 replaced e.g. SnippingTool.exe in System32 by the
+    /// "Snipping Tool" app). Seen on 2026-11-29 after a move from Windows 10.
+    /// </summary>
+    public static bool IsWindowsComponent(string target, string windowsFolder)
+    {
+        if (string.IsNullOrWhiteSpace(target)) return false;
+        var t = target.Replace('/', '\\');
+        var win = windowsFolder.TrimEnd('\\');
+        return (win.Length > 0 && t.StartsWith(win + "\\", StringComparison.OrdinalIgnoreCase))
+            || System.Text.RegularExpressions.Regex.IsMatch(t, @"^[A-Za-z]:\\Windows\\", System.Text.RegularExpressions.RegexOptions.IgnoreCase)
+            || t.Contains(@"\Windows NT\Accessories\", StringComparison.OrdinalIgnoreCase)
+            || t.EndsWith(@"\Internet Explorer\iexplore.exe", StringComparison.OrdinalIgnoreCase);
+    }
+
+    /// <summary>
+    /// The success line of a taskbar restore. Shortcuts whose program does not
+    /// exist here are pinned, but Windows does not show them - the line used to
+    /// say "8 shortcuts" while the taskbar showed 2 of them.
+    /// </summary>
+    public static string RestoredMessage(IReadOnlyList<string> restored, IReadOnlyCollection<string> withoutProgram)
+    {
+        var shown = restored.Where(n => !withoutProgram.Contains(n, StringComparer.OrdinalIgnoreCase)).ToList();
+        if (restored.Count == 0)
+            return Loc.Tr("[ERFOLG] Taskleiste wiederhergestellt: die angehefteten Apps in der gesicherten Reihenfolge.",
+                          "[SUCCESS] Taskbar restored: the pinned apps in the saved order.");
+        if (shown.Count == restored.Count)
+            return Loc.Tr($"[ERFOLG] Taskleiste wiederhergestellt: {restored.Count} Verknüpfungen ({Names(restored)}) und die angehefteten Apps in der gesicherten Reihenfolge.",
+                          $"[SUCCESS] Taskbar restored: {restored.Count} shortcuts ({Names(restored)}) and the pinned apps in the saved order.");
+        var rest = restored.Count - shown.Count;
+        return Loc.Tr($"[ERFOLG] Taskleiste wiederhergestellt: {shown.Count} von {restored.Count} Verknüpfungen sichtbar{(shown.Count > 0 ? $" ({Names(shown)})" : "")}, "
+                      + $"dazu die angehefteten Apps in der gesicherten Reihenfolge. {(rest == 1 ? "Die übrige ist" : $"Die übrigen {rest} sind")} angeheftet, "
+                      + "Windows zeigt sie aber erst, wenn es das Programm hier gibt (siehe oben).",
+                      $"[SUCCESS] Taskbar restored: {shown.Count} of {restored.Count} shortcuts visible{(shown.Count > 0 ? $" ({Names(shown)})" : "")}, "
+                      + $"plus the pinned apps in the saved order. {(rest == 1 ? "The other one is" : $"The other {rest} are")} pinned, "
+                      + "but Windows only shows them once the program exists here (see above).");
+    }
+
     public static string? NewTarget(string target, Func<string, bool> exists, Func<string, string?> appPath,
                                     string programs, string programs86)
     {

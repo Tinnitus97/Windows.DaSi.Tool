@@ -125,6 +125,8 @@ internal static partial class Program
         Check("success without an error code: no error", BackupService.PrintBrmError("Operation mode: restore\nSuccessfully finished operation.") is null
             && BackupService.PrintBrmError(null) is null && BackupService.PrintBrmError("") is null);
 
+        PrintBrmPartialRestore();
+
         if (!OperatingSystem.IsWindows()) return;
 
         // ---- Profile, AppData, cloud with real robocopy ----
@@ -636,5 +638,142 @@ internal static partial class Program
             BackupPath = Path.Combine(root, "echt", "SymboleOriginal"),
         };
         isRestore.RestoreDesktopIcons().Wait();
+    }
+
+    /// <summary>
+    /// PrintBrm restores most objects and names single ones it could not
+    /// restore - built like the output of a real restore (2026-11-29), with
+    /// made-up names. Exit code 0 even so.
+    /// </summary>
+    private static void PrintBrmPartialRestore()
+    {
+        Console.WriteLine("\n== PrintBrm: single objects not restored ==");
+        const string bar = "                                        ";
+        var german = string.Join("\r\n",
+            "Vorgang: Wiederherstellung",
+            "Zielserver: lokaler Computer",
+            @"Zieldateipfad: C:\Temp\WDST_Printers.printerExport.",
+            "Überschreibungsmodus: neue Einstellungen erzwingen",
+            "",
+            "DRUCKERWARTESCHLANGEN",
+            "Fax-Programm",
+            "EMPFANG",
+            "OneNote for Windows 10",
+            "Kopierer Buero",
+            "DRUCKERTREIBER",
+            "Fax-Programm Treiber, Windows x64, None",
+            "Microsoft Software Printer Driver, Windows x64, None",
+            "Testdrucker KX, Windows x64, None",
+            "DRUCKERPORTS",
+            "10.0.0.20, TCP",
+            "10.0.0.21, TCP",
+            "",
+            bar + "DRUCKERTREIBER WERDEN WIEDERHERGESTELLT...",
+            "************ 0% ************" + bar + "Druckertreiber Microsoft Software Printer Driver, Windows x64, 4 wurde wiederhergestellt.",
+            "************ 11% ************" + bar + "Fehler beim Wiederherstellen von Druckertreiber Fax-Programm Treiber, Windows x64, 3. Fehler 0x80070bb8",
+            "************ 22% ************" + bar + "Druckertreiber Testdrucker KX, Windows x64, 3 wurde wiederhergestellt.",
+            "************ 33% ************" + bar + "Druckeranschluss 10.0.0.20, TCP wurde wiederhergestellt.",
+            "************ 44% ************" + bar + "Druckeranschluss 10.0.0.21, TCP wurde wiederhergestellt.",
+            "************ 55% ************" + bar + "Fehler beim Wiederherstellen von Druckwarteschlange Fax-Programm. Fehler 0x80070705",
+            "************ 66% ************" + bar + "Fehler beim Wiederherstellen von Druckwarteschlange OneNote for Windows 10. Fehler 0x80070709",
+            "************ 77% ************" + bar + "Druckwarteschlange EMPFANG wurde wiederhergestellt.",
+            "************ 88% ************" + bar + "Druckwarteschlange Kopierer Buero wurde wiederhergestellt.",
+            "************ 100% ************",
+            "Fehler beim Installieren folgender Objekte:",
+            "",
+            "",
+            "DRUCKERWARTESCHLANGEN",
+            "Fax-Programm\tFehler 0x80070705",
+            "Der Druckertreiber ist unbekannt.",
+            "",
+            "OneNote for Windows 10\tFehler 0x80070709",
+            "Der Druckername ist unzulässig.",
+            "",
+            "DRUCKERTREIBER",
+            "Fax-Programm Treiber, Windows x64, None\tFehler 0x80070BB8",
+            "Der angegebene Druckmonitor ist unbekannt.",
+            "",
+            "",
+            "Ausführliche Informationen zu dem Fehler finden Sie im Ereignisprotokoll.",
+            "",
+            "",
+            "Der Vorgang wurde erfolgreich abgeschlossen.");
+
+        var clean = PrintBrmReport.Clean(german);
+        Check("output cleaned: no progress bars, no runs of blanks, no double empty lines",
+            !clean.Contains("****") && !clean.Contains("     ") && !clean.Contains("\n\n\n")
+            && clean.Contains("\nFehler beim Wiederherstellen von Druckertreiber Fax-Programm Treiber, Windows x64, 3. Fehler 0x80070bb8\n"), clean);
+
+        var r = PrintBrmReport.Parse(german);
+        Check("listing: printers, drivers and ports with all names",
+            r.Listed.Count == 3
+            && r.Listed[0] is { Kind: PrintBrmReport.Kind.Printer, Items.Count: 4 }
+            && r.Listed[1] is { Kind: PrintBrmReport.Kind.Driver, Items.Count: 3 }
+            && r.Listed[2] is { Kind: PrintBrmReport.Kind.Port, Items.Count: 2 }
+            && r.Listed[0].Items.Contains("EMPFANG"),
+            string.Join(" | ", r.Listed.Select(x => $"{x.Heading}: {string.Join(", ", x.Items)}")));
+        Check("summary: three objects with code and reason",
+            r.Failed.Count == 3
+            && r.Failed[0] is { Kind: PrintBrmReport.Kind.Printer, Name: "Fax-Programm", Code: "0x80070705", Reason: "Der Druckertreiber ist unbekannt." }
+            && r.Failed[2] is { Kind: PrintBrmReport.Kind.Driver, Name: "Fax-Programm Treiber, Windows x64, None", Code: "0x80070bb8", Reason: "Der angegebene Druckmonitor ist unbekannt." },
+            string.Join(" | ", r.Failed));
+        Check("app printer of OneNote for Windows 10 recognized, others not",
+            PrintBrmReport.IsAppPrinter(r.Failed[1]) && !PrintBrmReport.IsAppPrinter(r.Failed[0]) && !PrintBrmReport.IsAppPrinter(r.Failed[2]));
+
+        var lines = PrintBrmReport.Describe(r)!;
+        var text = string.Join("\n", lines);
+        Check("partial: counted per kind instead of 'failed'",
+            lines[0] == "[FEHLER] Drucker nur teilweise wiederhergestellt: 2 von 4 Druckern, 2 von 3 Treibern, alle 2 Anschlüsse. Nicht wiederhergestellt:", lines[0]);
+        Check("partial: each object with its reason, without the 'None'",
+            lines.Contains("    Drucker \"Fax-Programm\": Der Druckertreiber ist unbekannt. (0x80070705)")
+            && lines.Contains("    Treiber \"Fax-Programm Treiber, Windows x64\": Der angegebene Druckmonitor ist unbekannt. (0x80070bb8)")
+            && !text.Contains("\"OneNote for Windows 10\":"), text);
+        Check("partial: remedy for the unknown print monitor, printers come along",
+            text.Contains("Abhilfe bei 0x80070bb8") && text.Contains("hängen an diesen Treibern") && !text.Contains("Abhilfe bei 0x80070705"), text);
+        Check("partial: OneNote app printer only as a note",
+            lines.Count(z => z.StartsWith("[FEHLER]")) == 1 && lines.Any(z => z.StartsWith("[INFO] \"OneNote for Windows 10\" gehört zur alten OneNote-App")), text);
+
+        // Only the OneNote app printer fails: a success.
+        var onlyApp = PrintBrmReport.Describe(PrintBrmReport.Parse(string.Join("\n",
+            "DRUCKERWARTESCHLANGEN", "Buero", "OneNote for Windows 10", "DRUCKERPORTS", "10.0.0.20, TCP", "",
+            "Fehler beim Installieren folgender Objekte:", "", "DRUCKERWARTESCHLANGEN",
+            "OneNote for Windows 10\tFehler 0x80070709", "Der Druckername ist unzulässig.")))!;
+        Check("only the OneNote app printer: success with a note",
+            onlyApp[0] == "[ERFOLG] Drucker wiederhergestellt: 1 von 2 Druckern, 1 Anschluss." && !onlyApp.Any(z => z.StartsWith("[FEHLER]")) && onlyApp.Count == 2,
+            string.Join("\n", onlyApp));
+
+        // Only a missing driver for a printer (no print monitor): the other remedy.
+        var driverOnly = PrintBrmReport.Describe(PrintBrmReport.Parse(string.Join("\n",
+            "DRUCKERWARTESCHLANGEN", "Buero", "", "Fehler beim Installieren folgender Objekte:", "", "DRUCKERWARTESCHLANGEN",
+            "Buero\tFehler 0x80070705", "Der Druckertreiber ist unbekannt.")))!;
+        Check("only a printer without its driver: remedy 'install the driver'",
+            driverOnly[0] == "[FEHLER] Drucker nur teilweise wiederhergestellt: 0 von 1 Drucker. Nicht wiederhergestellt:"
+            && driverOnly.Any(z => z.StartsWith("[INFO] Abhilfe bei 0x80070705")), string.Join("\n", driverOnly));
+
+        // English Windows: "LISTING ..." in front of the listing, the summary
+        // without it - the headings are matched by their end.
+        var before = Localizer.I.Lang;
+        try
+        {
+            Localizer.I.Lang = AppLang.En;
+            var english = PrintBrmReport.Describe(PrintBrmReport.Parse(string.Join("\r\n",
+                "Operation mode: restore", "", "LISTING PRINT QUEUES", "Fax", "Office", "LISTING PRINTER DRIVERS", "Fax Driver, Windows x64, None",
+                "LISTING PRINTER PORTS", "FAX:, Local", "", "Failed to install the following objects:", "", "PRINT QUEUES",
+                "Fax\tError 0x80070705", "The printer driver is unknown.", "", "PRINTER DRIVERS",
+                "Fax Driver, Windows x64, None\tError 0x80070bb8", "The specified print monitor is unknown.", "",
+                "The operation completed successfully.")))!;
+            Check("English: counted and described",
+                english[0] == "[ERROR] Printers only partly restored: 1 of 2 printers, 0 of 1 driver, 1 port. Not restored:"
+                && english.Contains("    printer \"Fax\": The printer driver is unknown. (0x80070705)")
+                && english.Any(z => z.StartsWith("[INFO] Remedy for 0x80070bb8")), string.Join("\n", english));
+        }
+        finally { Localizer.I.Lang = before; }
+
+        // Without single objects (success, or an unusable file): no report -
+        // the restore judges as before.
+        Check("nothing failed / whole restore failed: no partial report",
+            PrintBrmReport.Describe(PrintBrmReport.Parse("Operation mode: restore\nSuccessfully finished operation.")) is null
+            && PrintBrmReport.Describe(PrintBrmReport.Parse("Betriebsmodus: Wiederherstellen\nFolgender Fehler ist aufgetreten: 0x80070002.\nDas System kann die Datei nicht finden.")) is null
+            && PrintBrmReport.Describe(PrintBrmReport.Parse(null)) is null && PrintBrmReport.Clean(null) == "");
     }
 }

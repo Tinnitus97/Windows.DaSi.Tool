@@ -242,6 +242,41 @@ internal static partial class Program
             installed.Count == 2 && installed.Any(a => a.Contains("Mozilla.Firefox.de")) && !installed.Any(a => a.Contains("ESR"))
             && log.Has("[INFO] Mozilla.Firefox.ESR.de -> Mozilla.Firefox.de: Firefox kommt auf diesem PC in der aktuellen Fassung statt ESR"), string.Join(" | ", installed) + " / " + log.Text);
 
+        // winget does not start for a single package (seen 2026-11-29: the alias
+        // in WindowsApps refused access for a moment). A copy of the fake whose
+        // exe is briefly gone stands in for it.
+        Console.WriteLine("\n== winget import: winget does not start for one package ==");
+        var copy = Path.Combine(root, "winget-copy");
+        Directory.CreateDirectory(copy);
+        foreach (var f in Directory.GetFiles(Path.GetDirectoryName(fake)!)) File.Copy(f, Path.Combine(copy, Path.GetFileName(f)), true);
+        var copyExe = Path.Combine(copy, Path.GetFileName(fake));
+        folder = Fakes.WingetScenario(root, Scenario(("install.*.code", "0")));
+        var flaky = new WingetService(runner, c, log.Write)
+        {
+            FixedCandidates = new[] { copyExe }, FakeGitHubInstall = () => System.Threading.Tasks.Task.FromResult(false),
+            StartRetryDelay = TimeSpan.FromSeconds(2),
+        };
+        flaky.CheckReadinessAsync().GetAwaiter().GetResult();
+        log.Clear();
+        File.Move(copyExe, copyExe + ".away");
+        var back = System.Threading.Tasks.Task.Run(async () => { await System.Threading.Tasks.Task.Delay(500); File.Move(copyExe + ".away", copyExe); });
+        var retried = flaky.InstallAsync("Kurz.Weg").GetAwaiter().GetResult();
+        back.GetAwaiter().GetResult();
+        Check("start error: tried again after a short wait, then installed",
+            retried.Started && retried.ExitCode == 0 && log.Has("winget ließ sich nicht starten") && log.Has("neuer Versuch in 2 s")
+            && Fakes.Calls(folder).Count(a => a.StartsWith("install")) == 1, log.Text);
+
+        log.Clear();
+        File.Move(copyExe, copyExe + ".away");
+        try
+        {
+            flaky.ImportAsync(new[] { new WingetPackage { PackageIdentifier = "Bleibt.Weg" } }).GetAwaiter().GetResult();
+            Check("start error twice: counts as failed, only one more attempt",
+                log.Has("[FEHLER] winget konnte nicht gestartet werden") && log.Has("0 installiert, 0 übersprungen (bereits vorhanden), 1 fehlgeschlagen")
+                && log.Text.Split('\n').Count(z => z.Contains("neuer Versuch")) == 1, log.Text);
+        }
+        finally { File.Move(copyExe + ".away", copyExe); }
+
         // Package source broken (0x8A150009): repair, reinstall, then give up.
         log.Clear();
         var brokenCode = unchecked((int)0x8A150009).ToString();

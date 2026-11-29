@@ -24,4 +24,14 @@ public static class ActionOutcome
         => !string.IsNullOrEmpty(text)
            && (text.Contains("[FEHLER]", StringComparison.Ordinal)
                || text.Contains("[ERROR]", StringComparison.Ordinal));
+
+    /// <summary>
+    /// true for a line that is nothing but a percentage - robocopy's progress
+    /// per file ("  0%", "100%"). In the window they show that something is
+    /// happening; in the log file in the backup target they made up almost
+    /// half of all lines (2,397 of 5,056 on 2026-11-29) without saying anything.
+    /// </summary>
+    public static bool IsProgressLine(string? text)
+        => !string.IsNullOrEmpty(text)
+           && System.Text.RegularExpressions.Regex.IsMatch(text, @"\A\s*\d{1,3}(?:[.,]\d+)?\s*%\s*\z");
 }

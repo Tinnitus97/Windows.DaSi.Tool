@@ -117,6 +117,53 @@ internal static partial class Program
         Check("program does not exist here - stays", NewId(Taskbar.KnownFolderProgramFilesX86 + @"\Fehlt\app.exe") is null);
         Check("own ID, unknown folder - stays", NewId("Hersteller.Programm.Client.1") is null
             && NewId("{1AC14E77-02E7-4E5D-B744-2EB1AE5198B7}\\SnippingTool.exe") is null && NewId("{kurz}\\x.exe") is null);
+
+        // Programs of Windows itself that Windows 11 no longer has (seen
+        // 2026-11-29: the Snipping Tool of Windows 10) - installing does not help.
+        Check("part of Windows: Windows folder (also another spelling), WordPad, Internet Explorer",
+            Taskbar.IsWindowsComponent(@"C:\WINDOWS\system32\SnippingTool.exe", @"C:\Windows")
+            && Taskbar.IsWindowsComponent(@"D:\Win\notepad.exe", @"D:\Win\")
+            && Taskbar.IsWindowsComponent(@"C:\Windows\System32\mip.exe", "")
+            && Taskbar.IsWindowsComponent(@"C:\Program Files\Windows NT\Accessories\wordpad.exe", @"C:\Windows")
+            && Taskbar.IsWindowsComponent(@"C:\Program Files (x86)\Internet Explorer\iexplore.exe", @"C:\Windows"));
+        Check("not part of Windows: programs, other folders named like Windows",
+            !Taskbar.IsWindowsComponent(@"C:\Program Files (x86)\Tobit InfoCenter\DVWIN32.EXE", @"C:\Windows")
+            && !Taskbar.IsWindowsComponent(@"C:\WindowsApps-Kopie\x.exe", @"C:\Windows")
+            && !Taskbar.IsWindowsComponent(@"C:\Daten\Windows\x.exe", @"C:\Windows")
+            && !Taskbar.IsWindowsComponent("", @"C:\Windows"));
+
+        // The success line counts what the taskbar can show.
+        var all = new List<string> { "Datei-Explorer.lnk", "Firefox.lnk", "Snipping Tool.lnk", "Weg.lnk" };
+        Check("success line: everything there - as before",
+            Taskbar.RestoredMessage(all, new List<string>())
+                == "[ERFOLG] Taskleiste wiederhergestellt: 4 Verknüpfungen (Datei-Explorer, Firefox, Snipping Tool, Weg) und die angehefteten Apps in der gesicherten Reihenfolge.");
+        var partly = Taskbar.RestoredMessage(all, new List<string> { "snipping tool.lnk", "Weg.lnk" });
+        Check("success line: programs missing - visible count instead of 'all 4'",
+            partly.StartsWith("[ERFOLG] Taskleiste wiederhergestellt: 2 von 4 Verknüpfungen sichtbar (Datei-Explorer, Firefox), dazu die angehefteten Apps")
+            && partly.Contains("Die übrigen 2 sind angeheftet"), partly);
+        Check("success line: one missing, none visible, no shortcuts at all",
+            Taskbar.RestoredMessage(new List<string> { "Weg.lnk" }, new List<string> { "Weg.lnk" }).Contains("0 von 1 Verknüpfungen sichtbar, dazu")
+            && Taskbar.RestoredMessage(all.Take(2).ToList(), new List<string> { "Firefox.lnk" }).Contains("Die übrige ist angeheftet")
+            && Taskbar.RestoredMessage(new List<string>(), new List<string>()) == "[ERFOLG] Taskleiste wiederhergestellt: die angehefteten Apps in der gesicherten Reihenfolge.");
+
+        // After the Explorer restart: shortcuts without a program were named
+        // before - no second warning for them; pinned apps without a shortcut
+        // still get one.
+        var c = new CancellationTokenState();
+        var log = new CapturedLog();
+        var d = new BackupService(new ProcessRunner(c), c, log.Write) { ReadTaskbarView = () => new HashSet<string> { "Microsoft.Windows.Explorer", "308046B0AF4A39CB" } };
+        var entries = new List<Taskbar.Entry>
+        {
+            new("Datei-Explorer.lnk", "Microsoft.Windows.Explorer"), new("Firefox.lnk", "308046B0AF4A39CB"),
+            new("Weg.lnk", "Hersteller.Weg"), new("Snipping Tool.lnk", "Microsoft.Windows.SnippingTool"), new(null, "Hersteller.App_8wekyb3d8bbwe!App"),
+        };
+        var ok = d.CheckTaskbarVisible(entries, new List<string> { "Weg.lnk", "Snipping Tool.lnk" });
+        Check("visible check: shortcuts named before not again, only the missing app",
+            ok && log.Has("[WARNUNG] Die Taskleiste zeigt diese Symbole nicht - das Programm fehlt hier (noch): Hersteller.App_8wekyb3d8bbwe!App.")
+            && !log.Has("Weg,") && !log.Has("Snipping Tool") && log.Has("[INFO] Die Taskleiste zeigt 2 von 5 gesicherten Symbolen."), log.Text);
+        log.Clear();
+        d.CheckTaskbarVisible(entries.Take(4).ToList(), new List<string> { "Weg.lnk", "Snipping Tool.lnk" });
+        Check("visible check: only shortcuts without a program - no warning at all", !log.Has("[WARNUNG]") && log.Has("zeigt 2 von 4"), log.Text);
     }
 
     /// <summary>With real shortcuts - Windows only (IShellLink).</summary>
@@ -141,6 +188,9 @@ internal static partial class Program
             // Like Firefox: the app ID is the hash of the installation folder.
             Shortcut.Create(Path.Combine(folder, "Fuchs.lnk"), oldTarget, MozillaProfile.InstallHash(oldFolder));
             Shortcut.Create(Path.Combine(folder, "Weg.lnk"), @"C:\DaSiTest-gibt-es-nicht\weg.exe");
+            // A program of Windows that this Windows version does not have (like SnippingTool.exe of Windows 10).
+            var ofWindows = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "System32", "DaSiTest-Werkzeug.exe");
+            Shortcut.Create(Path.Combine(folder, "Werkzeug.lnk"), ofWindows);
             Shortcut.Create(Path.Combine(folder, "Da.lnk"), Path.Combine(Environment.SystemDirectory, "cmd.exe"), "DaSi.Test.Da");
 
             var read = Shortcut.Read(Path.Combine(folder, "Fuchs.lnk"));
@@ -154,8 +204,11 @@ internal static partial class Program
             var c = new CancellationTokenState();
             var log = new CapturedLog();
             var d = new BackupService(new ProcessRunner(c), c, log.Write) { SourcePath = root, BackupPath = root };
-            var withoutProgram = d.CheckTaskbarTargets(folder, new[] { "Da.lnk", "Fuchs.lnk", "Weg.lnk" });
-            Check("missing program reported back", withoutProgram.SequenceEqual(new[] { "Weg.lnk" }), string.Join(", ", withoutProgram));
+            var withoutProgram = d.CheckTaskbarTargets(folder, new[] { "Da.lnk", "Fuchs.lnk", "Weg.lnk", "Werkzeug.lnk" });
+            Check("missing programs reported back (also the one of Windows)", withoutProgram.SequenceEqual(new[] { "Weg.lnk", "Werkzeug.lnk" }), string.Join(", ", withoutProgram));
+            Check("program of Windows: a notice of its own - 'install' would not help",
+                log.Has($"[WARNUNG] Taskleiste: Diese angehefteten Windows-Programme gibt es in dieser Windows-Fassung nicht mehr: Werkzeug ({ofWindows})")
+                && log.Has("per Rechtsklick > \"An Taskleiste anheften\"") && !log.Has("(noch) nicht: Weg (C:\\DaSiTest-gibt-es-nicht\\weg.exe), Werkzeug"), log.Text);
 
             var fox = Shortcut.Read(Path.Combine(folder, "Fuchs.lnk"));
             Check("fox: switched to the 64-bit folder, including working folder and icon",

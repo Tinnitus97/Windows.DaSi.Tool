@@ -11,6 +11,37 @@ die Versionierung folgt [Semantic Versioning](https://semver.org/lang/de/).
 
 ### Behoben
 
+- **Drucker: Teilerfolg statt „fehlgeschlagen“.** PrintBrm meldet einzelne Drucker
+  oder Treiber, die es nicht zurückschreiben kann, und endet trotzdem mit 0. Das Tool
+  meldete dann die ganze Wiederherstellung als „fehlgeschlagen“ – mit Fortschrittsbalken
+  in der Zeile und nach zwei Fehlern abgeschnitten, obwohl 8 von 12 Druckern zurück
+  waren. Jetzt steht da, wie viele Drucker, Treiber und Anschlüsse zurück sind, welche
+  fehlen und warum, und was hilft: Bei 0x80070bb8 (Druckmonitor unbekannt) gehört der
+  Treiber zu einem Programm mit eigenem Druckanschluss (Fax- oder Mail-Software), das
+  zuerst installiert sein muss. Der Drucker der alten App „OneNote for Windows 10“
+  lässt sich grundsätzlich nicht übertragen und erscheint nur noch als Hinweis. Die
+  PrintBrm-Ausgabe im Protokoll ist ohne Fortschrittsbalken.
+- **winget: ein Programm nicht gleich als Fehler, wenn winget kurz nicht startet.**
+  Mitten in einem Import ließ sich winget für ein Programm nicht starten („Das System
+  kann auf die Datei nicht zugreifen“), das nächste ging wieder – vermutlich
+  aktualisierte sich der App-Installer gerade im Hintergrund. Jetzt wartet das Tool
+  kurz und versucht es noch einmal.
+- **winget: Prüfsummenfehler erklärt.** Bei 0x8A150011 („Installer hash does not
+  match“, z. B. bei Microsoft.Office) steht jetzt dabei, was los ist: Der Hersteller hat
+  die Setup-Datei geändert, der winget-Katalog kennt noch die alte Prüfsumme. Später
+  noch einmal versuchen oder von der Seite des Herstellers installieren.
+- **Taskleiste: ehrlichere Meldungen.** Fehlende Programme wurden zweimal gewarnt (vor
+  und nach dem Neustart des Explorers), danach hieß es „8 Verknüpfungen
+  wiederhergestellt“, obwohl die Taskleiste 2 davon zeigte. Jetzt kommt die Warnung
+  einmal, und die Erfolgsmeldung nennt, wie viele sichtbar sind. Angeheftete
+  Windows-Programme, die es unter Windows 11 nicht mehr gibt – etwa das alte
+  `SnippingTool.exe` –, bekommen einen eigenen Hinweis: Eine Installation hilft da
+  nicht, die neue App muss von Hand angeheftet werden.
+- **Protokolldatei ohne Fortschrittszeilen.** Die Prozentzeilen von robocopy („0%“,
+  „100%“) waren fast die Hälfte der Protokolldatei. Im Fenster erscheinen sie weiter,
+  in der Datei nicht mehr.
+- „1 virtueller Desktop“ bzw. „3 virtuelle Desktops hatten“ statt „3 virtuelle(r)
+  Desktop(s) hatte(n)“.
 - **Desktop-Symbole direkt nach einem Neustart des Explorers.** War die Taskleiste
   schon wieder da, der Desktop aber noch nicht (nach der Anmeldung oder direkt nach
   dem Neustart für die Taskleiste), brach das Lesen der Symbole sofort mit „Kein
@@ -51,7 +82,7 @@ die Versionierung folgt [Semantic Versioning](https://semver.org/lang/de/).
   Veröffentlichen heißt in GitHub jetzt *Release*, sein Eingabefeld *Version number*.
   Die Umschalter der echten Tests heißen `DASI_ONLY` und `DASI_BACKUP`.
 - Die Prüfprogramme melden sich auf Englisch: alle Beschriftungen, Abschnitte und
-  Konsolenzeilen, am Ende `Result: 566 passed, 0 failed.` Erwartete Meldungen des
+  Konsolenzeilen, am Ende `Result: … passed, 0 failed.` Erwartete Meldungen des
   Programms prüfen sie weiterhin im Wortlaut, deutsch wie englisch.
 
 ---

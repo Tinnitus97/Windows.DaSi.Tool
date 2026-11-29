@@ -55,6 +55,12 @@ public sealed class WingetService
     /// </summary>
     internal Func<Task<bool>>? FakeGitHubInstall { get; set; }
 
+    /// <summary>
+    /// How long to wait before the second attempt when winget does not start
+    /// for a package. The tests shorten it.
+    /// </summary>
+    internal TimeSpan StartRetryDelay { get; set; } = TimeSpan.FromSeconds(10);
+
     // ---------------------------------------------------------------- Launcher
 
     private IEnumerable<string> GetCandidatePaths()
@@ -728,6 +734,22 @@ public sealed class WingetService
     public async Task<ProcessResult> InstallAsync(string id)
     {
         var r = await InstallOnce(id);
+
+        // winget did not even start. Seen on 2026-11-29 in the middle of an
+        // import: "Das System kann auf die Datei nicht zugreifen" for the alias
+        // in WindowsApps - the next package worked again (App Installer was
+        // probably updating itself in the background). Wait briefly and try
+        // once more instead of counting the program as failed right away. Only
+        // if winget was found before - without it, searching again is futile.
+        if (!r.Started && _launcher is not null && !_cancel.IsCancelled)
+        {
+            var seconds = Math.Max(1, (int)Math.Round(StartRetryDelay.TotalSeconds));
+            _log(Loc.Tr($"    winget ließ sich nicht starten ({r.StartError}) - neuer Versuch in {seconds} s ...",
+                        $"    winget could not be started ({r.StartError}) - trying again in {seconds} s ..."));
+            await Task.Delay(StartRetryDelay);
+            if (_cancel.IsCancelled) return r;
+            r = await InstallOnce(id);
+        }
         if (!IsBroken(r) || _cancel.IsCancelled) return r;
 
         var explanation = WingetErrors.Explanation(r.ExitCode, Loc.Tr);

@@ -1140,7 +1140,7 @@ public sealed class BackupService
             _log(Loc.Tr("[FEHLER] Druckersicherung fehlgeschlagen - es wurde keine Datei erzeugt.",
                         "[ERROR] Printer backup failed - no file was created."));
             if (!string.IsNullOrWhiteSpace(r.Output))
-                _log(Loc.Tr("[INFO] PrintBrm-Ausgabe: ", "[INFO] PrintBrm output: ") + r.Output.Trim());
+                _log(Loc.Tr("[INFO] PrintBrm-Ausgabe: ", "[INFO] PrintBrm output: ") + PrintBrmReport.Clean(r.Output));
             _log(Loc.Tr("[INFO] Mögliche Ursache: Der Druckwarteschlangen-Dienst (Spooler) läuft nicht.",
                         "[INFO] Possible cause: the Print Spooler service is not running."));
         }
@@ -1195,21 +1195,35 @@ public sealed class BackupService
             return;
         }
 
+        var output = PrintBrmReport.Clean(r.Output);
+        var networkHint = Loc.Tr("[INFO] Hinweis: Netzwerkdrucker sind nur erreichbar, wenn der Druckserver verfügbar ist.",
+                                 "[INFO] Note: network printers are only reachable if the print server is available.");
+
+        // Single objects that failed: PrintBrm still exits with 0. Report how
+        // many came back and what is missing why - not "failed" for all.
+        var report = PrintBrmReport.Describe(PrintBrmReport.Parse(output));
+        if (report is not null)
+        {
+            foreach (var line in report) _log(line);
+            _log(networkHint);
+            _log(Loc.Tr("[INFO] PrintBrm-Ausgabe: ", "[INFO] PrintBrm output: ") + output);
+            return;
+        }
+
         // PrintBrm exits with 0 on some failures as well - e.g. with an unusable
         // backup file. This used to say "[ERFOLG]" then.
-        var error = PrintBrmError(r.Output);
+        var error = PrintBrmError(output);
         if (r.ExitCode == 0 && error is null)
         {
             _log(Loc.Tr("[ERFOLG] Drucker wiederhergestellt.", "[SUCCESS] Printers restored."));
-            _log(Loc.Tr("[INFO] Hinweis: Netzwerkdrucker sind nur erreichbar, wenn der Druckserver verfügbar ist.",
-                        "[INFO] Note: network printers are only reachable if the print server is available."));
+            _log(networkHint);
         }
         else
         {
             _log(Loc.Tr($"[FEHLER] Druckerwiederherstellung fehlgeschlagen (ExitCode: {r.ExitCode}{(error is null ? "" : ", " + error)}).",
                         $"[ERROR] Printer restore failed (ExitCode: {r.ExitCode}{(error is null ? "" : ", " + error)})."));
-            if (!string.IsNullOrWhiteSpace(r.Output))
-                _log(Loc.Tr("[INFO] PrintBrm-Ausgabe: ", "[INFO] PrintBrm output: ") + r.Output.Trim());
+            if (output.Length > 0)
+                _log(Loc.Tr("[INFO] PrintBrm-Ausgabe: ", "[INFO] PrintBrm output: ") + output);
         }
     }
 
@@ -1484,8 +1498,11 @@ public sealed class BackupService
     private void WallpaperResult(DesignTarget target, WallpaperApplied r, string what)
     {
         if (r.VirtualDesktops > 0)
-            _log(Loc.Tr($"[INFO] {r.VirtualDesktops} virtuelle(r) Desktop(s) hatte(n) einen eigenen Hintergrund - angeglichen.",
-                        $"[INFO] {r.VirtualDesktops} virtual desktop(s) had their own background - adjusted."));
+            _log(r.VirtualDesktops == 1
+                ? Loc.Tr("[INFO] 1 virtueller Desktop hatte einen eigenen Hintergrund - angeglichen.",
+                         "[INFO] 1 virtual desktop had its own background - adjusted.")
+                : Loc.Tr($"[INFO] {r.VirtualDesktops} virtuelle Desktops hatten einen eigenen Hintergrund - angeglichen.",
+                         $"[INFO] {r.VirtualDesktops} virtual desktops had their own background - adjusted."));
         LogThemeFile(r.Theme);
         _log(r.ExplorerError is null
             ? Loc.Tr("[INFO] Gesetzt über den Explorer (IDesktopWallpaper), wie die Einstellungen-App.", "[INFO] Set via Explorer (IDesktopWallpaper), like the Settings app.")
@@ -2257,8 +2274,7 @@ public sealed class BackupService
         // Does Windows actually show the entries? No registry value says so - the
         // check looks at the taskbar itself, via the app IDs.
         if (!CheckTaskbarVisible(Taskbar.Entries(Taskbar.Favorites(taskband), isRestore), withoutProgram)) return true;
-        _log(Loc.Tr($"[ERFOLG] Taskleiste wiederhergestellt: {(isRestore.Count > 0 ? $"{isRestore.Count} Verknüpfungen ({Taskbar.Names(isRestore)}) und " : "")}die angehefteten Apps in der gesicherten Reihenfolge.",
-                    $"[SUCCESS] Taskbar restored: {(isRestore.Count > 0 ? $"{isRestore.Count} shortcuts ({Taskbar.Names(isRestore)}) and " : "")}the pinned apps in the saved order."));
+        _log(Taskbar.RestoredMessage(isRestore, withoutProgram));
         if (missing.Count > 0)
             _log(Loc.Tr($"[WARNUNG] {missing.Count} Verknüpfungen fehlen in der Sicherung: {Taskbar.Names(missing)}",
                         $"[WARNING] {missing.Count} shortcuts are missing from the backup: {Taskbar.Names(missing)}"));
@@ -2274,7 +2290,7 @@ public sealed class BackupService
     /// itself is still missing, a hint.
     /// </summary>
     /// <returns>false if an error was reported.</returns>
-    private bool CheckTaskbarVisible(List<Taskbar.Entry> entries, List<string> withoutProgram)
+    internal bool CheckTaskbarVisible(List<Taskbar.Entry> entries, List<string> withoutProgram)
     {
         var visible = ReadTaskbarView is { } viewReader ? viewReader() : OperatingSystem.IsWindows() ? TaskbarView.AppIds() : null;
         var withId = entries.Where(e => e.AppId is not null).ToList();
@@ -2289,9 +2305,13 @@ public sealed class BackupService
         var invisible = withId.Where(e => !visible.Contains(e.AppId!)).ToList();
         var missingProgram = invisible.Where(e => e.ShortcutFile is null || withoutProgram.Contains(e.ShortcutFile, StringComparer.OrdinalIgnoreCase)).ToList();
         var anyway = invisible.Except(missingProgram).ToList();
-        if (missingProgram.Count > 0)
-            _log(Loc.Tr($"[WARNUNG] Die Taskleiste zeigt diese Symbole nicht - das Programm fehlt hier (noch): {string.Join(", ", missingProgram.Select(Name))}. Nach der Installation den Punkt erneut ausführen.",
-                        $"[WARNING] The taskbar does not show these icons - the program is missing here (yet): {string.Join(", ", missingProgram.Select(Name))}. Run this item again after installing."));
+        // Shortcuts whose program is missing were already named before the
+        // Explorer restart - the same list used to come a second time here.
+        // Only pinned apps without a shortcut are new.
+        var apps = missingProgram.Where(e => e.ShortcutFile is null).ToList();
+        if (apps.Count > 0)
+            _log(Loc.Tr($"[WARNUNG] Die Taskleiste zeigt diese Symbole nicht - das Programm fehlt hier (noch): {string.Join(", ", apps.Select(Name))}. Nach der Installation den Punkt erneut ausführen.",
+                        $"[WARNING] The taskbar does not show these icons - the program is missing here (yet): {string.Join(", ", apps.Select(Name))}. Run this item again after installing."));
         if (anyway.Count > 0)
         {
             _log(Loc.Tr($"[FEHLER] Die Taskleiste zeigt diese angehefteten Symbole nicht, obwohl das Programm da ist: {string.Join(", ", anyway.Select(e => $"{Name(e)} ({e.AppId})"))}. "
@@ -2335,7 +2355,9 @@ public sealed class BackupService
     internal List<string> CheckTaskbarTargets(string folder, IEnumerable<string> shortcuts)
     {
         var missing = new List<string>();
+        var ofWindows = new List<string>();
         var missingFiles = new List<string>();
+        var windowsFolder = Environment.GetFolderPath(Environment.SpecialFolder.Windows);
         var programs = Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles);
         var programs86 = Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86);
         foreach (var n in shortcuts)
@@ -2351,10 +2373,15 @@ public sealed class BackupService
                             $"[INFO] Taskbar: {name} pointed to {content.Target} - here the program is at {fresh}, the shortcut has been updated."));
             else
             {
-                missing.Add($"{name} ({content.Target})");
+                (Taskbar.IsWindowsComponent(content.Target, windowsFolder) ? ofWindows : missing).Add($"{name} ({content.Target})");
                 missingFiles.Add(n);
             }
         }
+        if (ofWindows.Count > 0)
+            _log(Loc.Tr($"[WARNUNG] Taskleiste: Diese angehefteten Windows-Programme gibt es in dieser Windows-Fassung nicht mehr: {string.Join(", ", ofWindows)}. "
+                        + "Windows hat sie meist durch eine App ersetzt (das Snipping Tool z. B. durch die gleichnamige App) - die App im Startmenü suchen und per Rechtsklick > \"An Taskleiste anheften\".",
+                        $"[WARNING] Taskbar: these pinned Windows programs no longer exist in this Windows version: {string.Join(", ", ofWindows)}. "
+                        + "Windows mostly replaced them with an app (the Snipping Tool e.g. with the app of the same name) - find the app in the Start menu and right-click > \"Pin to taskbar\"."));
         if (missing.Count > 0)
             _log(Loc.Tr($"[WARNUNG] Taskleiste: Diese angehefteten Programme gibt es auf diesem PC (noch) nicht: {string.Join(", ", missing)}. "
                         + "Nach ihrer Installation \"Design & Desktop wiederherstellen\" (Symbole + Taskleiste) erneut ausführen.",

@@ -863,7 +863,8 @@ public partial class MainWindowViewModel : ObservableObject
         {
             _logUntouched = false;   // from now on the history is kept
             _logBuffer.Append(text).Append("\r\n");
-            if (_runLog is not null && _runLog.Length < RunLogLimit)
+            // Progress lines only in the window, not in the log file.
+            if (_runLog is not null && _runLog.Length < RunLogLimit && !ActionOutcome.IsProgressLine(text))
             {
                 _runLog.Append(text).Append("\r\n");
                 if (_runLog.Length >= RunLogLimit)

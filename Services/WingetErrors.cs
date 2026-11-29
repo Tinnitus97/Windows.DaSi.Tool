@@ -31,6 +31,12 @@ public static class WingetErrors
     /// <summary>0x8A15000F: data required by the source is missing.</summary>
     public const int SourceDataMissing = unchecked((int)0x8A15000F);
 
+    /// <summary>
+    /// 0x8A150011: the downloaded installer does not match the hash in the
+    /// catalog - "this cannot be overridden when running as admin".
+    /// </summary>
+    public const int HashMismatch = unchecked((int)0x8A150011);
+
     /// <summary>0x8A150014: no package matches the query.</summary>
     public const int NotFound = unchecked((int)0x8A150014);
 
@@ -78,6 +84,15 @@ public static class WingetErrors
                                  "winget's configured package sources are corrupt."),
         SourceDataMissing => tr("Der Paketquelle von winget fehlen Daten.",
                                "winget's package source is missing data."),
+        // Happens e.g. with Microsoft.Office: the manufacturer replaces the
+        // setup file under the same address, the catalog still has the old
+        // hash. As administrator winget does not allow overriding it.
+        HashMismatch => tr("Der Hersteller hat die Setup-Datei geändert, der winget-Katalog kennt noch die alte Prüfsumme - "
+                           + "winget installiert sie deshalb nicht. Später noch einmal versuchen (der Katalog wird meist "
+                           + "nach einigen Tagen angepasst) oder das Programm von der Seite des Herstellers installieren.",
+                           "The manufacturer changed the setup file, the winget catalog still has the old hash - "
+                           + "so winget does not install it. Try again later (the catalog is usually updated within "
+                           + "a few days) or install the program from the manufacturer's website."),
         _ => null,
     };
 
