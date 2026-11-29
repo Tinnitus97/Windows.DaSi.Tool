@@ -123,7 +123,7 @@ internal static partial class Program
         NewPc();
         CopyFolder(saved, FxData);
         StartFirefoxForMigration(FxCurrent64, () => Fx64Used().Count > 0 || FxProfiles().Count > count);
-        Dump("profiles.ini nach dem Start (Gegenprobe)", Path.Combine(FxData, "profiles.ini"));
+        Dump("profiles.ini after the start (cross-check)", Path.Combine(FxData, "profiles.ini"));
         var crossCheck = Fx64Used();
         Console.WriteLine(crossCheck.Contains(oldProfile)
             ? "         cross-check: Firefox 64-bit opens the profile of the ESR installation even without the adjustment."
@@ -146,10 +146,10 @@ internal static partial class Program
         Check("tool: no message about the version (ESR is older than the current one)", !log.Has("lief zuletzt mit"), log.Text);
         // Uninstalling ESR removes the shared "App Paths" entry.
         Check("tool: Firefox 64-bit detected as installed - no winget", log.Has("[INFO] Firefox ist bereits installiert.") && !log.Has("via Winget"), log.Text);
-        Dump("profiles.ini nach dem Zurueckschreiben", Path.Combine(FxData, "profiles.ini"));
+        Dump("profiles.ini after writing back", Path.Combine(FxData, "profiles.ini"));
 
         StartFirefoxForMigration(FxCurrent64, () => Fx64Used().Count > 0 || FxProfiles().Count > count);
-        Dump("compatibility.ini nach dem Start", Path.Combine(FxData, "Profiles", oldProfile, "compatibility.ini"));
+        Dump("compatibility.ini after the start", Path.Combine(FxData, "Profiles", oldProfile, "compatibility.ini"));
         var opened = Fx64Used();
         Check($"Firefox {current?.Version} (64-bit) opens the profile of the old PC (ESR 32-bit) - and only that one",
             opened.Count == 1 && opened[0] == oldProfile, $"opened: {string.Join(", ", opened)}, expected {oldProfile}");

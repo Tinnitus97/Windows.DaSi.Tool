@@ -162,7 +162,7 @@ public static class DesktopIcons
     public static Func<IDesktopView> OpenDesktop { get; set; } = () =>
         OperatingSystem.IsWindows()
             ? ExplorerDesktop.Open()
-            : throw new PlatformNotSupportedException("Desktop-Symbole gibt es nur unter Windows.");
+            : throw new PlatformNotSupportedException(Loc.Tr("Desktop-Symbole gibt es nur unter Windows.", "Desktop icons exist only on Windows."));
 
     /// <summary>
     /// Tries again as long as <paramref name="retryOn"/> considers the error
@@ -506,7 +506,7 @@ public sealed class ExplorerDesktop : IDesktopView
     public void Set(int index, int x, int y)
     {
         var pidl = _pidls[index];
-        if (pidl == IntPtr.Zero) throw new InvalidOperationException("Symbol ohne Kennung.");
+        if (pidl == IntPtr.Zero) throw new InvalidOperationException(Loc.Tr("Symbol ohne Kennung.", "Icon without an identifier."));
         ThrowIfFailed(_view.SelectAndPositionItems(1, new[] { pidl }, new[] { new POINT { X = x, Y = y } }, SVSI_POSITIONITEM),
                "SelectAndPositionItems");
     }
@@ -540,7 +540,7 @@ public sealed class ExplorerDesktop : IDesktopView
 
     private static void ThrowIfFailed(int hr, string what)
     {
-        if (hr < 0) throw new COMException($"{what} fehlgeschlagen (0x{hr:X8}).", hr);
+        if (hr < 0) throw new COMException(Loc.Tr($"{what} fehlgeschlagen (0x{hr:X8}).", $"{what} failed (0x{hr:X8})."), hr);
     }
 
     /// <summary>The calling thread works in real pixels (per monitor).</summary>

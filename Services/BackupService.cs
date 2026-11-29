@@ -1097,7 +1097,7 @@ public sealed class BackupService
         // (e.g. '#') or with network/removable drives (error 0x8007007b). So back
         // up to a short temp path first and copy to the target afterwards.
         var tmpDir = Path.GetTempPath();
-        var tmpName = "WDST_Drucker.printerExport";
+        var tmpName = "WDST_Printers.printerExport";
         var tmpFile = Path.Combine(tmpDir, tmpName);
         try { if (File.Exists(tmpFile)) File.Delete(tmpFile); } catch { /* ignore */ }
 
@@ -1168,7 +1168,7 @@ public sealed class BackupService
 
         // PrintBrm copes badly with paths containing special characters: copy to temp first.
         var tmpDir = Path.GetTempPath();
-        var tmpName = "WDST_Drucker.printerExport";
+        var tmpName = "WDST_Printers.printerExport";
         var tmpFile = Path.Combine(tmpDir, tmpName);
         try
         {
@@ -2002,7 +2002,7 @@ public sealed class BackupService
                 var target = Path.Combine(folder, m.FileName);
                 // Write completely to a temporary file first, then move it into place -
                 // an abort while writing leaves no half image behind.
-                fresh = target + ".neu";
+                fresh = target + ".new";
                 var path = fresh;
                 await Task.Run(() =>
                 {

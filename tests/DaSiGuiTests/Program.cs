@@ -589,7 +589,7 @@ internal static class Program
         vm.SelUser = false;
 
         // winget healthy: export through the fake.
-        Fakes.WingetScenario(root, new Dictionary<string, string> { ["export.datei"] = raw });
+        Fakes.WingetScenario(root, new Dictionary<string, string> { ["export.file"] = raw });
         Click(start);
         Check("export through the UI", await Finished(vm) && File.Exists(Path.Combine(backup, "Winget", "Export.json")), vm.LogText);
 
@@ -804,11 +804,11 @@ internal static class Program
         var lengthBefore = File.Exists(report) ? new FileInfo(report).Length : -1;
         try
         {
-            WindowsDaSiTool.Program.WriteCrashLog("Pruefung", new InvalidOperationException("aussen", new ArgumentException("innen")));
+            WindowsDaSiTool.Program.WriteCrashLog("Check", new InvalidOperationException("aussen", new ArgumentException("innen")));
             var text = File.Exists(report) ? File.ReadAllText(report) : "";
             Check("crash report with source, message and inner exception",
-                text.Contains("Quelle:  Pruefung") && text.Contains("aussen") && text.Contains("InnerException") && text.Contains("innen"), report);
-            WindowsDaSiTool.Program.WriteCrashLog("ohne Ausnahme", null);
+                text.Contains("Quelle:  Check") && text.Contains("aussen") && text.Contains("InnerException") && text.Contains("innen"), report);
+            WindowsDaSiTool.Program.WriteCrashLog("without exception", null);
             Check("crash report also without an exception", File.ReadAllText(report).Contains("(unbekannt)"));
             // In English: the same report with English field names.
             Localizer.I.Lang = AppLang.En;

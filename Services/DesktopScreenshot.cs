@@ -433,7 +433,7 @@ public static class DesktopScreenshot
             // 3. Make the previously active window active again.
             if (hidden.Foreground != IntPtr.Zero && IsWindow(hidden.Foreground))
                 SetForegroundWindow(hidden.Foreground);
-        }) { IsBackground = true, Name = "FensterZurueck" };
+        }) { IsBackground = true, Name = "RestoreWindows" };
         t.Start();
         t.Join(10_000);
     }

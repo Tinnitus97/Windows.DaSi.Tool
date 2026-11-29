@@ -101,7 +101,7 @@ internal static partial class Program
 
         // Cancel while winget reads its package sources.
         log.Clear();
-        Fakes.WingetScenario(root, Scenario(("source list.warte", "8000")));
+        Fakes.WingetScenario(root, Scenario(("source list.wait", "8000")));
         var running = NewService().CheckReadinessAsync();
         System.Threading.Thread.Sleep(2000);
         c.RequestCancel();
@@ -141,8 +141,8 @@ internal static partial class Program
             }
             """);
         folder = Fakes.WingetScenario(root, Scenario(
-            ("export.datei", raw),
-            ("export.ausgabe", "Installiertes Paket ist nicht verfügbar: Mozilla Firefox (x64 de)\nInstalled package is not available: Firmensoftware XY\nInstalled package is not available: Microsoft Visual C++ 2015 Redistributable\nInstalled package is not available: Mozilla Thunderbird (de)"),
+            ("export.file", raw),
+            ("export.output", "Installiertes Paket ist nicht verfügbar: Mozilla Firefox (x64 de)\nInstalled package is not available: Firmensoftware XY\nInstalled package is not available: Microsoft Visual C++ 2015 Redistributable\nInstalled package is not available: Mozilla Thunderbird (de)"),
             ("show.Mozilla.Firefox.de.code", "0")));
         log.Clear();
         c.FastMode = false;
@@ -164,7 +164,7 @@ internal static partial class Program
         var list = File.Exists(unassigned) ? File.ReadAllLines(unassigned) : Array.Empty<string>();
         Check("export: unknown programs end up in Nicht-zugeordnete-Programme.txt", list.Contains("Firmensoftware XY") && list.Contains("Mozilla Thunderbird (de)"), string.Join(", ", list));
         Check("export: readable JSON (Notepad++ without \\u002B)", File.ReadAllText(exportPath).Contains("Notepad++"));
-        Check("export: no intermediate file left behind", !File.Exists(exportPath + ".neu"));
+        Check("export: no intermediate file left behind", !File.Exists(exportPath + ".new"));
 
         var before = File.ReadAllText(exportPath);
         void ExportFails(string name, Dictionary<string, string> sz, string expected)
@@ -173,24 +173,24 @@ internal static partial class Program
             Fakes.WingetScenario(root, sz);
             NewService().ExportAsync(backup).GetAwaiter().GetResult();
             Check($"export fails ({name}): error reported, old list untouched",
-                log.Has(expected) && File.ReadAllText(exportPath) == before && !File.Exists(exportPath + ".neu"), log.Text);
+                log.Has(expected) && File.ReadAllText(exportPath) == before && !File.Exists(exportPath + ".new"), log.Text);
         }
-        ExportFails("keine Datei", Scenario(("export.code", "-1978335212"), ("export.ausgabe", "Fehler")), "keine Datei erzeugt");
+        ExportFails("no file", Scenario(("export.code", "-1978335212"), ("export.output", "Fehler")), "keine Datei erzeugt");
         var empty = Path.Combine(root, "winget-leer.json");
         File.WriteAllText(empty, """{ "Sources": [] }""");
-        ExportFails("keine Pakete", Scenario(("export.datei", empty)), "enthält keine Pakete");
+        ExportFails("no packages", Scenario(("export.file", empty)), "enthält keine Pakete");
         var suffixOnly = Path.Combine(root, "winget-zusatz.json");
         File.WriteAllText(suffixOnly, """{ "Sources": [ { "Packages": [ { "PackageIdentifier": "Microsoft.VCLibs.Desktop.14" } ] } ] }""");
-        ExportFails("nur Zusatzpakete", Scenario(("export.datei", suffixOnly)), "keine Programme übrig");
+        ExportFails("only add-on packages", Scenario(("export.file", suffixOnly)), "keine Programme übrig");
         var broken = Path.Combine(root, "winget-kaputt.json");
         File.WriteAllText(broken, "{ kein json");
-        ExportFails("unlesbar", Scenario(("export.datei", broken)), "konnte nicht gelesen werden");
+        ExportFails("unreadable", Scenario(("export.file", broken)), "konnte nicht gelesen werden");
         var nullJson = Path.Combine(root, "winget-null.json");
         File.WriteAllText(nullJson, "null");
-        ExportFails("leer (null)", Scenario(("export.datei", nullJson)), "Export.json ist leer");
+        ExportFails("empty (null)", Scenario(("export.file", nullJson)), "Export.json ist leer");
 
         // Cancel after winget has been found - as in the middle of the queue.
-        Fakes.WingetScenario(root, Scenario(("export.datei", raw)));
+        Fakes.WingetScenario(root, Scenario(("export.file", raw)));
         var ready = NewService();
         ready.CheckReadinessAsync().GetAwaiter().GetResult();
         log.Clear();
@@ -213,7 +213,7 @@ internal static partial class Program
             ("install.Schon.Da.code", WingetErrors.AlreadyInstalled.ToString()),
             ("install.Gibt.Esnicht.code", WingetErrors.NotFound.ToString()),
             ("install.Geht.Schief.code", "1603"),
-            ("install.Geht.Schief.ausgabe", "Installer failed with exit code: 1603")));
+            ("install.Geht.Schief.output", "Installer failed with exit code: 1603")));
         var selection = new[] { "Neu.Paket", "Schon.Aktuell", "Schon.Da", "Gibt.Esnicht", "Geht.Schief", "" }
             .Select(i => new WingetPackage { PackageIdentifier = i }).ToList();
         NewService().ImportAsync(selection).GetAwaiter().GetResult();

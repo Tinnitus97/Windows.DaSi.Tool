@@ -75,8 +75,8 @@ public static class WingetInstaller
         return string.Join("\n",
             "$ErrorActionPreference = 'Stop'",
             "$ProgressPreference = 'SilentlyContinue'",
-            $"foreach ($d in @({list})) {{ try {{ Add-AppxPackage -Path $d }} catch {{ Write-Output ('ABHAENGIGKEIT ' + (Split-Path $d -Leaf) + ': ' + $_.Exception.Message) }} }}",
-            $"try {{ Add-AppxPackage -Path {PsQuote(bundle)} -ForceApplicationShutdown; Write-Output 'INSTALLIERT' }} catch {{ Write-Output ('FEHLER: ' + $_.Exception.Message); exit 1 }}");
+            $"foreach ($d in @({list})) {{ try {{ Add-AppxPackage -Path $d }} catch {{ Write-Output ('DASI-DEPENDENCY ' + (Split-Path $d -Leaf) + ': ' + $_.Exception.Message) }} }}",
+            $"try {{ Add-AppxPackage -Path {PsQuote(bundle)} -ForceApplicationShutdown; Write-Output 'DASI-INSTALLED' }} catch {{ Write-Output ('DASI-ERROR: ' + $_.Exception.Message); exit 1 }}");
     }
 
     /// <summary>For "powershell -EncodedCommand": UTF-16LE, Base64 - no quoting problems at all.</summary>
@@ -106,7 +106,7 @@ public static class WingetInstaller
                 if (!await Load(client, source + BundleFile, bundle, "App-Installer", log, cancelled, ct)) return false;
             }
 
-            var extracted = Path.Combine(folder, "abhaengigkeiten");
+            var extracted = Path.Combine(folder, "dependencies");
             ZipFile.ExtractToDirectory(zip, extracted);
             var arch = ArchFolder(RuntimeInformation.OSArchitecture);
             var deps = Dependencies(extracted, arch);
@@ -114,15 +114,15 @@ public static class WingetInstaller
                        $"[INFO] Installing the App Installer with {deps.Count} dependencies ({arch}) ..."));
 
             var (code, output) = await PowerShell(InstallScript(bundle, deps), ct);
-            foreach (var line in output.Split('\n').Select(z => z.Trim()).Where(z => z.StartsWith("ABHAENGIGKEIT ")))
-                log(Loc.Tr($"[INFO] {line["ABHAENGIGKEIT ".Length..]} (meist schon in neuerer Fassung vorhanden)",
-                           $"[INFO] {line["ABHAENGIGKEIT ".Length..]} (usually already present in a newer version)"));
-            if (code == 0 && output.Contains("INSTALLIERT"))
+            foreach (var line in output.Split('\n').Select(z => z.Trim()).Where(z => z.StartsWith("DASI-DEPENDENCY ")))
+                log(Loc.Tr($"[INFO] {line["DASI-DEPENDENCY ".Length..]} (meist schon in neuerer Fassung vorhanden)",
+                           $"[INFO] {line["DASI-DEPENDENCY ".Length..]} (usually already present in a newer version)"));
+            if (code == 0 && output.Contains("DASI-INSTALLED"))
             {
                 log(Loc.Tr("[ERFOLG] App-Installer (winget) installiert.", "[SUCCESS] App Installer (winget) installed."));
                 return true;
             }
-            var reason = output.Split('\n').Select(z => z.Trim()).LastOrDefault(z => z.StartsWith("FEHLER: "))?["FEHLER: ".Length..]
+            var reason = output.Split('\n').Select(z => z.Trim()).LastOrDefault(z => z.StartsWith("DASI-ERROR: "))?["DASI-ERROR: ".Length..]
                         ?? output.Trim();
             log(Loc.Tr($"[WARNUNG] Der App-Installer ließ sich nicht installieren: {reason}",
                        $"[WARNING] The App Installer could not be installed: {reason}"));

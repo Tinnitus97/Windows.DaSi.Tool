@@ -147,7 +147,7 @@ internal static partial class Program
 
         // Thunderbird loads the accounts once (as in everyday use), then the backup runs.
         StartThunderbird(Tb32, () => false);
-        DumpFolder("Archiv nach dem Start", TbArchive);
+        DumpFolder("archive after the start", TbArchive);
 
         var c = new CancellationTokenState();
         var log = new CapturedLog();
@@ -192,7 +192,7 @@ internal static partial class Program
         NewPc();
         CopyFolder(saved, TbData);
         StartThunderbird(Tb64, () => Tb64Used().Count > 0);
-        Dump("profiles.ini nach dem Start (Gegenprobe)", Path.Combine(TbData, "profiles.ini"));
+        Dump("profiles.ini after the start (cross-check)", Path.Combine(TbData, "profiles.ini"));
         var crossCheck = Tb64Used();
         Console.WriteLine($"         profiles: {string.Join(", ", TbProfiles())}; opened by Thunderbird 64-bit: {string.Join(", ", crossCheck)}");
         // For information only: unlike Firefox, Thunderbird (161, CI) takes over
@@ -217,12 +217,12 @@ internal static partial class Program
         Check("tool: archive outside the profile restored to its location",
             log.Has("[ERFOLG] Thunderbird: Mails von server2 an ihren Ort außerhalb des Profils zurückgeschrieben")
             && File.Exists(Path.Combine(TbArchive, "Inbox")) && File.ReadAllText(Path.Combine(TbArchive, "Inbox")).Contains(TbMarker), log.Text);
-        Dump("profiles.ini nach dem Zurueckschreiben", Path.Combine(TbData, "profiles.ini"));
+        Dump("profiles.ini after writing back", Path.Combine(TbData, "profiles.ini"));
 
         var before = TbAbi(oldProfile);
         Check("before the start: the profile last ran with 32 bit", before.Contains("x86-msvc", StringComparison.OrdinalIgnoreCase), before);
         StartThunderbird(Tb64, () => Tb64Used().Count > 0);
-        Dump("compatibility.ini nach dem Start", Path.Combine(TbData, "Profiles", oldProfile, "compatibility.ini"));
+        Dump("compatibility.ini after the start", Path.Combine(TbData, "Profiles", oldProfile, "compatibility.ini"));
         var opened = Tb64Used();
         Check("Thunderbird 64-bit opens the profile of the old PC (32-bit) - and only that one",
             opened.Count == 1 && opened[0] == oldProfile, $"opened: {string.Join(", ", opened)}, expected {oldProfile}; ABI before {before}, now {TbAbi(oldProfile)}");
@@ -232,6 +232,6 @@ internal static partial class Program
             prefs.Contains("\"mail.server.server2.directory\", \"C:\\\\DaSi-Mail\\\\Archiv\"")
             && File.ReadAllText(Path.Combine(TbData, "Profiles", oldProfile, "Mail", "Local Folders", "Inbox")).Contains(TbMarker)
             && File.ReadAllText(Path.Combine(TbArchive, "Inbox")).Contains(TbMarker));
-        DumpFolder("Archiv nach dem Start (64 Bit)", TbArchive);
+        DumpFolder("archive after the start (64 bit)", TbArchive);
     }
 }

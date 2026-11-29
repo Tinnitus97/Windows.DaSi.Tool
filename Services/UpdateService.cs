@@ -325,12 +325,12 @@ public static class UpdateService
     public static string WriteUpdateScript(string newExe, string currentExe)
     {
         Directory.CreateDirectory(WorkFolder);
-        var script = Path.Combine(WorkFolder, "austausch.cmd");
+        var script = Path.Combine(WorkFolder, "swap.cmd");
 
         var text = $"""
             @echo off
             rem Replaces Windows DaSi Tool with the new version.
-            rem Usage: austausch.cmd "<new version>" "<target>"
+            rem Usage: swap.cmd "<new version>" "<target>"
             rem The paths deliberately come as arguments and are NOT in this
             rem file: cmd reads batch files in the OEM code page, but arguments
             rem as Unicode. Only that way a path with an umlaut stays intact.

@@ -253,7 +253,7 @@ public static class ThemeFile
     public static void WriteFile(string path, string content, Encoding encoding)
     {
         if (encoding is ASCIIEncoding && content.Any(c => c >= 0x80)) encoding = new UnicodeEncoding(false, true);
-        var interimFolder = path + ".dasi-neu";
+        var interimFolder = path + ".dasi-new";
         using (var f = File.Create(interimFolder))
         {
             var bom = encoding.GetPreamble();

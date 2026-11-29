@@ -10,14 +10,14 @@ using System.Linq;
 //   source list             output of "source list"          ("winget  https://cdn.winget.microsoft.com/cache")
 //   source list.code        exit code                        (0)
 //   source reset.code / source update.code                   (0)
-//   source list.warte       wait this many milliseconds      (0)
-//   export.datei            file copied to -o                (none -> no file)
-//   export.ausgabe / export.code
+//   source list.wait        wait this many milliseconds      (0)
+//   export.file             file copied to -o                (none -> no file)
+//   export.output / export.code
 //   show.<Id>.code          (1 = unknown)
-//   install.<Id>.code / install.<Id>.ausgabe                 (0)
+//   install.<Id>.code / install.<Id>.output                  (0)
 //   install.*.code          for every other Id
 var folder = Environment.GetEnvironmentVariable("DASI_WINGET_FAKE");
-if (string.IsNullOrEmpty(folder)) { Console.Error.WriteLine("DASI_WINGET_FAKE fehlt"); return 99; }
+if (string.IsNullOrEmpty(folder)) { Console.Error.WriteLine("DASI_WINGET_FAKE is missing"); return 99; }
 
 var scenario = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
 var file = Path.Combine(folder, "scenario.txt");
@@ -43,15 +43,15 @@ switch (command)
 
     case "source":
         var what = "source " + (args.Length > 1 ? args[1] : "");
-        System.Threading.Thread.Sleep(Code(what + ".warte", 0));
+        System.Threading.Thread.Sleep(Code(what + ".wait", 0));
         if (what == "source list")
             Console.WriteLine(Value("source list", "Name   Argument\n-----------------------------------------\nwinget https://cdn.winget.microsoft.com/cache"));
         return Code(what + ".code", 0);
 
     case "export":
         var target = ValueAfter("-o");
-        if (target is not null && scenario.TryGetValue("export.datei", out var source)) File.Copy(source, target, true);
-        Console.WriteLine(Value("export.ausgabe", ""));
+        if (target is not null && scenario.TryGetValue("export.file", out var source)) File.Copy(source, target, true);
+        Console.WriteLine(Value("export.output", ""));
         return Code("export.code", 0);
 
     case "show":
@@ -59,8 +59,8 @@ switch (command)
 
     case "install":
         var id = ValueAfter("--id") ?? "";
-        Console.WriteLine(Value("install." + id + ".ausgabe", Value("install.*.ausgabe", "")));
+        Console.WriteLine(Value("install." + id + ".output", Value("install.*.output", "")));
         return Code("install." + id + ".code", Code("install.*.code", 0));
 }
-Console.Error.WriteLine("Unbekannter Aufruf: " + string.Join(" ", args));
+Console.Error.WriteLine("Unknown call: " + string.Join(" ", args));
 return 98;

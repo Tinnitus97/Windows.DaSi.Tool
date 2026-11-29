@@ -25,8 +25,8 @@ public static class PngWriter
     /// </summary>
     public static void WriteBgra(Stream output, int width, int height, ReadOnlySpan<byte> bgra)
     {
-        if (width <= 0 || height <= 0) throw new ArgumentOutOfRangeException(nameof(width), "Leeres Bild.");
-        if (bgra.Length < (long)width * height * 4) throw new ArgumentException("Zu wenige Bildpunkte.", nameof(bgra));
+        if (width <= 0 || height <= 0) throw new ArgumentOutOfRangeException(nameof(width), Loc.Tr("Leeres Bild.", "Empty image."));
+        if (bgra.Length < (long)width * height * 4) throw new ArgumentException(Loc.Tr("Zu wenige Bildpunkte.", "Too few pixels."), nameof(bgra));
 
         output.Write(Signature);
 

@@ -1555,7 +1555,7 @@ internal static partial class Program
                 var (reread, _) = ThemeFile.ReadFile(themeFile);
                 Check($"encoding {name}: detected, written back the same, readable",
                     read == themeStart && bomSame && ThemeFile.Read(reread, ThemeFile.ColorsSection, "Background") == "107 105 214"
-                    && !File.Exists(themeFile + ".dasi-neu"));
+                    && !File.Exists(themeFile + ".dasi-new"));
             }
             var asciiFile = Path.Combine(dd, "ascii.theme");
             var (asciiText, asciiEncoding) = ThemeFile.ReadFile(asciiFile);
@@ -1919,7 +1919,7 @@ internal static partial class Program
                         {
                             var l = DesktopIcons.Read("CI", "runner");
                             if (l.Icons.Any(x => x.Name.Equals(testName, StringComparison.OrdinalIgnoreCase))) before = l;
-                            else reason = $"Testsymbol nicht unter {l.Icons.Count} Symbolen";
+                            else reason = $"test icon not among {l.Icons.Count} icons";
                         }
                         catch (Exception ex) { reason = ex.Message; }
                         if (before is null) System.Threading.Thread.Sleep(1000);
@@ -1997,7 +1997,7 @@ internal static partial class Program
                     installedVersion = p.StandardOutput.ReadToEnd().Trim();
                     p.WaitForExit(30000);
                 }
-                catch (Exception ex) { installedVersion = "nicht startbar: " + ex.Message; }
+                catch (Exception ex) { installedVersion = "cannot be started: " + ex.Message; }
                 Console.WriteLine($"         winget afterwards: {installedVersion}");
                 Check("real: winget starts afterwards", installedVersion is not null && System.Text.RegularExpressions.Regex.IsMatch(installedVersion, @"^v?\d+\.\d+"), installedVersion);
                 Check("real: intermediate files are gone again",
@@ -2244,16 +2244,16 @@ internal static partial class Program
 
             var cases = new (string What, string Rel, bool Expected)[]
             {
-                ("gewoehnlicher Ordner", @"Documents\Normal\a.txt", true),
-                ("angepasster Ordner (System-Attribut)", @"Documents\Angepasst\brief.docx", true),
-                ("desktop.ini des angepassten Ordners", @"Documents\Angepasst\desktop.ini", true),
-                ("schreibgeschuetzt markierter Ordner", @"Documents\Schreibgeschuetzt\c.txt", true),
-                ("versteckter Ordner", @"Documents\Versteckt\d.txt", true),
-                ("versteckte Datei", @"Documents\versteckt.txt", true),
-                ("Systemdatei", @"Documents\system.dat", true),
-                ("Bilder", @"Pictures\p.jpg", true),
-                ("Verknuepfungspunkt \"Eigene Bilder\" (nicht verfolgen)", @"Documents\Eigene Bilder\p.jpg", false),
-                ("Verknuepfung nach draussen (gemeldet, nicht verfolgt)", @"Documents\Spiele\spielstand.sav", false),
+                ("ordinary folder", @"Documents\Normal\a.txt", true),
+                ("customized folder (system attribute)", @"Documents\Angepasst\brief.docx", true),
+                ("desktop.ini of the customized folder", @"Documents\Angepasst\desktop.ini", true),
+                ("folder marked read-only", @"Documents\Schreibgeschuetzt\c.txt", true),
+                ("hidden folder", @"Documents\Versteckt\d.txt", true),
+                ("hidden file", @"Documents\versteckt.txt", true),
+                ("system file", @"Documents\system.dat", true),
+                ("pictures", @"Pictures\p.jpg", true),
+                ("junction \"Eigene Bilder\" (not followed)", @"Documents\Eigene Bilder\p.jpg", false),
+                ("link to the outside (reported, not followed)", @"Documents\Spiele\spielstand.sav", false),
                 ("Registry NTUSER.DAT", "NTUSER.DAT", false),
                 ("Registry ntuser.dat.LOG1", "ntuser.dat.LOG1", false),
             };
@@ -2408,8 +2408,8 @@ internal static partial class Program
             Console.WriteLine($"         Explorer restarted ({purpose}): {(ok ? "ok" : "taskbar NOT back")}");
         }
 
-        WallpaperReal.State("Ausgangslage", wpRoot, wpUser?.ProfilePath);
-        WallpaperReal.LargeWindows("Ausgangslage");
+        WallpaperReal.State("initial state", wpRoot, wpUser?.ProfilePath);
+        WallpaperReal.LargeWindows("initial state");
         Console.WriteLine($"         [starting state] mostly: {WallpaperReal.MostCommon()}");
         var wpGone = DesktopScreenshot.HideWindows();
         System.Threading.Thread.Sleep(1000);
@@ -2423,7 +2423,7 @@ internal static partial class Program
             Check("real: Windows shows the image right away", r1.Displayed);
             var a1 = WallpaperReal.IsVisible(red);
             Check("real: the image is on the screen", a1 > 0.5, $"{a1:P0} red");
-            Restart("Bild");
+            Restart("image");
             var a2 = WallpaperReal.IsVisible(red);
             Check("real: after the Explorer restart the image is still there", a2 > 0.5, $"{a2:P0} red");
 
@@ -2432,7 +2432,7 @@ internal static partial class Program
             //    the wallpaper (it belongs to the session) - so the restart for the
             //    taskbar cannot lose it. Only sign-in reads the registry.
             UserWallpaper.WriteImage(wpRoot, greenImage, stretch);
-            Restart("nur eingetragen");
+            Restart("only registered");
             System.Threading.Thread.Sleep(3000);
             var a3 = WallpaperReal.Share(red);
             Check("real: an Explorer restart leaves the session's wallpaper in place", a3 > 0.5,
@@ -2485,13 +2485,13 @@ internal static partial class Program
             Check("real: set again - the check is satisfied again", k3 is null, k3);
             var influences = string.Join("; ", UserWallpaper.Influences(wpRoot, true, German));
             Console.WriteLine($"         influences: {(influences.Length > 0 ? influences : "none")}");
-            Restart("Volltonfarbe");
+            Restart("solid color");
             var a5 = WallpaperReal.IsVisible(purple);
             Check("real: after the Explorer restart the solid color is still there", a5 > 0.5, $"{a5:P0} purple");
 
             // 4. Only the registered color: the Explorer restart keeps the session's color.
             UserWallpaper.WriteColor(wpRoot, turquoise);
-            Restart("Farbe nur eingetragen");
+            Restart("color only registered");
             System.Threading.Thread.Sleep(3000);
             var a6 = WallpaperReal.Share(purple);
             Check("real: the session's solid color stays in place on an Explorer restart too", a6 > 0.5,
@@ -2509,10 +2509,10 @@ internal static partial class Program
             Console.WriteLine($"         design values: {designApply.Applied.Count} set, {designApply.MissingFile.Count} without a file, {designApply.NotWritable.Count} not writable");
             var r5 = UserWallpaper.SetColor(wpRoot, wpOwnUser, purple, wpUser?.ProfilePath);
             Console.WriteLine($"         solid color (tool): registered {r5.Registered}, displayed {r5.Displayed}");
-            WallpaperReal.ShareOverTime("Volltonfarbe (Tool)", purple, 1, 3, 6);
-            Restart("wie beim Anwender");
-            var v5 = WallpaperReal.ShareOverTime("nach dem Explorer-Neustart", purple, 1, 4, 8);
-            WallpaperReal.State("danach", wpRoot, wpUser?.ProfilePath);
+            WallpaperReal.ShareOverTime("solid color (tool)", purple, 1, 3, 6);
+            Restart("as on the user's PC");
+            var v5 = WallpaperReal.ShareOverTime("after the Explorer restart", purple, 1, 4, 8);
+            WallpaperReal.State("afterwards", wpRoot, wpUser?.ProfilePath);
             Check("real: solid color still there after design values and Explorer restart (the user's sequence)", v5 > 0.5, $"{v5:P0} purple");
 
             // 5b. Like 5, but every virtual desktop keeps an EMPTY wallpaper entry
@@ -2524,10 +2524,10 @@ internal static partial class Program
             using (var vd = wpRoot.OpenSubKey(UserWallpaper.VirtualDesktopsKey, true))
                 foreach (var n in vd?.GetSubKeyNames() ?? Array.Empty<string>())
                     using (var d = vd!.OpenSubKey(n, true)) d?.SetValue("Wallpaper", "");
-            WallpaperReal.ShareOverTime("Volltonfarbe, leerer Eintrag", purple, 1, 3);
-            Restart("leerer Eintrag");
-            WallpaperReal.ShareOverTime("leerer Eintrag, nach dem Explorer-Neustart", purple, 1, 4, 8);
-            WallpaperReal.State("danach", wpRoot, wpUser?.ProfilePath);
+            WallpaperReal.ShareOverTime("solid color, empty entry", purple, 1, 3);
+            Restart("empty entry");
+            WallpaperReal.ShareOverTime("empty entry, after the Explorer restart", purple, 1, 4, 8);
+            WallpaperReal.State("afterwards", wpRoot, wpUser?.ProfilePath);
             using (var vd = wpRoot.OpenSubKey(UserWallpaper.VirtualDesktopsKey, true))
                 foreach (var n in vd?.GetSubKeyNames() ?? Array.Empty<string>())
                     using (var d = vd!.OpenSubKey(n, true)) d?.DeleteValue("Wallpaper", false);
@@ -2561,14 +2561,14 @@ internal static partial class Program
                     Apply(themeColor, 1, () => Wallpaper.ReadColor(UserWallpaper.Read(wpRoot).Color) == greenColor));
                 var rWd = UserWallpaper.SetColor(wpRoot, wpOwnUser, greenColor, wpUser.ProfilePath);
                 Console.WriteLine($"         then the solid color directly: registered {rWd.Registered}, Explorer {(rWd.ExplorerError ?? "ok")}");
-                WallpaperReal.State("Design + Farbe", wpRoot, wpUser.ProfilePath);
-                var v1Wd = WallpaperReal.ShareOverTime("Design + Farbe", greenColor, 1, 3);
+                WallpaperReal.State("design + color", wpRoot, wpUser.ProfilePath);
+                var v1Wd = WallpaperReal.ShareOverTime("design + color", greenColor, 1, 3);
                 Check("real: theme + color - the desktop shows the color (no Spotlight)", v1Wd > 0.5, $"{v1Wd:P0}");
                 Check("real: theme + color - Spotlight stays off", !UserWallpaper.Influences(wpRoot, true, German).Any(e => e.Contains("Blickpunkt")));
                 Check("real: theme + color - the theme is now the current one",
                     string.Equals(UserWallpaper.ThemeFilePath(wpRoot, wpUser.ProfilePath), fileWd, StringComparison.OrdinalIgnoreCase));
-                Restart("Design + Farbe");
-                var v2Wd = WallpaperReal.ShareOverTime("Design + Farbe, nach dem Explorer-Neustart", greenColor, 1, 4);
+                Restart("design + color");
+                var v2Wd = WallpaperReal.ShareOverTime("design + color, after the Explorer restart", greenColor, 1, 4);
                 Check("real: theme + color - still there after the Explorer restart", v2Wd > 0.5, $"{v2Wd:P0}");
 
                 var themeImage = ThemeFile.ForRestore(ThemeFile.ReadFile(fileWd).Content, "DaSi-Pruefung", null, redImage, stretch, Array.Empty<DesignEntry>());
@@ -2577,10 +2577,10 @@ internal static partial class Program
                 Check("real: second apply under a new name, the earlier DaSi theme is gone",
                     fileWd != firstFile && File.Exists(fileWd) && !File.Exists(firstFile));
                 UserWallpaper.SetImage(wpRoot, wpOwnUser, redImage, stretch, wpUser.ProfilePath);
-                var v3Wd = WallpaperReal.ShareOverTime("Design + Bild", red, 1, 3);
+                var v3Wd = WallpaperReal.ShareOverTime("design + image", red, 1, 3);
                 Check("real: theme + image - the desktop shows the image", v3Wd > 0.5, $"{v3Wd:P0}");
-                Restart("Design + Bild");
-                var v4Wd = WallpaperReal.ShareOverTime("Design + Bild, nach dem Explorer-Neustart", red, 1, 4);
+                Restart("design + image");
+                var v4Wd = WallpaperReal.ShareOverTime("design + image, after the Explorer restart", red, 1, 4);
                 Check("real: theme + image - still there after the Explorer restart", v4Wd > 0.5, $"{v4Wd:P0}");
             }
             else
@@ -2592,7 +2592,7 @@ internal static partial class Program
             Console.WriteLine($"   -- IDesktopWallpaper: {UserWallpaper.ExplorerApi.Snapshot() ?? "not reachable"} --");
             foreach (var turnOff in new[] { false, true })
             {
-                var what = turnOff ? "Farbe + Enable(false)" : "Farbe + SetWallpaper(\"\")";
+                var what = turnOff ? "color + Enable(false)" : "color + SetWallpaper(\"\")";
                 UserWallpaper.SetImage(wpRoot, wpOwnUser, redImage, stretch, wpUser?.ProfilePath);
                 WallpaperReal.IsVisible(red);
                 try
@@ -2601,8 +2601,8 @@ internal static partial class Program
                     UserWallpaper.ExplorerApi.SetColor(turquoise, turnOff);
                     WallpaperReal.ShareOverTime($"IDesktopWallpaper {what}", turquoise, 1, 3);
                     Restart(what);
-                    WallpaperReal.ShareOverTime($"IDesktopWallpaper {what}, nach dem Explorer-Neustart", turquoise, 1, 4, 8);
-                    WallpaperReal.State("danach", wpRoot, wpUser?.ProfilePath);
+                    WallpaperReal.ShareOverTime($"IDesktopWallpaper {what}, after the Explorer restart", turquoise, 1, 4, 8);
+                    WallpaperReal.State("afterwards", wpRoot, wpUser?.ProfilePath);
                 }
                 catch (Exception ex) { Console.WriteLine($"         IDesktopWallpaper {what}: {ex.GetType().Name}: {ex.Message}"); }
                 finally
@@ -2613,10 +2613,10 @@ internal static partial class Program
             try
             {
                 UserWallpaper.ExplorerApi.SetImage(greenImage, stretch);
-                WallpaperReal.ShareOverTime("IDesktopWallpaper Bild", green, 1, 3);
-                Restart("IDesktopWallpaper Bild");
-                WallpaperReal.ShareOverTime("IDesktopWallpaper Bild, nach dem Explorer-Neustart", green, 1, 4, 8);
-                WallpaperReal.State("danach", wpRoot, wpUser?.ProfilePath);
+                WallpaperReal.ShareOverTime("IDesktopWallpaper image", green, 1, 3);
+                Restart("IDesktopWallpaper image");
+                WallpaperReal.ShareOverTime("IDesktopWallpaper image, after the Explorer restart", green, 1, 4, 8);
+                WallpaperReal.State("afterwards", wpRoot, wpUser?.ProfilePath);
             }
             catch (Exception ex) { Console.WriteLine($"         IDesktopWallpaper image: {ex.GetType().Name}: {ex.Message}"); }
         }

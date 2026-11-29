@@ -47,7 +47,7 @@ internal static partial class Program
 
         try
         {
-            var buttonsBefore = DumpTaskbar("Ausgangslage", pinFolder, withContent: true);
+            var buttonsBefore = DumpTaskbar("initial state", pinFolder, withContent: true);
 
             // 1. Back up through the service.
             var c = new CancellationTokenState();
@@ -80,7 +80,7 @@ internal static partial class Program
             System.Threading.Thread.Sleep(10000);
             var later = ReadTaskband();
             Console.WriteLine($"         Favorites 10 s later: {(SameValue(written, later, "Favorites") ? "unchanged" : "CHANGED BY EXPLORER")}");
-            DumpTaskbar("10 s spaeter", pinFolder, withContent: false);
+            DumpTaskbar("10 s later", pinFolder, withContent: false);
             Console.WriteLine($"         buttons as before: {(buttonsBefore.SequenceEqual(buttonsAfter) ? "yes" : "NO")}");
 
             // 4. A shortcut whose target does not exist here (like Firefox from
@@ -103,10 +103,10 @@ internal static partial class Program
                 log.Clear();
                 new BackupService(new ProcessRunner(c), c, log.Write) { SourcePath = profile, BackupPath = backup }.RestoreDesktopIcons().Wait();
                 var written2 = ReadTaskband();
-                DumpTaskbar("mit fehlendem Ziel", pinFolder, withContent: false);
+                DumpTaskbar("with missing target", pinFolder, withContent: false);
                 System.Threading.Thread.Sleep(10000);
                 Console.WriteLine($"         Favorites 10 s later: {(SameValue(written2, ReadTaskband(), "Favorites") ? "unchanged" : "CHANGED BY EXPLORER")}");
-                DumpTaskbar("mit fehlendem Ziel, 10 s spaeter", pinFolder, withContent: false);
+                DumpTaskbar("with missing target, 10 s later", pinFolder, withContent: false);
 
                 // 4b. The shortcut itself is missing (Taskband points to nothing).
                 if (redirected is not null)
@@ -117,11 +117,11 @@ internal static partial class Program
                     new BackupService(new ProcessRunner(c), c, log.Write) { SourcePath = profile, BackupPath = backup }.RestoreDesktopIcons().Wait();
                     foreach (var z in log.Lines.Where(z => z.Contains("Taskleiste", StringComparison.OrdinalIgnoreCase) || z.Contains("fehlen"))) Console.WriteLine("         service: " + z.Trim());
                     var written3 = ReadTaskband();
-                    DumpTaskbar("Verknuepfung fehlt", pinFolder, withContent: false);
+                    DumpTaskbar("shortcut missing", pinFolder, withContent: false);
                     System.Threading.Thread.Sleep(10000);
                     var after3 = ReadTaskband();
                     Console.WriteLine($"         Favorites 10 s later: {(SameValue(written3, after3, "Favorites") ? "unchanged" : "CHANGED BY EXPLORER")}");
-                    DumpTaskbar("Verknuepfung fehlt, 10 s spaeter", pinFolder, withContent: true);
+                    DumpTaskbar("shortcut missing, 10 s later", pinFolder, withContent: true);
                 }
             }
 
@@ -157,13 +157,13 @@ internal static partial class Program
                 new BackupService(new ProcessRunner(c), c, log.Write) { SourcePath = profile, BackupPath = unknown }.RestoreDesktopIcons().Wait();
                 foreach (var z in log.Lines.Where(z => z.Contains("Taskleiste", StringComparison.OrdinalIgnoreCase))) Console.WriteLine("         service: " + z.Trim());
                 var written6 = ReadTaskband();
-                DumpTaskbar("App-Kennung unbekannt", pinFolder, withContent: false);
+                DumpTaskbar("app ID unknown", pinFolder, withContent: false);
                 System.Threading.Thread.Sleep(10000);
                 var after6 = ReadTaskband();
                 var fav6 = after6.FirstOrDefault(e => e.Name == "Favorites");
                 Console.WriteLine($"         Favorites 10 s later: {(SameValue(written6, after6, "Favorites") ? "unchanged" : "CHANGED BY EXPLORER")}, "
                     + $"names DaSiXY: {(fav6 is not null && System.Text.Encoding.Unicode.GetString(Convert.FromBase64String(fav6.Value)).Contains("DaSiXY"))}");
-                DumpTaskbar("App-Kennung unbekannt, 10 s spaeter", pinFolder, withContent: true);
+                DumpTaskbar("app ID unknown, 10 s later", pinFolder, withContent: true);
 
                 // A program with that ID in the Start menu.
                 var start = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Programs), "DaSi Probe.lnk");
@@ -173,10 +173,10 @@ internal static partial class Program
                     Shortcut.Create(start, edge, "DaSiXY");
                     Console.WriteLine($"         Start menu: {start} -> {edge}, ID {Shortcut.Read(start)?.AppId}");
                     System.Threading.Thread.Sleep(5000);
-                    DumpTaskbar("Programm mit der Kennung nachgereicht (ohne Neustart)", pinFolder, withContent: false);
+                    DumpTaskbar("program with the ID supplied later (without restart)", pinFolder, withContent: false);
                     ExplorerRestart.Restart(TimeSpan.FromSeconds(20)).GetAwaiter().GetResult();
                     System.Threading.Thread.Sleep(5000);
-                    DumpTaskbar("Programm mit der Kennung nachgereicht (nach Explorer-Neustart)", pinFolder, withContent: false);
+                    DumpTaskbar("program with the ID supplied later (after Explorer restart)", pinFolder, withContent: false);
                     File.Delete(start);
                 }
             }
@@ -233,13 +233,13 @@ internal static partial class Program
                 new BackupService(new ProcessRunner(c), c, log.Write) { SourcePath = profile, BackupPath = foreign }.RestoreDesktopIcons().Wait();
                 foreach (var z in log.Lines.Where(z => z.Contains("Taskleiste", StringComparison.OrdinalIgnoreCase) || z.Contains("Explorer"))) Console.WriteLine("         service: " + z.Trim());
                 var writtenForeign = ReadTaskband();
-                DumpTaskbar("fremde Sicherung wiederhergestellt", pinFolder, withContent: true);
+                DumpTaskbar("foreign backup restored", pinFolder, withContent: true);
                 System.Threading.Thread.Sleep(10000);
                 Console.WriteLine($"         Favorites 10 s later: {(SameValue(writtenForeign, ReadTaskband(), "Favorites") ? "unchanged" : "CHANGED BY EXPLORER")}");
-                DumpTaskbar("fremde Sicherung, 10 s spaeter", pinFolder, withContent: true);
+                DumpTaskbar("foreign backup, 10 s later", pinFolder, withContent: true);
                 ExplorerRestart.Restart(TimeSpan.FromSeconds(20)).GetAwaiter().GetResult();
                 System.Threading.Thread.Sleep(5000);
-                DumpTaskbar("fremde Sicherung, nach noch einem Explorer-Neustart", pinFolder, withContent: false);
+                DumpTaskbar("foreign backup, after another Explorer restart", pinFolder, withContent: false);
             }
         }
         catch (Exception ex)
@@ -257,7 +257,7 @@ internal static partial class Program
                     foreach (var n in k.GetValueNames()) k.DeleteValue(n, false);
                 foreach (var e in original) DesignRegistry.Write(Registry.CurrentUser, e);
                 ExplorerRestart.Restart(TimeSpan.FromSeconds(20)).GetAwaiter().GetResult();
-                DumpTaskbar("Ausgangslage zurueck", pinFolder, withContent: false);
+                DumpTaskbar("initial state restored", pinFolder, withContent: false);
             }
             catch (Exception ex) { Console.WriteLine("         starting state NOT restored: " + ex.Message); }
         }

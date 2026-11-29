@@ -353,7 +353,7 @@ internal static partial class Program
         }
         using var server = new MiniHttp();
         // Dependencies as in the real package: one folder per architecture.
-        var zipFile = Path.Combine(root, "abhaengigkeiten.zip");
+        var zipFile = Path.Combine(root, "dependencies.zip");
         using (var zip = ZipFile.Open(zipFile, ZipArchiveMode.Create))
             foreach (var arch in new[] { "x64", "arm64", "x86" })
             {

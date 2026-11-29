@@ -25,7 +25,7 @@ internal static partial class Program
         var old = FixtureBackup();
         var fresh = Path.Combine(root, "kompatibel");
         Directory.CreateDirectory(fresh);
-        bool Gleich(params string[] rel)
+        bool SameContent(params string[] rel)
         {
             var a = Path.Combine(old, Path.Combine(rel));
             var n = Path.Combine(fresh, Path.Combine(rel));
@@ -45,7 +45,7 @@ internal static partial class Program
         Check("Design.json of 1.2.8: wallpaper read",
             d?.Wallpaper is { Kind: "Bild", Color: "0 99 177", Style: "10", Tile: "0", Image: "Strand.jpg", ImagePath: @"C:\Users\Anwender\Pictures\Strand.jpg", Profile: @"C:\Users\Anwender" });
         if (d is not null) DesignSettings.Save(fresh, d);
-        Check("Design.json: written back character for character the same", Gleich(DesignSettings.FolderName, DesignSettings.FileName));
+        Check("Design.json: written back character for character the same", SameContent(DesignSettings.FolderName, DesignSettings.FileName));
 
         // Hintergrundbild\Hintergrund.json: the wallpaper in the older format.
         var h = Wallpaper.Load(Path.Combine(old, "Hintergrundbild"));
@@ -54,7 +54,7 @@ internal static partial class Program
             && Wallpaper.IsSolidColor(h));
         Directory.CreateDirectory(Path.Combine(fresh, "Hintergrundbild"));
         if (h is not null) Wallpaper.Save(Path.Combine(fresh, "Hintergrundbild"), h);
-        Check("Hintergrund.json: written back character for character the same", Gleich("Hintergrundbild", WallpaperSetting.FileName));
+        Check("Hintergrund.json: written back character for character the same", SameContent("Hintergrundbild", WallpaperSetting.FileName));
 
         // Desktop-Symbole\Symbolpositionen.json: the icon positions.
         var s = DesktopIcons.Load(DesktopIcons.FilePath(old));
@@ -65,7 +65,7 @@ internal static partial class Program
             && s.Icons[0] == new DesktopIcon("Präsentation.pptx", "Präsentation", 100, 200)
             && s.Icons[1] == new DesktopIcon("::{645FF040-5081-101B-9F08-00AA002F954E}", "Papierkorb", 10, 10));
         if (s is not null) DesktopIcons.Save(Path.Combine(fresh, DesktopIcons.FolderName), s);
-        Check("Symbolpositionen.json: written back character for character the same", Gleich(DesktopIcons.FolderName, DesktopIcons.FileName));
+        Check("Symbolpositionen.json: written back character for character the same", SameContent(DesktopIcons.FolderName, DesktopIcons.FileName));
         Check("Symbolpositionen.json: availability detects the backup", AppCatalog.HasDesktopIcons(old));
 
         // Desktop-Symbole\Taskleiste\Taskleiste.json: the pinned taskbar icons.
@@ -75,7 +75,7 @@ internal static partial class Program
             && t.Shortcuts.SequenceEqual(new[] { "Firefox.lnk", "Microsoft Edge.lnk" })
             && t.Taskband[0] is { Name: "Favorites", Kind: "Binary", Value: "AKQDAAA=" });
         if (t is not null) Taskbar.Save(fresh, t);
-        Check("Taskleiste.json: written back character for character the same", Gleich(DesktopIcons.FolderName, Taskbar.FolderName, Taskbar.FileName));
+        Check("Taskleiste.json: written back character for character the same", SameContent(DesktopIcons.FolderName, Taskbar.FolderName, Taskbar.FileName));
 
         // Thunderbird-Extern\Postfaecher.json: mail folders outside the profile.
         var path = Path.Combine(old, BackupService.ThunderbirdExternalFolder, BackupService.ExternalMailFile);
@@ -86,6 +86,6 @@ internal static partial class Program
         Directory.CreateDirectory(Path.Combine(fresh, BackupService.ThunderbirdExternalFolder));
         if (p is not null)
             File.WriteAllText(Path.Combine(fresh, BackupService.ThunderbirdExternalFolder, BackupService.ExternalMailFile), BackupService.SerializeExternalMail(p));
-        Check("Postfaecher.json: written back character for character the same", Gleich(BackupService.ThunderbirdExternalFolder, BackupService.ExternalMailFile));
+        Check("Postfaecher.json: written back character for character the same", SameContent(BackupService.ThunderbirdExternalFolder, BackupService.ExternalMailFile));
     }
 }

@@ -102,7 +102,7 @@ public static class DesignRegistry
                 k.SetValue(e.Name, Convert.FromBase64String(e.Value), RegistryValueKind.Binary);
                 break;
             default:
-                throw new InvalidOperationException($"Unbekannter Typ: {e.Kind}");
+                throw new InvalidOperationException(Loc.Tr($"Unbekannter Typ: {e.Kind}", $"Unknown type: {e.Kind}"));
         }
     }
 }

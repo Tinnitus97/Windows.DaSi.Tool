@@ -113,18 +113,18 @@ public static class WindowsDesign
         var script = string.Join("\n",
             "$ErrorActionPreference = 'Stop'",
             $"$design = {PsLiteral(file)}",
-            $"$benutzer = {PsLiteral(user)}",
-            "$aufgabe = 'DaSi-Design-' + [guid]::NewGuid().ToString('N')",
-            "$aktion = New-ScheduledTaskAction -Execute (Join-Path $env:SystemRoot 'explorer.exe') -Argument ('\"' + $design + '\"')",
-            "$wer = New-ScheduledTaskPrincipal -UserId $benutzer -LogonType Interactive -RunLevel Limited",
-            "Register-ScheduledTask -TaskName $aufgabe -Action $aktion -Principal $wer -Force | Out-Null",
+            $"$user = {PsLiteral(user)}",
+            "$taskName = 'DaSi-Design-' + [guid]::NewGuid().ToString('N')",
+            "$action = New-ScheduledTaskAction -Execute (Join-Path $env:SystemRoot 'explorer.exe') -Argument ('\"' + $design + '\"')",
+            "$principal = New-ScheduledTaskPrincipal -UserId $user -LogonType Interactive -RunLevel Limited",
+            "Register-ScheduledTask -TaskName $taskName -Action $action -Principal $principal -Force | Out-Null",
             "try {",
-            "  Start-ScheduledTask -TaskName $aufgabe",
-            "  $bis = (Get-Date).AddSeconds(20)",
-            "  do { Start-Sleep -Milliseconds 500 } while ((Get-ScheduledTask -TaskName $aufgabe).State -eq 'Running' -and (Get-Date) -lt $bis)",
-            "  Write-Output 'GESTARTET'",
+            "  Start-ScheduledTask -TaskName $taskName",
+            "  $deadline = (Get-Date).AddSeconds(20)",
+            "  do { Start-Sleep -Milliseconds 500 } while ((Get-ScheduledTask -TaskName $taskName).State -eq 'Running' -and (Get-Date) -lt $deadline)",
+            "  Write-Output 'DASI-STARTED'",
             "} finally {",
-            "  Unregister-ScheduledTask -TaskName $aufgabe -Confirm:$false -ErrorAction SilentlyContinue",
+            "  Unregister-ScheduledTask -TaskName $taskName -Confirm:$false -ErrorAction SilentlyContinue",
             "}");
         var psi = new ProcessStartInfo("powershell.exe",
             "-NoProfile -NonInteractive -ExecutionPolicy Bypass -EncodedCommand " + WingetInstaller.Encode(script))
@@ -148,9 +148,9 @@ public static class WindowsDesign
                 return (false, Loc.Tr("Zeitlimit überschritten", "time limit exceeded"));
             }
             var text = (await output) + (await err);
-            return text.Contains("GESTARTET", StringComparison.Ordinal)
+            return text.Contains("DASI-STARTED", StringComparison.Ordinal)
                 ? (true, null)
-                : (false, FirstLine(text) ?? $"PowerShell endete mit {p.ExitCode}");
+                : (false, FirstLine(text) ?? Loc.Tr($"PowerShell endete mit {p.ExitCode}", $"PowerShell ended with {p.ExitCode}"));
         }
         catch (Exception ex) { return (false, ex.Message); }
     }

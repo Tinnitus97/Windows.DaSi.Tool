@@ -452,7 +452,7 @@ public sealed class WingetService
         // whether winget would start. If the export failed, the old list was gone
         // and there was no new one. But the later reinstall of all programs
         // depends on exactly this file.
-        var newFile = exportFile + ".neu";
+        var newFile = exportFile + ".new";
         SafeDelete(newFile);
         try
         {

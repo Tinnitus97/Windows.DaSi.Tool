@@ -178,7 +178,7 @@ public static class Taskbar
     /// </summary>
     public static byte[] ReplaceAppId(byte[] data, string old, string fresh)
     {
-        if (old.Length != fresh.Length) throw new ArgumentException("Die Kennungen muessen gleich lang sein.");
+        if (old.Length != fresh.Length) throw new ArgumentException(Loc.Tr("Die Kennungen müssen gleich lang sein.", "The identifiers must be of equal length."));
         var a = System.Text.Encoding.Unicode.GetBytes(old);
         var n = System.Text.Encoding.Unicode.GetBytes(fresh);
         var result = (byte[])data.Clone();
