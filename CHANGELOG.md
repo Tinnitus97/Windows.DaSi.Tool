@@ -42,6 +42,9 @@ die Versionierung folgt [Semantic Versioning](https://semver.org/lang/de/).
   in der Datei nicht mehr.
 - „1 virtueller Desktop“ bzw. „3 virtuelle Desktops hatten“ statt „3 virtuelle(r)
   Desktop(s) hatte(n)“.
+- **Englische Oberfläche: „[FEHLER]“ in der Protokolldatei.** In der Übersicht oben in
+  der Protokolldatei stand vor einer fehlgeschlagenen Aktion auch auf Englisch
+  „[FEHLER]“ – jetzt „[ERROR]“.
 - **Desktop-Symbole direkt nach einem Neustart des Explorers.** War die Taskleiste
   schon wieder da, der Desktop aber noch nicht (nach der Anmeldung oder direkt nach
   dem Neustart für die Taskleiste), brach das Lesen der Symbole sofort mit „Kein

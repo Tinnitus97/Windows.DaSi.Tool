@@ -1724,8 +1724,7 @@ public partial class MainWindowViewModel : ObservableObject
             sb.AppendLine("----------------------------------------");
             foreach (var (action, ok) in results)
             {
-                var mark = ok ? "[OK]   " : "[FEHLER]";
-                sb.AppendLine($"{mark} {FriendlyAction(action)}");
+                sb.AppendLine($"{ResultMark(ok)} {FriendlyAction(action)}");
             }
             sb.AppendLine("========================================");
             string? sequence;
@@ -1747,6 +1746,12 @@ public partial class MainWindowViewModel : ObservableObject
                    $"[WARNING] Report could not be saved: {ex.Message}"));
         }
     }
+
+    /// <summary>
+    /// The mark in front of each action in the log file. A failed action used
+    /// to be "[FEHLER]" in the English report as well.
+    /// </summary>
+    internal static string ResultMark(bool ok) => ok ? "[OK]   " : Loc.Tr("[FEHLER]", "[ERROR] ");
 
     /// <summary>Translates an internal action name into readable text.</summary>
     private string FriendlyAction(string choice)

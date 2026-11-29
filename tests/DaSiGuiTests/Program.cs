@@ -241,9 +241,12 @@ internal static class Program
             && All<CheckBox>(w).Any(c => Text(c.Content) == "Windows user profile"));
         Check("English: the greeting changes too, as long as the log is empty",
             await WaitFor(() => vm.LogText.Contains("Waiting for input")), vm.LogText);
+        Check("English: failed action marked [ERROR] in the log file, not [FEHLER]",
+            MainWindowViewModel.ResultMark(false) == "[ERROR] " && MainWindowViewModel.ResultMark(true) == "[OK]   ");
         language.SelectedIndex = 0;
         Render();
         Check("back to German", !vm.IsEnglish && All<Button>(w).Any(b => Text(b.Content) == "Ausgewählte Aktionen starten"));
+        Check("German: failed action marked [FEHLER]", MainWindowViewModel.ResultMark(false) == "[FEHLER]");
 
         var theme = All<Button>(w).First(b => Text(b.Content) is "☀" or "☽");
         var before = Application.Current!.RequestedThemeVariant;
