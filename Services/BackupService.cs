@@ -2,13 +2,15 @@
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Text.Json.Serialization;
 using System.Threading.Tasks;
 using Microsoft.Win32;
 
 namespace WindowsDaSiTool.Services;
 
 /// <summary>
-/// Portierung der Backup-/Restore-/Update-Funktionen aus dem PowerShell-Skript.
+/// Backup, restore and update actions of the tool - one method per item
+/// of the UI, each one reporting what it did to the log.
 /// </summary>
 public sealed class BackupService
 {
@@ -16,16 +18,16 @@ public sealed class BackupService
     private readonly CancellationTokenState _cancel;
     private readonly Action<string> _log;
 
-    /// <summary>Optionaler Fortschritts-Callback: gemeldete Dateianzahl.</summary>
+    /// <summary>Optional progress callback: number of files reported.</summary>
     public Action<int>? OnFilesProgress { get; set; }
 
     public string SourcePath { get; set; } = "";
     public string BackupPath { get; set; } = "";
 
     /// <summary>
-    /// Installiert Programme (Firefox, Chrome ...) beim Wiederherstellen ihrer
-    /// Profile - ueber denselben winget-Startweg und dieselbe Reparatur wie der
-    /// Winget-Import. Ohne: "winget" aus dem Suchpfad.
+    /// Installs programs (Firefox, Chrome ...) while restoring their profiles -
+    /// through the same winget launch path and the same repair as the winget
+    /// import. Without it: "winget" from the search path.
     /// </summary>
     public WingetService? Winget { get; set; }
 
@@ -43,25 +45,25 @@ public sealed class BackupService
         _log = log;
     }
 
-    // ------------------------------------------------------------ Benutzerprofil
+    // ------------------------------------------------------------ User profile
 
     /// <summary>
-    /// Soll der Ordner AppData mitgesichert werden? Vorgabe nein.
+    /// Back up the AppData folder as well? Default: no.
     /// </summary>
     public bool IncludeAppData { get; set; }
 
     /// <summary>
-    /// Sollen die erkannten Cloud-Ordner mitgesichert werden? Vorgabe nein.
+    /// Back up the detected cloud folders as well? Default: no.
     /// </summary>
     public bool IncludeCloud { get; set; }
 
     /// <summary>
-    /// Baut die Liste der vom Profil-Backup ausgeschlossenen Ordner (voll
-    /// qualifizierte Pfade). Wird sowohl vom eigentlichen Backup als auch von
-    /// der Speicher-Schaetzung verwendet, damit beide konsistent sind.
+    /// Builds the list of folders excluded from the profile backup (fully
+    /// qualified paths). Used by the backup itself and by the storage estimate,
+    /// so both agree.
     ///
-    /// Die Entscheidung selbst steht in <see cref="ProfileExcludes"/> - dort
-    /// ohne Abhaengigkeiten und damit pruefbar.
+    /// The decision itself lives in <see cref="ProfileExcludes"/> - free of
+    /// dependencies there and therefore testable.
     /// </summary>
     public static List<string> GetProfileExcludes(string userDir, bool includeAppData = false, bool includeCloud = false)
         => ProfileExcludes.Build(userDir, includeAppData, includeCloud);
@@ -71,9 +73,9 @@ public sealed class BackupService
         var userDir = SourcePath;
         var backupTargetDir = Path.Combine(BackupPath, "Benutzerprofil");
 
-        // Frueher ein reiner Praefixvergleich: Profil "C:\Users\Max" und Ziel
-        // "C:\Users\Maximilian\Backup" galten als "Ziel im Quellverzeichnis",
-        // und das Backup wurde verweigert.
+        // This used to be a plain prefix comparison: profile "C:\Users\Max" and
+        // target "C:\Users\Maximilian\Backup" counted as "target inside the
+        // source folder", and the backup was refused.
         if (ProfileExcludes.IsInside(backupTargetDir, userDir))
         {
             _log(Loc.Tr("[FEHLER] Ziel liegt im Quellverzeichnis. Abbruch.", "[ERROR] Target is inside the source directory. Aborting."));
@@ -85,8 +87,8 @@ public sealed class BackupService
         var args = ProfileBackupArgs(userDir, backupTargetDir);
         foreach (var ex in excluded) if (Directory.Exists(ex)) { args.Add("/XD"); args.Add(Quote(ex)); }
 
-        // Im Protokoll festhalten, was mitlaeuft - sonst laesst sich hinterher
-        // nicht mehr nachvollziehen, warum ein Backup so gross wurde.
+        // Record in the log what is included - otherwise nobody can tell later
+        // why a backup became so large.
         if (IncludeAppData)
             _log(Loc.Tr("[INFO] AppData wird mitgesichert (Zwischenspeicher bleiben ausgenommen).",
                         "[INFO] AppData is included (caches remain excluded)."));
@@ -100,21 +102,21 @@ public sealed class BackupService
                          "[INFO] Cloud folders should be included - but none were found."));
         }
 
-        // Ordner, die in Wahrheit auf einen Ort ausserhalb des Profils zeigen
-        // ("Dokumente\Spiele" -> "D:\Spiele"), folgt robocopy nicht (/XJ). Ihr
-        // Inhalt fehlte sonst in der Sicherung, ohne dass es irgendwo stuende.
-        var (verweise, abgebrochen) = await Task.Run(() =>
+        // robocopy does not follow folders that actually point to a place outside
+        // the profile ("Dokumente\Spiele" -> "D:\Spiele") (/XJ). Their content
+        // would otherwise be missing from the backup without a word anywhere.
+        var (references, cancelled) = await Task.Run(() =>
         {
             var l = ProfileLinks.FindOutsideLinks(userDir, excluded, out var t);
             return (l, t);
         });
-        foreach (var v in verweise)
+        foreach (var v in references)
         {
             var rel = Path.GetRelativePath(userDir, v.Path);
             _log(Loc.Tr($"[WARNUNG] \"{rel}\" ist eine Verknüpfung auf \"{v.Target}\" außerhalb des Profils. Ihr Inhalt wird NICHT mitgesichert - bei Bedarf diesen Ordner selbst sichern.",
                         $"[WARNING] \"{rel}\" is a link to \"{v.Target}\" outside the profile. Its content is NOT backed up - back up that folder separately if needed."));
         }
-        if (abgebrochen)
+        if (cancelled)
             _log(Loc.Tr($"[INFO] Die Suche nach Verknüpfungen wurde nach {ProfileLinks.MaxFolders:N0} Ordnern beendet.",
                         $"[INFO] The search for links stopped after {ProfileLinks.MaxFolders:N0} folders."));
 
@@ -122,10 +124,10 @@ public sealed class BackupService
         var skips = IncludeAppData ? new RobocopySkips(Path.Combine(userDir, "AppData")) : null;
         var code = await _runner.RunRobocopyAsync(string.Join(" ", args), _log, OnFilesProgress, skips);
         if (_cancel.IsCancelled) return;
-        var nurUebersprungen = skips != null && ReportAppDataSkips(skips, code);
+        var skippedOnly = skips != null && ReportAppDataSkips(skips, code);
         if (code < 8)
             _log(Loc.Tr("[ERFOLG] Benutzerprofil gesichert.", "[SUCCESS] User profile backed up."));
-        else if (nurUebersprungen)
+        else if (skippedOnly)
             _log(Loc.Tr("[ERFOLG] Benutzerprofil gesichert - bis auf die oben genannten gesperrten bzw. verschwundenen Dateien in AppData.",
                         "[SUCCESS] User profile backed up - except for the locked or vanished files in AppData listed above."));
         else
@@ -133,43 +135,42 @@ public sealed class BackupService
     }
 
     /// <summary>
-    /// Schluss einer Sicherung mit AppData: Zusammenfassung ins Protokoll,
-    /// vollstaendige Liste neben die Sicherung (Wurzel des Sicherungsordners,
-    /// NICHT in "Benutzerprofil" - sonst landete sie beim Wiederherstellen im
-    /// Profil).
+    /// Final step of a backup that includes AppData: summary to the log, the
+    /// full list next to the backup (root of the backup folder, NOT inside
+    /// "Benutzerprofil" - it would otherwise end up in the profile on restore).
     ///
-    /// Rueckgabe true: robocopy meldete zwar einen Fehlschlag (Code 8), aber
-    /// ausschliesslich gesperrte oder verschwundene Dateien in AppData. Die
-    /// Sicherung hat dann alles gesichert, was sich sichern liess.
+    /// Returns true if robocopy did report a failure (code 8), but only for
+    /// locked or vanished files in AppData. The backup then contains everything
+    /// that could be backed up.
     /// </summary>
     private bool ReportAppDataSkips(RobocopySkips skips, int code)
     {
-        // Beim Zurueckschreiben eine eigene Liste - die vom Sichern bleibt stehen.
-        var liste = Path.Combine(BackupPath, skips.Zurueck ? RobocopySkips.RestoreListFileName : RobocopySkips.ListFileName);
+        // Restoring writes its own list - the one from the backup stays.
+        var list = Path.Combine(BackupPath, skips.IsRestore ? RobocopySkips.RestoreListFileName : RobocopySkips.ListFileName);
         if (skips.Count == 0)
         {
-            // Eine Liste von frueher (gleicher Ordner, "Eigener Ordner" aus) waere jetzt falsch.
-            try { if (File.Exists(liste)) File.Delete(liste); } catch { /* bleibt eben liegen */ }
+            // A list from earlier (same folder, "own folder" off) would now be wrong.
+            try { if (File.Exists(list)) File.Delete(list); } catch { /* then it stays */ }
             return false;
         }
 
-        string? geschrieben = liste;
+        string? written = list;
         try
         {
-            File.WriteAllText(liste, skips.ListText("AppData", DateTime.Now, Loc.Tr), new System.Text.UTF8Encoding(true));
+            File.WriteAllText(list, skips.ListText("AppData", DateTime.Now, Loc.Tr), new System.Text.UTF8Encoding(true));
         }
         catch (Exception ex)
         {
-            geschrieben = null;
-            _log(skips.Zurueck
+            written = null;
+            _log(skips.IsRestore
                 ? Loc.Tr($"[WARNUNG] Die Liste der nicht zurückgeschriebenen AppData-Dateien ließ sich nicht schreiben: {ex.Message}",
                          $"[WARNING] The list of AppData files not restored could not be written: {ex.Message}")
                 : Loc.Tr($"[WARNUNG] Die Liste der nicht gesicherten AppData-Dateien ließ sich nicht schreiben: {ex.Message}",
                          $"[WARNING] The list of AppData files not backed up could not be written: {ex.Message}"));
         }
-        _log(skips.Summary("AppData", geschrieben, Loc.Tr));
+        _log(skips.Summary("AppData", written, Loc.Tr));
 
-        // Bit 16 = robocopy selbst ist gescheitert; dann ist nichts "nur uebersprungen".
+        // Bit 16 = robocopy itself failed; then nothing was "just skipped".
         return skips.AllExpected && skips.OtherErrors == 0 && (code & 16) == 0;
     }
 
@@ -182,48 +183,48 @@ public sealed class BackupService
         _log(Loc.Tr("[INFO] Starte Restore Benutzerprofil...", "[INFO] Starting user profile restore..."));
         var args = ProfileRestoreArgs(backupSourceDir, destDir);
 
-        // Dieselben zwei Schalter wirken auch hier - sonst waeren sie beim
-        // Wiederherstellen wirkungslos: robocopy kopiert mit /E den ganzen
-        // Sicherungsordner. Enthielt die Sicherung AppData, landete es ohne
-        // diese Ausschluesse auch dann auf der Platte, wenn der Haken
-        // ausdruecklich NICHT gesetzt ist - und die Rueckfrage davor waere
-        // eine leere Geste.
+        // The same two switches apply here - otherwise they would have no effect
+        // on restore: robocopy copies the whole backup folder with /E. If the
+        // backup contained AppData, it would land on disk without these excludes
+        // even when the box is explicitly NOT checked - and the confirmation
+        // before it would be an empty gesture.
         //
-        // Ausgeschlossen wird relativ zum SICHERUNGSORDNER, nicht zum Profil:
-        // /XD vergleicht gegen die Quelle.
+        // Excludes are relative to the BACKUP FOLDER, not to the profile: /XD
+        // compares against the source.
         //
-        // Cloud-Ordner bleiben in diesem Lauf IMMER draussen - auch mit Haken.
-        // Mit Haken folgen sie danach einzeln, aber nicht an ihren alten Platz.
+        // Cloud folders are ALWAYS left out of this run - even when checked.
+        // When checked, they follow one by one afterwards, but not to their old
+        // place.
         foreach (var ex in GetProfileExcludes(backupSourceDir, IncludeAppData, includeCloud: false))
             if (Directory.Exists(ex)) { args.Add("/XD"); args.Add(Quote(ex)); }
 
         RobocopySkips? skips = null;
-        // Laeuft das Tool aus dem Zielprofil heraus (meist vom Desktop), wird
-        // seine Datei nicht ueberschrieben - sie ist gesperrt, und in der
-        // Sicherung liegt meist eine aeltere Fassung.
-        var selbst = ProfileExcludes.LaufendesProgrammInSicherung(destDir, backupSourceDir, Environment.ProcessPath);
-        if (selbst is not null && File.Exists(selbst))
+        // If the tool runs from inside the target profile (usually from the
+        // desktop), its own file is not overwritten - it is locked, and the
+        // backup usually holds an older version.
+        var self = ProfileExcludes.RunningProgramInBackup(destDir, backupSourceDir, Environment.ProcessPath);
+        if (self is not null && File.Exists(self))
         {
-            args.Add("/XF"); args.Add(Quote(selbst));
-            _log(Loc.Tr($"[INFO] Das laufende Windows DaSi Tool wird nicht durch die Fassung aus der Sicherung ersetzt: {Path.GetRelativePath(backupSourceDir, selbst)}",
-                        $"[INFO] The running Windows DaSi Tool is not replaced by the copy from the backup: {Path.GetRelativePath(backupSourceDir, selbst)}"));
+            args.Add("/XF"); args.Add(Quote(self));
+            _log(Loc.Tr($"[INFO] Das laufende Windows DaSi Tool wird nicht durch die Fassung aus der Sicherung ersetzt: {Path.GetRelativePath(backupSourceDir, self)}",
+                        $"[INFO] The running Windows DaSi Tool is not replaced by the copy from the backup: {Path.GetRelativePath(backupSourceDir, self)}"));
         }
 
         if (IncludeAppData)
         {
             _log(Loc.Tr("[INFO] AppData wird mit wiederhergestellt.", "[INFO] AppData is included in the restore."));
             await CloseAppDataProgramsAsync();
-            // Gesperrte Dateien in AppData zusammenfassen - robocopy nennt den
-            // Pfad in der Sicherung, nicht im Profil.
-            skips = new RobocopySkips(Path.Combine(backupSourceDir, "AppData"), zurueck: true);
+            // Summarize locked files in AppData - robocopy names the path in the
+            // backup, not in the profile.
+            skips = new RobocopySkips(Path.Combine(backupSourceDir, "AppData"), isRestore: true);
         }
 
         var code = await _runner.RunRobocopyAsync(string.Join(" ", args), _log, OnFilesProgress, skips);
         if (_cancel.IsCancelled) return;
-        var nurUebersprungen = skips != null && ReportAppDataSkips(skips, code);
+        var skippedOnly = skips != null && ReportAppDataSkips(skips, code);
         if (code < 8)
             _log(Loc.Tr("[ERFOLG] Benutzerprofil wiederhergestellt.", "[SUCCESS] User profile restored."));
-        else if (nurUebersprungen)
+        else if (skippedOnly)
             _log(Loc.Tr("[ERFOLG] Benutzerprofil wiederhergestellt - bis auf die oben genannten gesperrten Dateien in AppData.",
                         "[SUCCESS] User profile restored - except for the locked files in AppData listed above."));
         else
@@ -233,127 +234,127 @@ public sealed class BackupService
     }
 
     /// <summary>
-    /// Schreibt die Cloud-Ordner der Sicherung zurueck - jeden NEBEN seinen
-    /// alten Platz: "OneDrive" landet in "OneDrive_wiederhergestellt".
-    /// Warum, steht bei <see cref="CloudProviders.RestoredFolderName"/>.
+    /// Restores the cloud folders from the backup - each one NEXT TO its old
+    /// place: "OneDrive" goes to "OneDrive_wiederhergestellt". The reason is
+    /// explained at <see cref="CloudProviders.RestoredFolderName"/>.
     /// </summary>
     private async Task RestoreCloudFolders(string backupSourceDir, string destDir)
     {
-        var ordner = CloudProviders.Detect(backupSourceDir);
-        if (ordner.Count == 0)
+        var folder = CloudProviders.Detect(backupSourceDir);
+        if (folder.Count == 0)
         {
             _log(Loc.Tr("[INFO] Die Sicherung enthält keine Cloud-Ordner.", "[INFO] The backup contains no cloud folders."));
             return;
         }
 
-        foreach (var cloud in ordner)
+        foreach (var cloud in folder)
         {
             if (_cancel.IsCancelled) return;
             var name = Path.GetFileName(cloud.Path);
-            var ziel = Path.Combine(destDir, CloudProviders.RestoredFolderName(name));
+            var target = Path.Combine(destDir, CloudProviders.RestoredFolderName(name));
 
-            _log(Loc.Tr($"[INFO] {cloud.Provider}: \"{name}\" wird nach \"{ziel}\" zurückgeschrieben - nicht in den laufenden Cloud-Ordner, damit der Cloud-Client nichts doppelt hochlädt.",
-                        $"[INFO] {cloud.Provider}: \"{name}\" is restored to \"{ziel}\" - not into the live cloud folder, so the cloud client does not upload anything twice."));
-            if (Directory.Exists(ziel))
+            _log(Loc.Tr($"[INFO] {cloud.Provider}: \"{name}\" wird nach \"{target}\" zurückgeschrieben - nicht in den laufenden Cloud-Ordner, damit der Cloud-Client nichts doppelt hochlädt.",
+                        $"[INFO] {cloud.Provider}: \"{name}\" is restored to \"{target}\" - not into the live cloud folder, so the cloud client does not upload anything twice."));
+            if (Directory.Exists(target))
                 _log(Loc.Tr("[INFO] Der Ordner besteht schon (frühere Wiederherstellung) und wird ergänzt.",
                             "[INFO] The folder already exists (earlier restore) and is updated."));
 
-            var args = ProfileRestoreArgs(cloud.Path, ziel);
+            var args = ProfileRestoreArgs(cloud.Path, target);
 
             var code = await _runner.RunRobocopyAsync(string.Join(" ", args), _log, OnFilesProgress);
             if (_cancel.IsCancelled) return;
             _log(code < 8
-                ? Loc.Tr($"[ERFOLG] {cloud.Provider} wiederhergestellt nach: {ziel}", $"[SUCCESS] {cloud.Provider} restored to: {ziel}")
+                ? Loc.Tr($"[ERFOLG] {cloud.Provider} wiederhergestellt nach: {target}", $"[SUCCESS] {cloud.Provider} restored to: {target}")
                 : Loc.Tr($"[FEHLER] {cloud.Provider}: Robocopy Fehlercode {code}", $"[ERROR] {cloud.Provider}: Robocopy error code {code}"));
         }
     }
 
-    // ------------------------------------------------------------ AppData / Cloud ohne Profil
+    // ------------------------------------------------------------ AppData / cloud without the profile
     //
-    // AppData und Cloud-Ordner lassen sich auch einzeln sichern, ohne den Rest
-    // des Profils. Sie landen an DERSELBEN Stelle wie bei der Profilsicherung
-    // (Benutzerprofil\AppData, Benutzerprofil\<Cloud-Ordner>) - so findet jede
-    // spaetere Wiederherstellung sie, egal auf welchem Weg gesichert wurde.
+    // AppData and cloud folders can also be backed up on their own, without
+    // the rest of the profile. They land in THE SAME place as with the profile
+    // backup (Benutzerprofil\AppData, Benutzerprofil\<cloud folder>) - so any
+    // later restore finds them, no matter how they were backed up.
 
-    /// <summary>Gemeinsame robocopy-Schalter fuer das Sichern aus dem Profil.</summary>
-    private List<string> ProfileBackupArgs(string quelle, string ziel)
+    /// <summary>Common robocopy switches for backing up from the profile.</summary>
+    private List<string> ProfileBackupArgs(string source, string target)
     {
-        var args = new List<string> { Quote(quelle), Quote(ziel) };
+        var args = new List<string> { Quote(source), Quote(target) };
         args.AddRange(ProfileExcludes.BackupSwitches());
         if (_cancel.FastMode) args.AddRange(new[] { "/NP", "/NDL" });
         return args;
     }
 
-    /// <summary>Gemeinsame robocopy-Schalter fuer das Zurueckschreiben ins Profil.</summary>
-    private List<string> ProfileRestoreArgs(string quelle, string ziel)
+    /// <summary>Common robocopy switches for restoring into the profile.</summary>
+    private List<string> ProfileRestoreArgs(string source, string target)
     {
-        var args = new List<string> { Quote(quelle), Quote(ziel) };
+        var args = new List<string> { Quote(source), Quote(target) };
         args.AddRange(ProfileExcludes.RestoreSwitches());
         if (_cancel.FastMode) args.AddRange(new[] { "/NP", "/NDL" });
         return args;
     }
 
-    /// <summary>Sichert nur AppData - die Zwischenspeicher bleiben wie immer draussen.</summary>
+    /// <summary>Backs up only AppData - the caches stay out as always.</summary>
     public async Task BackupAppDataOnly()
     {
-        var quelle = Path.Combine(SourcePath, "AppData");
-        if (!Directory.Exists(quelle))
+        var source = Path.Combine(SourcePath, "AppData");
+        if (!Directory.Exists(source))
         {
-            _log(Loc.Tr($"[FEHLER] AppData nicht gefunden: {quelle}", $"[ERROR] AppData not found: {quelle}"));
+            _log(Loc.Tr($"[FEHLER] AppData nicht gefunden: {source}", $"[ERROR] AppData not found: {source}"));
             return;
         }
-        var ziel = Path.Combine(BackupPath, "Benutzerprofil", "AppData");
-        if (ProfileExcludes.IsInside(ziel, quelle))
+        var target = Path.Combine(BackupPath, "Benutzerprofil", "AppData");
+        if (ProfileExcludes.IsInside(target, source))
         {
             _log(Loc.Tr("[FEHLER] Ziel liegt im Quellverzeichnis. Abbruch.", "[ERROR] Target is inside the source directory. Aborting."));
             return;
         }
 
-        var args = ProfileBackupArgs(quelle, ziel);
-        // Dieselbe Liste wie bei der Profilsicherung, davon nur, was in AppData liegt.
+        var args = ProfileBackupArgs(source, target);
+        // The same list as for the profile backup, only the part inside AppData.
         foreach (var ex in ProfileExcludes.Build(SourcePath, includeAppData: true, includeCloud: true))
-            if (ProfileExcludes.IsInside(ex, quelle) && Directory.Exists(ex)) { args.Add("/XD"); args.Add(Quote(ex)); }
+            if (ProfileExcludes.IsInside(ex, source) && Directory.Exists(ex)) { args.Add("/XD"); args.Add(Quote(ex)); }
 
         _log(Loc.Tr("[INFO] Sichere AppData (ohne den Rest des Profils, Zwischenspeicher bleiben ausgenommen)...",
                     "[INFO] Backing up AppData (without the rest of the profile, caches remain excluded)..."));
-        var skips = new RobocopySkips(quelle);
+        var skips = new RobocopySkips(source);
         var code = await _runner.RunRobocopyAsync(string.Join(" ", args), _log, OnFilesProgress, skips);
         if (_cancel.IsCancelled) return;
-        var nurUebersprungen = ReportAppDataSkips(skips, code);
+        var skippedOnly = ReportAppDataSkips(skips, code);
         if (code < 8)
             _log(Loc.Tr("[ERFOLG] AppData gesichert.", "[SUCCESS] AppData backed up."));
-        else if (nurUebersprungen)
+        else if (skippedOnly)
             _log(Loc.Tr("[ERFOLG] AppData gesichert - bis auf die oben genannten gesperrten bzw. verschwundenen Dateien.",
                         "[SUCCESS] AppData backed up - except for the locked or vanished files listed above."));
         else
             _log(Loc.Tr($"[FEHLER] AppData: Robocopy Fehlercode {code}", $"[ERROR] AppData: Robocopy error code {code}"));
     }
 
-    /// <summary>Sichert nur die erkannten Cloud-Ordner, jeden fuer sich.</summary>
+    /// <summary>Backs up only the detected cloud folders, each on its own.</summary>
     public async Task BackupCloudOnly()
     {
-        var ordner = CloudProviders.Detect(SourcePath);
-        if (ordner.Count == 0)
+        var folder = CloudProviders.Detect(SourcePath);
+        if (folder.Count == 0)
         {
             _log(Loc.Tr("[WARNUNG] Im Profil wurde kein Cloud-Ordner gefunden - nichts zu sichern.",
                         "[WARNING] No cloud folder was found in the profile - nothing to back up."));
             return;
         }
-        _log(Loc.Tr($"[INFO] Sichere Cloud-Ordner (ohne den Rest des Profils): {CloudProviders.Summarize(ordner)}",
-                    $"[INFO] Backing up cloud folders (without the rest of the profile): {CloudProviders.Summarize(ordner)}"));
+        _log(Loc.Tr($"[INFO] Sichere Cloud-Ordner (ohne den Rest des Profils): {CloudProviders.Summarize(folder)}",
+                    $"[INFO] Backing up cloud folders (without the rest of the profile): {CloudProviders.Summarize(folder)}"));
 
-        foreach (var cloud in ordner)
+        foreach (var cloud in folder)
         {
             if (_cancel.IsCancelled) return;
             var name = Path.GetFileName(cloud.Path);
-            var ziel = Path.Combine(BackupPath, "Benutzerprofil", name);
-            if (ProfileExcludes.IsInside(ziel, cloud.Path))
+            var target = Path.Combine(BackupPath, "Benutzerprofil", name);
+            if (ProfileExcludes.IsInside(target, cloud.Path))
             {
                 _log(Loc.Tr($"[FEHLER] {cloud.Provider}: Ziel liegt im Cloud-Ordner selbst. Übersprungen.",
                             $"[ERROR] {cloud.Provider}: target is inside the cloud folder itself. Skipped."));
                 continue;
             }
-            var code = await _runner.RunRobocopyAsync(string.Join(" ", ProfileBackupArgs(cloud.Path, ziel)), _log, OnFilesProgress);
+            var code = await _runner.RunRobocopyAsync(string.Join(" ", ProfileBackupArgs(cloud.Path, target)), _log, OnFilesProgress);
             if (_cancel.IsCancelled) return;
             _log(code < 8
                 ? Loc.Tr($"[ERFOLG] {cloud.Provider} gesichert: \"{name}\"", $"[SUCCESS] {cloud.Provider} backed up: \"{name}\"")
@@ -361,34 +362,34 @@ public sealed class BackupService
         }
     }
 
-    /// <summary>Schreibt nur AppData zurueck - aus der Sicherung, wie auch immer sie entstand.</summary>
+    /// <summary>Restores only AppData - from the backup, however it was created.</summary>
     public async Task RestoreAppDataOnly()
     {
-        var quelle = Path.Combine(BackupPath, "Benutzerprofil", "AppData");
-        if (!Directory.Exists(quelle))
+        var source = Path.Combine(BackupPath, "Benutzerprofil", "AppData");
+        if (!Directory.Exists(source))
         {
-            _log(Loc.Tr($"[FEHLER] In der Sicherung liegt kein AppData: {quelle}", $"[ERROR] The backup contains no AppData: {quelle}"));
+            _log(Loc.Tr($"[FEHLER] In der Sicherung liegt kein AppData: {source}", $"[ERROR] The backup contains no AppData: {source}"));
             return;
         }
-        var ziel = Path.Combine(SourcePath, "AppData");
+        var target = Path.Combine(SourcePath, "AppData");
         _log(Loc.Tr("[INFO] Schreibe AppData zurück (ohne den Rest des Profils)...",
                     "[INFO] Restoring AppData (without the rest of the profile)..."));
         await CloseAppDataProgramsAsync();
 
-        var args = ProfileRestoreArgs(quelle, ziel);
-        // Dieselben Ausschluesse wie beim Profil: Zwischenspeicher und der
-        // rechnergebundene Zustand von winget und Windows-Shell - auch dann,
-        // wenn eine aeltere Sicherung sie noch enthaelt.
+        var args = ProfileRestoreArgs(source, target);
+        // The same excludes as for the profile: caches and the machine-bound
+        // state of winget and the Windows shell - even if an older backup still
+        // contains them.
         foreach (var ex in ProfileExcludes.Build(Path.Combine(BackupPath, "Benutzerprofil"), includeAppData: true, includeCloud: true))
-            if (ProfileExcludes.IsInside(ex, quelle) && Directory.Exists(ex)) { args.Add("/XD"); args.Add(Quote(ex)); }
+            if (ProfileExcludes.IsInside(ex, source) && Directory.Exists(ex)) { args.Add("/XD"); args.Add(Quote(ex)); }
 
-        var skips = new RobocopySkips(quelle, zurueck: true);
+        var skips = new RobocopySkips(source, isRestore: true);
         var code = await _runner.RunRobocopyAsync(string.Join(" ", args), _log, OnFilesProgress, skips);
         if (_cancel.IsCancelled) return;
-        var nurUebersprungen = ReportAppDataSkips(skips, code);
+        var skippedOnly = ReportAppDataSkips(skips, code);
         if (code < 8)
             _log(Loc.Tr("[ERFOLG] AppData wiederhergestellt.", "[SUCCESS] AppData restored."));
-        else if (nurUebersprungen)
+        else if (skippedOnly)
             _log(Loc.Tr("[ERFOLG] AppData wiederhergestellt - bis auf die oben genannten gesperrten Dateien.",
                         "[SUCCESS] AppData restored - except for the locked files listed above."));
         else
@@ -396,79 +397,79 @@ public sealed class BackupService
     }
 
     /// <summary>
-    /// Schliesst vor dem Zurueckschreiben von AppData die Browser und
-    /// Mailprogramme aus dem Katalog, soweit sie laufen.
+    /// Before restoring AppData, closes the browsers and mail programs from
+    /// the catalog that are running.
     ///
-    /// Edge laeuft nach der Anmeldung meist unsichtbar im Hintergrund weiter
-    /// ("Startboost"). Seine Dateien sind dann gesperrt: Ein Teil des Profils
-    /// kam aus der Sicherung, der Rest blieb der alte - und jede gesperrte
-    /// Datei stand mit drei Zeilen im Protokoll. Genauso wird bei den
-    /// einzelnen Browser-Kacheln schon immer verfahren.
+    /// After sign-in, Edge usually keeps running invisibly in the background
+    /// ("startup boost"). Its files are locked then: part of the profile came
+    /// from the backup, the rest stayed the old one - and every locked file
+    /// took three lines in the log. The single browser items have always
+    /// worked this way.
     /// </summary>
     private async Task CloseAppDataProgramsAsync()
     {
         if (!OperatingSystem.IsWindows()) return;
-        var programme = AppCatalog.Programme.Select(a => (a.Name, a.Prozess))
-                                  .Append(("Opera", AppCatalog.Opera.Prozess));
-        var geschlossen = new List<(string Name, string Prozess)>();
-        foreach (var (name, prozess) in programme)
+        var programs = AppCatalog.Programs.Select(a => (a.Name, a.ProcessName))
+                                  .Append(("Opera", AppCatalog.Opera.ProcessName));
+        var closed = new List<(string Name, string Process)>();
+        foreach (var (name, process) in programs)
         {
-            bool laeuft;
+            bool running;
             try
             {
-                var liste = System.Diagnostics.Process.GetProcessesByName(prozess);
-                laeuft = liste.Length > 0;
-                foreach (var pr in liste) pr.Dispose();
+                var list = System.Diagnostics.Process.GetProcessesByName(process);
+                running = list.Length > 0;
+                foreach (var pr in list) pr.Dispose();
             }
             catch { continue; }
-            if (!laeuft) continue;
-            geschlossen.Add((name, prozess));
+            if (!running) continue;
+            closed.Add((name, process));
         }
-        if (geschlossen.Count == 0) return;
-        _log(Loc.Tr($"[INFO] Vor dem Zurückschreiben von AppData geschlossen: {string.Join(", ", geschlossen.Select(g => g.Name))} - sonst wären ihre Dateien gesperrt.",
-                    $"[INFO] Closed before restoring AppData: {string.Join(", ", geschlossen.Select(g => g.Name))} - otherwise their files would be locked."));
-        await BeendenUndWarten(TimeSpan.FromSeconds(20), geschlossen.Select(g => g.Prozess).ToArray());
+        if (closed.Count == 0) return;
+        _log(Loc.Tr($"[INFO] Vor dem Zurückschreiben von AppData geschlossen: {string.Join(", ", closed.Select(g => g.Name))} - sonst wären ihre Dateien gesperrt.",
+                    $"[INFO] Closed before restoring AppData: {string.Join(", ", closed.Select(g => g.Name))} - otherwise their files would be locked."));
+        await KillAndWait(TimeSpan.FromSeconds(20), closed.Select(g => g.Process).ToArray());
     }
 
-    /// <summary>Schreibt nur die Cloud-Ordner zurueck - wie immer neben das Original.</summary>
+    /// <summary>Restores only the cloud folders - as always, next to the original.</summary>
     public async Task RestoreCloudOnly()
     {
-        var sicherung = Path.Combine(BackupPath, "Benutzerprofil");
-        if (!Directory.Exists(sicherung))
+        var backup = Path.Combine(BackupPath, "Benutzerprofil");
+        if (!Directory.Exists(backup))
         {
             _log(Loc.Tr("[FEHLER] Backup-Ordner nicht gefunden.", "[ERROR] Backup folder not found."));
             return;
         }
-        await RestoreCloudFolders(sicherung, SourcePath);
+        await RestoreCloudFolders(backup, SourcePath);
     }
 
-    // ------------------------------------------------------------ Browser-Profile
+    // ------------------------------------------------------------ Browser profiles
 
-    /// <summary>Sichert das Profil eines Programms aus dem Katalog (Firefox, Edge, Chrome, Brave, Thunderbird).</summary>
-    public async Task BackupAppProfile(AppEintrag app)
+    /// <summary>Backs up the profile of a catalog program (Firefox, Edge, Chrome, Brave, Thunderbird).</summary>
+    public async Task BackupAppProfile(AppEntry app)
     {
-        var quelle = AppCatalog.Pfad(SourcePath, app.ProfilRel);
-        if (!Directory.Exists(quelle)) { _log(Loc.Tr($"[FEHLER] Pfad nicht gefunden: {quelle}", $"[ERROR] Path not found: {quelle}")); return; }
+        var source = AppCatalog.PathIn(SourcePath, app.ProfileRel);
+        if (!Directory.Exists(source)) { _log(Loc.Tr($"[FEHLER] Pfad nicht gefunden: {source}", $"[ERROR] Path not found: {source}")); return; }
 
-        if (!await ProgrammSchliessen(app.Name, false, app.Prozess))
+        if (!await CloseProgram(app.Name, false, app.ProcessName))
             _log(Loc.Tr($"[WARNUNG] {app.Name} läuft noch - gesichert wird trotzdem, einzelne Dateien können aber unvollständig sein.",
                         $"[WARNING] {app.Name} is still running - backing up anyway, but individual files may be incomplete."));
 
-        await MirrorAppProfile(app.Name, quelle, Path.Combine(BackupPath, app.BackupOrdner), app.Chromium ? ChromiumCacheExcludes : null);
-        if (app.Punkt == Punkt.Thunderbird && !_cancel.IsCancelled) await ThunderbirdExternSichern(app.Name, quelle);
+        await MirrorAppProfile(app.Name, source, Path.Combine(BackupPath, app.BackupFolder), app.Chromium ? ChromiumCacheExcludes : null);
+        if (app.Item == BackupItem.Thunderbird && !_cancel.IsCancelled) await BackupThunderbirdExternal(app.Name, source);
     }
 
-    /// <summary>Schreibt das Profil eines Programms aus dem Katalog zurueck - vorher wird es bei Bedarf installiert.</summary>
-    public async Task RestoreAppProfile(AppEintrag app)
+    /// <summary>Restores the profile of a catalog program - installing the program first if needed.</summary>
+    public async Task RestoreAppProfile(AppEntry app)
     {
-        var mozilla = MozillaProfile.Programm(app);
-        var frisch = await InstallApp(app.Name, app.Prozess + ".exe", app.WingetId,
-            mozilla is { } m ? () => MozillaInstallationenHier(m.Exe, m.Ordner).Count > 0 : null);
+        var mozilla = MozillaProfile.ProgramOf(app);
+        var freshInstall = await InstallApp(app.Name, app.ProcessName + ".exe", app.WingetId,
+            mozilla is { } m ? () => MozillaInstallationsHere(m.Exe, m.Folder).Count > 0 : null);
 
-        var quelle = Path.Combine(BackupPath, app.BackupOrdner);
-        if (!Directory.Exists(quelle)) { _log(Loc.Tr($"[FEHLER] {app.Name} Backup nicht gefunden.", $"[ERROR] {app.Name} backup not found.")); return; }
+        var source = Path.Combine(BackupPath, app.BackupFolder);
+        if (!Directory.Exists(source)) { _log(Loc.Tr($"[FEHLER] {app.Name} Backup nicht gefunden.", $"[ERROR] {app.Name} backup not found.")); return; }
 
-        if (!await ProgrammSchliessen(app.Name, frisch, app.Prozess))
+        if (!await CloseProgram(app.Name, freshInstall, app.ProcessName))
         {
             _log(Loc.Tr($"[FEHLER] {app.Name} läuft noch und ließ sich nicht beenden - das Profil wird NICHT zurückgeschrieben, sonst überschriebe {app.Name} es beim Beenden wieder. "
                         + $"Bitte {app.Name} vollständig schließen (auch im Infobereich) und den Punkt erneut ausführen.",
@@ -477,314 +478,328 @@ public sealed class BackupService
             return;
         }
 
-        var ziel = AppCatalog.Pfad(SourcePath, app.ProfilRel);
-        if (await RestoreAppDir(app.Name, quelle, ziel, app.Prozess) && MozillaProfile.Programm(app) is { } moz)
+        var target = AppCatalog.PathIn(SourcePath, app.ProfileRel);
+        if (await RestoreAppDir(app.Name, source, target, app.ProcessName) && MozillaProfile.ProgramOf(app) is { } moz)
         {
-            MozillaPfadeUmstellen(app.Name, ziel);
-            if (app.Punkt == Punkt.Thunderbird) await ThunderbirdExternZurueck(app.Name, ziel);
-            MozillaStandardprofil(app.Name, ziel, moz.Exe, moz.Ordner);
+            RewriteMozillaPaths(app.Name, target);
+            if (app.Item == BackupItem.Thunderbird) await RestoreThunderbirdExternal(app.Name, target);
+            SetMozillaDefaultProfile(app.Name, target, moz.Exe, moz.Folder);
         }
     }
 
-    // ------------------------------------------------------------ Firefox/Thunderbird: was ein Profil an den PC bindet
+    // ------------------------------------------------------------ Firefox/Thunderbird: what ties a profile to the PC
 
     /// <summary>
-    /// Pfade des alten Benutzers in prefs.js (Mailordner, Download-Ordner,
-    /// Seiten aus dem Profil) auf das gewaehlte Profil umstellen - wie
-    /// MozBackup, das beim Zurueckschreiben die Mailordner in prefs.js anpasst.
+    /// Rewrites the old user's paths in prefs.js (mail folders, download
+    /// folder, pages from the profile) to the selected profile - like
+    /// MozBackup, which adjusts the mail folders in prefs.js on restore.
     /// </summary>
-    private void MozillaPfadeUmstellen(string name, string datenOrdner)
+    private void RewriteMozillaPaths(string name, string dataFolder)
     {
-        foreach (var profil in MozillaProfile.Profilordner(datenOrdner))
+        foreach (var profile in MozillaProfile.ProfileFolders(dataFolder))
         {
             try
             {
-                var alt = MozillaProfile.AlterBenutzerordner(profil);
-                if (alt is null || ProfileExcludes.SameFolder(alt, SourcePath)) continue;
-                var n = MozillaProfile.PfadeUmstellen(profil, alt, SourcePath);
+                var old = MozillaProfile.OldUserFolder(profile);
+                if (old is null || ProfileExcludes.SameFolder(old, SourcePath)) continue;
+                var n = MozillaProfile.RewritePaths(profile, old, SourcePath);
                 if (n > 0)
-                    _log(Loc.Tr($"[INFO] {name}: {n} Einstellungen in {Path.GetFileName(profil)}\\prefs.js zeigten auf den Benutzerordner des alten PCs ({alt}) - umgestellt auf {SourcePath}.",
-                                $"[INFO] {name}: {n} settings in {Path.GetFileName(profil)}\\prefs.js pointed to the old PC's user folder ({alt}) - changed to {SourcePath}."));
+                    _log(Loc.Tr($"[INFO] {name}: {n} Einstellungen in {Path.GetFileName(profile)}\\prefs.js zeigten auf den Benutzerordner des alten PCs ({old}) - umgestellt auf {SourcePath}.",
+                                $"[INFO] {name}: {n} settings in {Path.GetFileName(profile)}\\prefs.js pointed to the old PC's user folder ({old}) - changed to {SourcePath}."));
             }
             catch (Exception ex)
             {
-                _log(Loc.Tr($"[WARNUNG] {name}: Pfade in {Path.GetFileName(profil)}\\prefs.js ließen sich nicht umstellen ({ex.Message}).",
-                            $"[WARNING] {name}: paths in {Path.GetFileName(profil)}\\prefs.js could not be changed ({ex.Message})."));
+                _log(Loc.Tr($"[WARNUNG] {name}: Pfade in {Path.GetFileName(profile)}\\prefs.js ließen sich nicht umstellen ({ex.Message}).",
+                            $"[WARNING] {name}: paths in {Path.GetFileName(profile)}\\prefs.js could not be changed ({ex.Message})."));
             }
         }
     }
 
     /// <summary>
-    /// Lehnt Firefox/Thunderbird das Profil ab, weil es zuletzt mit einer
-    /// neueren Hauptversion lief? Dann legen sie ein neues, leeres Profil an
-    /// ("Sie haben eine aeltere Version gestartet"). Typisch: hier liegt ESR
-    /// statt der normalen Fassung, oder winget liefert die neue Hauptversion
-    /// erst Tage nach dem Update auf dem alten PC. Firefox vergleicht dabei nur
-    /// die Hauptversion (146.0.1 gegen 146.0 ist kein Problem - in der CI mit
-    /// dem echten Firefox geprueft). Zuruecksetzen hilft nicht: Die Daten liegen
-    /// dann womoeglich in einem neueren Format vor, Firefox legte etwa die
-    /// Lesezeichen neu an. Also: melden, mit Abhilfe.
+    /// Will Firefox/Thunderbird reject the profile because it last ran with a
+    /// newer major version? Then they create a new, empty profile ("You have
+    /// launched an older version"). Typical causes: ESR is installed here
+    /// instead of the regular edition, or winget delivers the new major version
+    /// only days after the update on the old PC. Firefox only compares the
+    /// major version (146.0.1 against 146.0 is fine - verified in CI with the
+    /// real Firefox). Resetting does not help: the data may already be in a
+    /// newer format, e.g. Firefox recreated the bookmarks. So: report it, with
+    /// a remedy.
     /// </summary>
-    private void MozillaFassungPruefen(string name, string profilOrdner, IEnumerable<string> installationen)
+    private void CheckMozillaVersion(string name, string profileFolder, IEnumerable<string> installations)
     {
-        if (MozillaProfile.ProfilFassung(profilOrdner) is not { } profil) return;
-        var hier = installationen.Select(MozillaProfile.InstallierteFassung).OfType<(string Version, string BuildId)>().ToList();
-        if (hier.Count == 0 || hier.Any(i => MozillaProfile.Vergleichen(profil, i) != MozillaProfile.Abstand.VielNeuer)) return;
-        var fassungen = string.Join(", ", hier.Select(i => i.Version));
-        _log(Loc.Tr($"[FEHLER] {name}: Das Profil lief zuletzt mit {profil.Version}, hier ist erst {fassungen} installiert. {name} lehnt ein Profil einer neueren Hauptversion ab und legt ein neues, leeres an. "
+        if (MozillaProfile.ProfileVersion(profileFolder) is not { } profile) return;
+        var here = installations.Select(MozillaProfile.InstalledVersion).OfType<(string Version, string BuildId)>().ToList();
+        if (here.Count == 0 || here.Any(i => MozillaProfile.Compare(profile, i) != MozillaProfile.VersionGap.MuchNewer)) return;
+        var editions = string.Join(", ", here.Select(i => i.Version));
+        _log(Loc.Tr($"[FEHLER] {name}: Das Profil lief zuletzt mit {profile.Version}, hier ist erst {editions} installiert. {name} lehnt ein Profil einer neueren Hauptversion ab und legt ein neues, leeres an. "
                     + $"Bitte {name} aktualisieren (Hilfe > Über {name}, oder winget upgrade) - danach nimmt es das Profil.",
-                    $"[ERROR] {name}: the profile last ran with {profil.Version}, only {fassungen} is installed here. {name} refuses a profile of a newer major version and creates a new, empty one. "
+                    $"[ERROR] {name}: the profile last ran with {profile.Version}, only {editions} is installed here. {name} refuses a profile of a newer major version and creates a new, empty one. "
                     + $"Please update {name} (Help > About {name}, or winget upgrade) - then it takes the profile."));
     }
 
-    /// <summary>Thunderbird-Konten, deren Mails ausserhalb des Profils liegen: in der Sicherung und beim Zurueckschreiben.</summary>
-    public const string ThunderbirdExternOrdner = "Thunderbird-Extern";
+    /// <summary>Thunderbird accounts whose mail lives outside the profile: in the backup and on restore.</summary>
+    public const string ThunderbirdExternalFolder = "Thunderbird-Extern";
 
-    private sealed class ExterneSicherung
+    /// <remarks>
+    /// The JSON names are the German names of version 1.2.8 and older - backups
+    /// written by any version stay readable, and older versions read new ones.
+    /// </remarks>
+    internal sealed class ExternalMailBackup
     {
-        public string Benutzerordner { get; set; } = "";
-        public List<ExternesPostfach> Postfaecher { get; set; } = new();
+        [JsonPropertyName("Benutzerordner")] public string UserFolder { get; set; } = "";
+        [JsonPropertyName("Postfaecher")] public List<ExternalMailbox> Mailboxes { get; set; } = new();
     }
 
-    private sealed class ExternesPostfach
+    /// <summary>The list of mail folders outside the profile, in the backup folder <see cref="ThunderbirdExternalFolder"/>.</summary>
+    internal const string ExternalMailFile = "Postfaecher.json";
+
+    /// <summary>Writes the list the way every version so far wrote it - older and newer versions read the same file.</summary>
+    internal static string SerializeExternalMail(ExternalMailBackup list)
+        => System.Text.Json.JsonSerializer.Serialize(list, new System.Text.Json.JsonSerializerOptions { WriteIndented = true });
+
+    internal static ExternalMailBackup? DeserializeExternalMail(string json)
+        => System.Text.Json.JsonSerializer.Deserialize<ExternalMailBackup>(json);
+
+    internal sealed class ExternalMailbox
     {
-        /// <summary>Profilordner relativ zum Datenordner ("Profiles\\abcd.default").</summary>
-        public string Profil { get; set; } = "";
+        /// <summary>Profile folder relative to the data folder ("Profiles\\abcd.default").</summary>
+        [JsonPropertyName("Profil")] public string Profile { get; set; } = "";
         public string Server { get; set; } = "";
-        public string Ordner { get; set; } = "";
-        /// <summary>Unterordner in Thunderbird-Extern.</summary>
-        public string Sicherung { get; set; } = "";
+        [JsonPropertyName("Ordner")] public string Folder { get; set; } = "";
+        /// <summary>Subfolder in Thunderbird-Extern.</summary>
+        [JsonPropertyName("Sicherung")] public string BackupSubfolder { get; set; } = "";
     }
 
     /// <summary>
-    /// Sichert die Mails von Konten, deren Ordner Thunderbird ausserhalb des
-    /// Profils fuehrt (Konten-Einstellungen > Server-Einstellungen > Lokaler
-    /// Ordner, etwa D:\\Mail). Bisher fehlten sie in der Sicherung - MozBackup
-    /// sichert sie mit. Liegen sie im Benutzerprofil, sichert sie schon der
-    /// Punkt Benutzerprofil.
+    /// Backs up the mail of accounts whose folder Thunderbird keeps outside
+    /// the profile (Account Settings > Server Settings > Local Directory, e.g.
+    /// D:\\Mail). Such mail used to be missing from the backup - MozBackup
+    /// includes it. If it lives inside the user profile, the user profile item
+    /// already backs it up.
     /// </summary>
-    private async Task ThunderbirdExternSichern(string name, string datenOrdner)
+    private async Task BackupThunderbirdExternal(string name, string dataFolder)
     {
-        var liste = new ExterneSicherung { Benutzerordner = SourcePath };
-        var ablage = Path.Combine(BackupPath, ThunderbirdExternOrdner);
-        foreach (var profil in MozillaProfile.Profilordner(datenOrdner))
+        var list = new ExternalMailBackup { UserFolder = SourcePath };
+        var keepFolder = Path.Combine(BackupPath, ThunderbirdExternalFolder);
+        foreach (var profile in MozillaProfile.ProfileFolders(dataFolder))
         {
-            foreach (var p in MozillaProfile.PostfaecherAusserhalb(profil))
+            foreach (var p in MozillaProfile.MailFoldersOutside(profile))
             {
                 if (_cancel.IsCancelled) return;
-                if (ProfileExcludes.IsInside(p.Ordner, SourcePath))
+                if (ProfileExcludes.IsInside(p.Folder, SourcePath))
                 {
-                    _log(Loc.Tr($"[INFO] {name}: Die Mails von {p.Server} liegen außerhalb des Thunderbird-Profils, aber im Benutzerprofil ({p.Ordner}) - sie kommen mit dem Punkt \"Windows Benutzerprofil\" in die Sicherung.",
-                                $"[INFO] {name}: the mail of {p.Server} is outside the Thunderbird profile but inside the user profile ({p.Ordner}) - it is backed up with \"Windows user profile\"."));
+                    _log(Loc.Tr($"[INFO] {name}: Die Mails von {p.Server} liegen außerhalb des Thunderbird-Profils, aber im Benutzerprofil ({p.Folder}) - sie kommen mit dem Punkt \"Windows Benutzerprofil\" in die Sicherung.",
+                                $"[INFO] {name}: the mail of {p.Server} is outside the Thunderbird profile but inside the user profile ({p.Folder}) - it is backed up with \"Windows user profile\"."));
                     continue;
                 }
-                if (!Directory.Exists(p.Ordner))
+                if (!Directory.Exists(p.Folder))
                 {
-                    _log(Loc.Tr($"[WARNUNG] {name}: Der Mailordner von {p.Server} fehlt: {p.Ordner}",
-                                $"[WARNING] {name}: the mail folder of {p.Server} is missing: {p.Ordner}"));
+                    _log(Loc.Tr($"[WARNUNG] {name}: Der Mailordner von {p.Server} fehlt: {p.Folder}",
+                                $"[WARNING] {name}: the mail folder of {p.Server} is missing: {p.Folder}"));
                     continue;
                 }
-                var unter = $"{liste.Postfaecher.Count + 1}_{p.Server}";
-                var args = new List<string> { Quote(p.Ordner), Quote(Path.Combine(ablage, unter)), "/MIR", "/R:1", "/W:1", "/MT:32" };
+                var subfolder = $"{list.Mailboxes.Count + 1}_{p.Server}";
+                var args = new List<string> { Quote(p.Folder), Quote(Path.Combine(keepFolder, subfolder)), "/MIR", "/R:1", "/W:1", "/MT:32" };
                 if (_cancel.FastMode) args.AddRange(new[] { "/NP", "/NDL" });
                 var code = await _runner.RunRobocopyAsync(string.Join(" ", args), _log, OnFilesProgress);
                 if (code >= 8)
                 {
-                    _log(Loc.Tr($"[FEHLER] {name}: Die Mails von {p.Server} ({p.Ordner}) ließen sich nicht sichern: ExitCode {code}",
-                                $"[ERROR] {name}: the mail of {p.Server} ({p.Ordner}) could not be backed up: ExitCode {code}"));
+                    _log(Loc.Tr($"[FEHLER] {name}: Die Mails von {p.Server} ({p.Folder}) ließen sich nicht sichern: ExitCode {code}",
+                                $"[ERROR] {name}: the mail of {p.Server} ({p.Folder}) could not be backed up: ExitCode {code}"));
                     continue;
                 }
-                liste.Postfaecher.Add(new ExternesPostfach { Profil = Path.GetRelativePath(datenOrdner, profil), Server = p.Server, Ordner = p.Ordner, Sicherung = unter });
-                _log(Loc.Tr($"[ERFOLG] {name}: Mails von {p.Server} außerhalb des Profils gesichert ({p.Ordner}).",
-                            $"[SUCCESS] {name}: mail of {p.Server} outside the profile backed up ({p.Ordner})."));
+                list.Mailboxes.Add(new ExternalMailbox { Profile = Path.GetRelativePath(dataFolder, profile), Server = p.Server, Folder = p.Folder, BackupSubfolder = subfolder });
+                _log(Loc.Tr($"[ERFOLG] {name}: Mails von {p.Server} außerhalb des Profils gesichert ({p.Folder}).",
+                            $"[SUCCESS] {name}: mail of {p.Server} outside the profile backed up ({p.Folder})."));
             }
         }
-        if (liste.Postfaecher.Count > 0)
+        if (list.Mailboxes.Count > 0)
         {
-            Directory.CreateDirectory(ablage);
-            File.WriteAllText(Path.Combine(ablage, "Postfaecher.json"), System.Text.Json.JsonSerializer.Serialize(liste, new System.Text.Json.JsonSerializerOptions { WriteIndented = true }));
+            Directory.CreateDirectory(keepFolder);
+            File.WriteAllText(Path.Combine(keepFolder, ExternalMailFile), SerializeExternalMail(list));
         }
     }
 
     /// <summary>
-    /// Schreibt die Mails von Konten ausserhalb des Profils zurueck: an ihren
-    /// alten Ort (im Benutzerordner des alten PCs: in den des gewaehlten
-    /// Profils), oder - gibt es das Laufwerk hier nicht - in den Profilordner;
-    /// prefs.js wird dann angepasst.
+    /// Restores the mail of accounts outside the profile: to its old place
+    /// (inside the old PC's user folder: into the selected profile's), or - if
+    /// that drive does not exist here - into the profile folder; prefs.js is
+    /// then adjusted.
     /// </summary>
-    private async Task ThunderbirdExternZurueck(string name, string datenOrdner)
+    private async Task RestoreThunderbirdExternal(string name, string dataFolder)
     {
-        var datei = Path.Combine(BackupPath, ThunderbirdExternOrdner, "Postfaecher.json");
-        if (!File.Exists(datei)) return;
-        ExterneSicherung? liste;
-        try { liste = System.Text.Json.JsonSerializer.Deserialize<ExterneSicherung>(File.ReadAllText(datei)); }
+        var file = Path.Combine(BackupPath, ThunderbirdExternalFolder, ExternalMailFile);
+        if (!File.Exists(file)) return;
+        ExternalMailBackup? list;
+        try { list = DeserializeExternalMail(File.ReadAllText(file)); }
         catch (Exception ex)
         {
             _log(Loc.Tr($"[FEHLER] {name}: Die Liste der Mailordner außerhalb des Profils ist unlesbar ({ex.Message}).",
                         $"[ERROR] {name}: the list of mail folders outside the profile is unreadable ({ex.Message})."));
             return;
         }
-        foreach (var p in liste?.Postfaecher ?? new List<ExternesPostfach>())
+        foreach (var p in list?.Mailboxes ?? new List<ExternalMailbox>())
         {
             if (_cancel.IsCancelled) return;
-            var profil = Path.Combine(datenOrdner, p.Profil);
-            var ziel = p.Ordner;
-            var root = Path.GetPathRoot(ziel);
-            bool verlegt = string.IsNullOrEmpty(root) || !Directory.Exists(root);
-            if (verlegt) ziel = Path.Combine(profil, "Mail", "Extern-" + p.Server);
-            var args = new List<string> { Quote(Path.Combine(BackupPath, ThunderbirdExternOrdner, p.Sicherung)), Quote(ziel), "/E", "/R:1", "/W:1", "/MT:32" };
+            var profile = Path.Combine(dataFolder, p.Profile);
+            var target = p.Folder;
+            var root = Path.GetPathRoot(target);
+            bool moved = string.IsNullOrEmpty(root) || !Directory.Exists(root);
+            if (moved) target = Path.Combine(profile, "Mail", "Extern-" + p.Server);
+            var args = new List<string> { Quote(Path.Combine(BackupPath, ThunderbirdExternalFolder, p.BackupSubfolder)), Quote(target), "/E", "/R:1", "/W:1", "/MT:32" };
             if (_cancel.FastMode) args.AddRange(new[] { "/NP", "/NDL" });
             var code = await _runner.RunRobocopyAsync(string.Join(" ", args), _log, OnFilesProgress);
             if (code >= 8)
             {
-                _log(Loc.Tr($"[FEHLER] {name}: Die Mails von {p.Server} ließen sich nicht nach {ziel} zurückschreiben: ExitCode {code}",
-                            $"[ERROR] {name}: the mail of {p.Server} could not be restored to {ziel}: ExitCode {code}"));
+                _log(Loc.Tr($"[FEHLER] {name}: Die Mails von {p.Server} ließen sich nicht nach {target} zurückschreiben: ExitCode {code}",
+                            $"[ERROR] {name}: the mail of {p.Server} could not be restored to {target}: ExitCode {code}"));
                 continue;
             }
-            if (verlegt && !MozillaProfile.PostfachVerlegen(profil, p.Server, ziel))
+            if (moved && !MozillaProfile.MoveMailFolder(profile, p.Server, target))
             {
-                _log(Loc.Tr($"[FEHLER] {name}: Die Mails von {p.Server} liegen jetzt unter {ziel}, prefs.js ließ sich aber nicht anpassen.",
-                            $"[ERROR] {name}: the mail of {p.Server} is now at {ziel}, but prefs.js could not be updated."));
+                _log(Loc.Tr($"[FEHLER] {name}: Die Mails von {p.Server} liegen jetzt unter {target}, prefs.js ließ sich aber nicht anpassen.",
+                            $"[ERROR] {name}: the mail of {p.Server} is now at {target}, but prefs.js could not be updated."));
                 continue;
             }
-            _log(verlegt
-                ? Loc.Tr($"[ERFOLG] {name}: Mails von {p.Server} zurückgeschrieben - das Laufwerk von {p.Ordner} gibt es hier nicht, sie liegen jetzt im Profil ({ziel}).",
-                         $"[SUCCESS] {name}: mail of {p.Server} restored - the drive of {p.Ordner} does not exist here, it is now inside the profile ({ziel}).")
-                : Loc.Tr($"[ERFOLG] {name}: Mails von {p.Server} an ihren Ort außerhalb des Profils zurückgeschrieben ({ziel}).",
-                         $"[SUCCESS] {name}: mail of {p.Server} restored to its place outside the profile ({ziel})."));
+            _log(moved
+                ? Loc.Tr($"[ERFOLG] {name}: Mails von {p.Server} zurückgeschrieben - das Laufwerk von {p.Folder} gibt es hier nicht, sie liegen jetzt im Profil ({target}).",
+                         $"[SUCCESS] {name}: mail of {p.Server} restored - the drive of {p.Folder} does not exist here, it is now inside the profile ({target}).")
+                : Loc.Tr($"[ERFOLG] {name}: Mails von {p.Server} an ihren Ort außerhalb des Profils zurückgeschrieben ({target}).",
+                         $"[SUCCESS] {name}: mail of {p.Server} restored to its place outside the profile ({target})."));
         }
     }
 
     /// <summary>
-    /// Firefox/Thunderbird: das zurueckgeschriebene Profil als Standard dieser
-    /// Installation eintragen. Sonst nimmt ein Firefox, der hier in einem
-    /// anderen Ordner liegt als auf dem alten PC (64 statt 32 Bit, fuer alle
-    /// statt nur fuer den Benutzer), ein neues, leeres Profil.
+    /// Firefox/Thunderbird: register the restored profile as the default of
+    /// this installation. Otherwise a Firefox installed in a different folder
+    /// than on the old PC (64 instead of 32 bit, for everyone instead of just
+    /// the user) picks a new, empty profile.
     /// </summary>
-    private void MozillaStandardprofil(string name, string datenOrdner, string exe, string ordnerName)
+    private void SetMozillaDefaultProfile(string name, string dataFolder, string exe, string folderName)
     {
-        var installationen = MozillaInstallationenHier(exe, ordnerName);
-        MozillaProfile.Ergebnis erg;
-        try { erg = MozillaProfile.Anpassen(datenOrdner, installationen); }
+        var installations = MozillaInstallationsHere(exe, folderName);
+        MozillaProfile.Result result;
+        try { result = MozillaProfile.Adjust(dataFolder, installations); }
         catch (Exception ex)
         {
             _log(Loc.Tr($"[FEHLER] {name}: Das Profil ließ sich nicht als Standard eintragen ({ex.Message}). {name} legt beim ersten Start womöglich ein neues, leeres Profil an - dann mit \"{exe} -P\" das zurückgeschriebene wählen.",
                         $"[ERROR] {name}: the profile could not be set as default ({ex.Message}). {name} may create a new, empty profile on first start - then pick the restored one with \"{exe} -P\"."));
             return;
         }
-        if (erg.Profil is null)
+        if (result.Profile is null)
         {
             _log(Loc.Tr($"[WARNUNG] {name}: In der Sicherung steht kein Profil in profiles.ini - {name} wählt selbst.",
                         $"[WARNING] {name}: the backup lists no profile in profiles.ini - {name} chooses by itself."));
             return;
         }
 
-        var profilName = string.IsNullOrEmpty(erg.Name) ? erg.Profil : $"\"{erg.Name}\" ({erg.Profil})";
-        var alt = erg.AlteSchluessel.Select(k => MozillaProfile.BekannterOrt(k, ordnerName, SourcePath) ?? k).ToList();
-        if (erg.Neu.Count == 0)
+        var profileName = string.IsNullOrEmpty(result.Name) ? result.Profile : $"\"{result.Name}\" ({result.Profile})";
+        var old = result.OldKeys.Select(k => MozillaProfile.KnownLocation(k, folderName, SourcePath) ?? k).ToList();
+        if (result.Current.Count == 0)
         {
-            _log(Loc.Tr($"[WARNUNG] {name} ist auf diesem PC nicht installiert. Das Profil {profilName} ist als Standard eingetragen - {name} übernimmt es beim ersten Start nach der Installation.",
-                        $"[WARNING] {name} is not installed on this PC. The profile {profilName} is set as default - {name} takes it over on the first start after installation."));
+            _log(Loc.Tr($"[WARNUNG] {name} ist auf diesem PC nicht installiert. Das Profil {profileName} ist als Standard eingetragen - {name} übernimmt es beim ersten Start nach der Installation.",
+                        $"[WARNING] {name} is not installed on this PC. The profile {profileName} is set as default - {name} takes it over on the first start after installation."));
             return;
         }
-        var hier = string.Join(", ", erg.Neu.Select(n => n.Ordner));
-        if (erg.SchonPassend)
-            _log(Loc.Tr($"[INFO] {name}: Profil {profilName} ist Standard für {hier} - wie auf dem alten PC.",
-                        $"[INFO] {name}: profile {profilName} is the default for {hier} - as on the old PC."));
+        var here = string.Join(", ", result.Current.Select(n => n.Folder));
+        if (result.AlreadyMatching)
+            _log(Loc.Tr($"[INFO] {name}: Profil {profileName} ist Standard für {here} - wie auf dem alten PC.",
+                        $"[INFO] {name}: profile {profileName} is the default for {here} - as on the old PC."));
         else
-            _log(Loc.Tr($"[INFO] {name}: Profil {profilName} ist jetzt Standard für {hier}. Auf dem alten PC lief {name} aus {(alt.Count > 0 ? string.Join(", ", alt) : "einem unbekannten Ordner")} - ohne diese Anpassung legte {name} beim ersten Start ein neues, leeres Profil an.",
-                        $"[INFO] {name}: profile {profilName} is now the default for {hier}. On the old PC {name} ran from {(alt.Count > 0 ? string.Join(", ", alt) : "an unknown folder")} - without this adjustment {name} would have created a new, empty profile on first start."));
-        if (erg.Verzeichnis is not null) MozillaFassungPruefen(name, erg.Verzeichnis, erg.Neu.Select(n => n.Ordner));
+            _log(Loc.Tr($"[INFO] {name}: Profil {profileName} ist jetzt Standard für {here}. Auf dem alten PC lief {name} aus {(old.Count > 0 ? string.Join(", ", old) : "einem unbekannten Ordner")} - ohne diese Anpassung legte {name} beim ersten Start ein neues, leeres Profil an.",
+                        $"[INFO] {name}: profile {profileName} is now the default for {here}. On the old PC {name} ran from {(old.Count > 0 ? string.Join(", ", old) : "an unknown folder")} - without this adjustment {name} would have created a new, empty profile on first start."));
+        if (result.ProfileDir is not null) CheckMozillaVersion(name, result.ProfileDir, result.Current.Select(n => n.Folder));
     }
 
-    /// <summary>Nur fuer die Pruefung: Installationsordner statt der echten Suche.</summary>
-    internal List<string>? TestInstallationen { get; set; }
+    /// <summary>Tests only: installation folders instead of the real search.</summary>
+    internal List<string>? TestInstallations { get; set; }
 
-    /// <summary>Die Installationsordner von Firefox/Thunderbird auf diesem PC (in den Pruefungen fest vorgegeben).</summary>
-    private List<string> MozillaInstallationenHier(string exe, string ordnerName)
-        => TestInstallationen ?? (OperatingSystem.IsWindows() ? MozillaProfile.Installationen(exe, ordnerName, SourcePath) : new List<string>());
+    /// <summary>The installation folders of Firefox/Thunderbird on this PC (fixed in the tests).</summary>
+    private List<string> MozillaInstallationsHere(string exe, string folderName)
+        => TestInstallations ?? (OperatingSystem.IsWindows() ? MozillaProfile.Installations(exe, folderName, SourcePath) : new List<string>());
 
-    // ------------------------------------------------------------ Opera (alle Fassungen)
+    // ------------------------------------------------------------ Opera (all editions)
 
     /// <summary>
-    /// Sichert jede Opera-Fassung des Benutzers (Opera, Opera GX, Beta ...) in
-    /// einen eigenen Unterordner von "Opera-Profil".
+    /// Backs up every Opera edition of the user (Opera, Opera GX, Beta ...) into
+    /// its own subfolder of "Opera-Profil".
     /// </summary>
     public async Task BackupOpera()
     {
-        var wurzel = AppCatalog.Pfad(SourcePath, AppCatalog.Opera.Rel);
-        var varianten = AppCatalog.Opera.Varianten(wurzel);
-        if (varianten.Count == 0)
+        var root = AppCatalog.PathIn(SourcePath, AppCatalog.Opera.Rel);
+        var variants = AppCatalog.Opera.Variants(root);
+        if (variants.Count == 0)
         {
-            _log(Loc.Tr($"[FEHLER] Kein Opera-Profil gefunden unter: {wurzel}", $"[ERROR] No Opera profile found under: {wurzel}"));
+            _log(Loc.Tr($"[FEHLER] Kein Opera-Profil gefunden unter: {root}", $"[ERROR] No Opera profile found under: {root}"));
             return;
         }
-        var namen = string.Join(", ", varianten.Select(AppCatalog.Opera.Anzeigename));
-        _log(Loc.Tr($"[INFO] Gefundene Opera-Fassungen: {namen}", $"[INFO] Opera editions found: {namen}"));
+        var names = string.Join(", ", variants.Select(AppCatalog.Opera.DisplayName));
+        _log(Loc.Tr($"[INFO] Gefundene Opera-Fassungen: {names}", $"[INFO] Opera editions found: {names}"));
 
-        // Alle Fassungen laufen als opera.exe - einmal beenden genuegt.
-        if (!await ProgrammSchliessen("Opera", false, OperaProzesse))
+        // All editions run as opera.exe - closing it once is enough.
+        if (!await CloseProgram("Opera", false, OperaProcesses))
             _log(Loc.Tr("[WARNUNG] Opera läuft noch - gesichert wird trotzdem, einzelne Dateien können aber unvollständig sein.",
                         "[WARNING] Opera is still running - backing up anyway, but individual files may be incomplete."));
 
-        foreach (var v in varianten)
+        foreach (var v in variants)
         {
             if (_cancel.IsCancelled) return;
-            await MirrorAppProfile(AppCatalog.Opera.Anzeigename(v), Path.Combine(wurzel, v),
-                                   Path.Combine(BackupPath, AppCatalog.Opera.BackupOrdner, v), ChromiumCacheExcludes);
+            await MirrorAppProfile(AppCatalog.Opera.DisplayName(v), Path.Combine(root, v),
+                                   Path.Combine(BackupPath, AppCatalog.Opera.BackupFolder, v), ChromiumCacheExcludes);
         }
     }
 
-    /// <summary>Schreibt jede gesicherte Opera-Fassung zurueck, jede an ihren Platz.</summary>
+    /// <summary>Restores every backed-up Opera edition, each to its own place.</summary>
     public async Task RestoreOpera()
     {
-        var quelle = Path.Combine(BackupPath, AppCatalog.Opera.BackupOrdner);
-        var varianten = AppCatalog.Opera.Varianten(quelle);
-        if (varianten.Count == 0)
+        var source = Path.Combine(BackupPath, AppCatalog.Opera.BackupFolder);
+        var variants = AppCatalog.Opera.Variants(source);
+        if (variants.Count == 0)
         {
             _log(Loc.Tr("[FEHLER] Opera Backup nicht gefunden.", "[ERROR] Opera backup not found."));
             return;
         }
-        var ziel = AppCatalog.Pfad(SourcePath, AppCatalog.Opera.Rel);
-        foreach (var v in varianten)
+        var target = AppCatalog.PathIn(SourcePath, AppCatalog.Opera.Rel);
+        foreach (var v in variants)
         {
             if (_cancel.IsCancelled) return;
-            var name = AppCatalog.Opera.Anzeigename(v);
-            var frisch = await InstallOpera(v);
-            if (!await ProgrammSchliessen(name, frisch, OperaProzesse))
+            var name = AppCatalog.Opera.DisplayName(v);
+            var freshInstall = await InstallOpera(v);
+            if (!await CloseProgram(name, freshInstall, OperaProcesses))
             {
                 _log(Loc.Tr($"[FEHLER] {name} läuft noch und ließ sich nicht beenden - das Profil wird NICHT zurückgeschrieben. Bitte Opera vollständig schließen und den Punkt erneut ausführen.",
                             $"[ERROR] {name} is still running and could not be closed - the profile is NOT restored. Please close Opera completely and run this item again."));
                 continue;
             }
-            await RestoreAppDir(name, Path.Combine(quelle, v), Path.Combine(ziel, v), OperaProzesse);
+            await RestoreAppDir(name, Path.Combine(source, v), Path.Combine(target, v), OperaProcesses);
         }
     }
 
-    /// <summary>Opera selbst und seine Begleiter, die Dateien im Profil offen halten.</summary>
-    private static readonly string[] OperaProzesse = { AppCatalog.Opera.Prozess, "opera_autoupdate", "browser_assistant" };
+    /// <summary>Opera itself and its helpers that keep files in the profile open.</summary>
+    private static readonly string[] OperaProcesses = { AppCatalog.Opera.ProcessName, "opera_autoupdate", "browser_assistant" };
 
     /// <summary>
-    /// Ist diese Opera-Fassung installiert? Opera installiert sich meist nur
-    /// fuer den Benutzer (AppData\Local\Programs\&lt;Fassung&gt;), seltener fuer alle
-    /// (Programme). Sonst per winget - soweit das Paket bekannt ist.
+    /// Is this Opera edition installed? Opera usually installs for the user
+    /// only (AppData\Local\Programs\&lt;edition&gt;), less often for everyone
+    /// (Program Files). Otherwise via winget - if the package is known.
     /// </summary>
-    /// <returns>true, wenn die Fassung gerade eben installiert wurde.</returns>
-    private async Task<bool> InstallOpera(string variante)
+    /// <returns>true if the edition was installed just now.</returns>
+    private async Task<bool> InstallOpera(string variant)
     {
         if (_cancel.IsCancelled) return false;
-        var name = AppCatalog.Opera.Anzeigename(variante);
-        var orte = new[]
+        var name = AppCatalog.Opera.DisplayName(variant);
+        var locations = new[]
         {
             Path.Combine(SourcePath, "AppData", "Local", "Programs", name, "opera.exe"),
             Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), name, "opera.exe"),
         };
-        if (orte.Any(File.Exists))
+        if (locations.Any(File.Exists))
         {
             _log(Loc.Tr($"[INFO] {name} ist bereits installiert.", $"[INFO] {name} is already installed."));
             return false;
         }
-        var id = AppCatalog.Opera.WingetId(variante);
+        var id = AppCatalog.Opera.WingetId(variant);
         if (id is null)
         {
             _log(Loc.Tr($"[WARNUNG] {name} ist nicht installiert und lässt sich nicht automatisch nachinstallieren. Bitte von Hand installieren - das Profil wird trotzdem zurückgeschrieben.",
@@ -794,12 +809,12 @@ public sealed class BackupService
         return await InstallViaWinget(name, id);
     }
 
-    // ------------------------------------------------------------ Programmprofile: gemeinsamer Ablauf
+    // ------------------------------------------------------------ Program profiles: shared flow
 
-    /// <summary>Spiegelt ein Programmprofil in die Sicherung.</summary>
-    private async Task MirrorAppProfile(string name, string quelle, string ziel, string[]? excludeDirs)
+    /// <summary>Mirrors a program profile into the backup.</summary>
+    private async Task MirrorAppProfile(string name, string source, string target, string[]? excludeDirs)
     {
-        var args = new List<string> { Quote(quelle), Quote(ziel), "/MIR", "/R:1", "/W:1", "/MT:32" };
+        var args = new List<string> { Quote(source), Quote(target), "/MIR", "/R:1", "/W:1", "/MT:32" };
         if (_cancel.FastMode) args.AddRange(new[] { "/NP", "/NDL" });
         foreach (var ex in excludeDirs ?? Array.Empty<string>()) { args.Add("/XD"); args.Add(Quote(ex)); }
 
@@ -810,34 +825,33 @@ public sealed class BackupService
     }
 
     /// <summary>
-    /// Schreibt ein Programmprofil zurueck. Ein vorhandenes Profil wird vorher
-    /// beiseitegelegt ("..._alt_&lt;Zeit&gt;"), nicht geloescht.
+    /// Restores a program profile. An existing profile is moved aside first
+    /// ("..._alt_&lt;time&gt;"), not deleted.
     /// </summary>
-    /// <param name="prozesse">
-    /// Die Prozesse des Programms. Laeuft eins davon nach dem Kopieren wieder,
-    /// wird es beendet und noch einmal kopiert - sonst ueberschriebe es beim
-    /// Beenden das zurueckgeschriebene Profil.
+    /// <param name="processes">
+    /// The program's processes. If one of them is running again after copying,
+    /// it is closed and the profile copied once more - otherwise it would
+    /// overwrite the restored profile when it exits.
     /// </param>
-    /// <returns>true, wenn das Profil vollstaendig im Ziel steht.</returns>
-    private async Task<bool> RestoreAppDir(string name, string quelle, string ziel, params string[] prozesse)
+    /// <returns>true if the profile is completely in place.</returns>
+    private async Task<bool> RestoreAppDir(string name, string source, string target, params string[] processes)
     {
-        if (Directory.Exists(ziel))
+        if (Directory.Exists(target))
         {
             var stamp = DateTime.Now.ToString("yyyyMMdd_HHmmss");
-            var oldDir = $"{ziel}_alt_{stamp}";
+            var oldDir = $"{target}_alt_{stamp}";
             try
             {
-                Directory.Move(ziel, oldDir);
+                Directory.Move(target, oldDir);
                 _log(Loc.Tr($"[INFO] Bisheriges {name}-Profil gesichert nach: {oldDir}", $"[INFO] Previous {name} profile moved to: {oldDir}"));
             }
             catch (Exception ex)
             {
-                // Frueher wurde das bestehende Profil hier rekursiv GELOESCHT. Das
-                // scheitert aus demselben Grund wie das Verschieben - eine noch
-                // gesperrte Datei - aber erst, nachdem schon ein Teil weg ist.
-                // Uebrig blieb ein halb geloeschtes Profil, und schlug danach das
-                // Zurueckschreiben fehl, war gar keins mehr da. Abbrechen ist
-                // hier die einzige Antwort, die nichts kaputt machen kann.
+                // The existing profile used to be DELETED recursively here. That fails for
+                // the same reason as moving it - a file that is still locked - but only
+                // after part of it is already gone. What remained was a half-deleted
+                // profile, and if the restore failed afterwards, there was none at all.
+                // Aborting is the only answer here that cannot break anything.
                 _log(Loc.Tr($"[FEHLER] Das bisherige {name}-Profil ließ sich nicht beiseitelegen ({ex.Message}). "
                             + $"Wiederherstellung abgebrochen - am bestehenden Profil wurde nichts verändert. "
                             + $"Bitte {name} vollständig schließen und erneut versuchen.",
@@ -847,22 +861,22 @@ public sealed class BackupService
                 return false;
             }
         }
-        var parent = Path.GetDirectoryName(ziel);
+        var parent = Path.GetDirectoryName(target);
         if (parent != null && !Directory.Exists(parent)) Directory.CreateDirectory(parent);
 
-        var args = new List<string> { Quote(quelle), Quote(ziel), "/MIR", "/R:1", "/W:1", "/MT:32" };
+        var args = new List<string> { Quote(source), Quote(target), "/MIR", "/R:1", "/W:1", "/MT:32" };
         if (_cancel.FastMode) args.AddRange(new[] { "/NP", "/NDL" });
 
         var code = await _runner.RunRobocopyAsync(string.Join(" ", args), _log, OnFilesProgress);
         if (_cancel.IsCancelled) return false;
 
-        // Hat sich das Programm waehrend des Kopierens gestartet (Installer,
-        // Autostart, Benutzer), haelt es ein eigenes, frisches Profil offen.
-        if (prozesse.Length > 0 && OperatingSystem.IsWindows() && Laeuft(prozesse))
+        // If the program started while copying (installer, autostart, user), it
+        // holds a fresh profile of its own open.
+        if (processes.Length > 0 && OperatingSystem.IsWindows() && IsRunning(processes))
         {
             _log(Loc.Tr($"[WARNUNG] {name} wurde während des Kopierens gestartet - wird beendet, und das Profil wird noch einmal zurückgeschrieben.",
                         $"[WARNING] {name} was started while copying - it is closed and the profile is restored once more."));
-            if (await BeendenUndWarten(TimeSpan.FromSeconds(20), prozesse))
+            if (await KillAndWait(TimeSpan.FromSeconds(20), processes))
             {
                 code = await _runner.RunRobocopyAsync(string.Join(" ", args), _log, OnFilesProgress);
                 if (_cancel.IsCancelled) return false;
@@ -875,105 +889,106 @@ public sealed class BackupService
             return false;
         }
 
-        // Stehen die Dateien, an denen das Profil haengt, so da wie gesichert?
-        var abweichend = ProfilAbgleich.Abweichungen(quelle, ziel);
-        if (abweichend.Count > 0)
+        // Are the files the profile depends on exactly as backed up?
+        var differing = ProfileComparison.Differences(source, target);
+        if (differing.Count > 0)
         {
-            _log(Loc.Tr($"[FEHLER] {name}: Das Profil steht nicht vollständig im Ziel - abweichend: {string.Join(", ", abweichend.Take(8))}{(abweichend.Count > 8 ? ", ..." : "")}. "
+            _log(Loc.Tr($"[FEHLER] {name}: Das Profil steht nicht vollständig im Ziel - abweichend: {string.Join(", ", differing.Take(8))}{(differing.Count > 8 ? ", ..." : "")}. "
                         + $"Meist lief {name} dabei. Bitte {name} vollständig schließen (auch im Infobereich) und den Punkt erneut ausführen.",
-                        $"[ERROR] {name}: the profile is not complete in the target - differing: {string.Join(", ", abweichend.Take(8))}{(abweichend.Count > 8 ? ", ..." : "")}. "
+                        $"[ERROR] {name}: the profile is not complete in the target - differing: {string.Join(", ", differing.Take(8))}{(differing.Count > 8 ? ", ..." : "")}. "
                         + $"Usually {name} was running meanwhile. Please close {name} completely (including the notification area) and run this item again."));
             return false;
         }
 
-        var profile = ProfilAbgleich.Profile(ziel);
+        var profile = ProfileComparison.Profiles(target);
         _log(profile.Count > 0
             ? Loc.Tr($"[ERFOLG] {name} Profil wiederhergestellt ({string.Join(", ", profile)}).", $"[SUCCESS] {name} profile restored ({string.Join(", ", profile)}).")
             : Loc.Tr($"[ERFOLG] {name} Profil wiederhergestellt.", $"[SUCCESS] {name} profile restored."));
         return true;
     }
 
-    // ------------------------------------------------------------ Ordner unter C:\
+    // ------------------------------------------------------------ Folders under C:\
 
     /// <summary>
-    /// Sichert die gewaehlten Ordner unter C:\ nach "C-Ordner\&lt;Name&gt;" -
-    /// gespiegelt wie die Programmprofile. Verknuepfungen (/XJ) folgt robocopy
-    /// nicht; liegt das Sicherungsziel in einem der Ordner, bleibt es draussen.
+    /// Backs up the selected folders under C:\ to "C-Ordner\&lt;name&gt;" -
+    /// mirrored like the program profiles. robocopy does not follow junctions
+    /// (/XJ); if the backup target lies inside one of the folders, it is left
+    /// out.
     /// </summary>
-    public async Task BackupLaufwerksOrdner(IReadOnlyList<string> ordner)
+    public async Task BackupDriveFolders(IReadOnlyList<string> folder)
     {
-        if (ordner.Count == 0)
+        if (folder.Count == 0)
         {
             _log(Loc.Tr("[INFO] Keine Ordner gewählt - nichts zu sichern.", "[INFO] No folders selected - nothing to back up."));
             return;
         }
-        var ziel = Path.Combine(BackupPath, LaufwerksOrdner.BackupOrdner);
-        Directory.CreateDirectory(ziel);
-        int fehler = 0;
-        foreach (var quelle in ordner)
+        var target = Path.Combine(BackupPath, DriveFolders.BackupFolder);
+        Directory.CreateDirectory(target);
+        int error = 0;
+        foreach (var source in folder)
         {
             if (_cancel.IsCancelled) return;
-            var name = Path.GetFileName(Path.TrimEndingDirectorySeparator(quelle));
-            if (!Directory.Exists(quelle))
+            var name = Path.GetFileName(Path.TrimEndingDirectorySeparator(source));
+            if (!Directory.Exists(source))
             {
-                _log(Loc.Tr($"[WARNUNG] {quelle} gibt es nicht (mehr) - übersprungen.", $"[WARNING] {quelle} does not exist (any more) - skipped."));
+                _log(Loc.Tr($"[WARNUNG] {source} gibt es nicht (mehr) - übersprungen.", $"[WARNING] {source} does not exist (any more) - skipped."));
                 continue;
             }
-            var args = new List<string> { Quote(quelle), Quote(Path.Combine(ziel, name)), "/MIR", "/XJ", "/R:1", "/W:1", "/MT:32" };
+            var args = new List<string> { Quote(source), Quote(Path.Combine(target, name)), "/MIR", "/XJ", "/R:1", "/W:1", "/MT:32" };
             if (_cancel.FastMode) args.AddRange(new[] { "/NP", "/NDL" });
-            if (LaufwerksOrdner.Enthaelt(quelle, BackupPath)) { args.Add("/XD"); args.Add(Quote(BackupPath)); }
+            if (DriveFolders.Contains(source, BackupPath)) { args.Add("/XD"); args.Add(Quote(BackupPath)); }
 
-            _log(Loc.Tr($"[INFO] Sichere {quelle} ...", $"[INFO] Backing up {quelle} ..."));
+            _log(Loc.Tr($"[INFO] Sichere {source} ...", $"[INFO] Backing up {source} ..."));
             var code = await _runner.RunRobocopyAsync(string.Join(" ", args), _log, OnFilesProgress);
             if (_cancel.IsCancelled) return;
-            if (code < 8) _log(Loc.Tr($"[ERFOLG] {quelle} gesichert.", $"[SUCCESS] {quelle} backed up."));
-            else { fehler++; _log(Loc.Tr($"[FEHLER] {quelle}: ExitCode {code}", $"[ERROR] {quelle}: ExitCode {code}")); }
+            if (code < 8) _log(Loc.Tr($"[ERFOLG] {source} gesichert.", $"[SUCCESS] {source} backed up."));
+            else { error++; _log(Loc.Tr($"[FEHLER] {source}: ExitCode {code}", $"[ERROR] {source}: ExitCode {code}")); }
         }
-        if (fehler == 0 && ordner.Count > 1)
-            _log(Loc.Tr($"[ERFOLG] {ordner.Count} Ordner von {LaufwerksOrdner.Wurzel} gesichert.", $"[SUCCESS] {ordner.Count} folders from {LaufwerksOrdner.Wurzel} backed up."));
+        if (error == 0 && folder.Count > 1)
+            _log(Loc.Tr($"[ERFOLG] {folder.Count} Ordner von {DriveFolders.Root} gesichert.", $"[SUCCESS] {folder.Count} folders from {DriveFolders.Root} backed up."));
     }
 
     /// <summary>
-    /// Schreibt die gewaehlten Ordner zurueck nach C:\&lt;Name&gt;. Nur ergaenzen
-    /// (/E, nicht /MIR): Was dort schon liegt, bleibt - und ist eine Datei dort
-    /// neuer als in der Sicherung, bleibt sie ebenfalls (/XO).
+    /// Restores the selected folders to C:\&lt;name&gt;. Only adds (/E, not
+    /// /MIR): whatever is already there stays - and if a file there is newer
+    /// than in the backup, it stays as well (/XO).
     /// </summary>
-    public async Task RestoreLaufwerksOrdner(IReadOnlyList<string> namen)
+    public async Task RestoreDriveFolders(IReadOnlyList<string> names)
     {
-        var quelle = Path.Combine(BackupPath, LaufwerksOrdner.BackupOrdner);
-        if (!Directory.Exists(quelle))
+        var source = Path.Combine(BackupPath, DriveFolders.BackupFolder);
+        if (!Directory.Exists(source))
         {
-            _log(Loc.Tr($"[FEHLER] Keine Ordner von {LaufwerksOrdner.Wurzel} in der Sicherung gefunden.", $"[ERROR] No folders from {LaufwerksOrdner.Wurzel} found in the backup."));
+            _log(Loc.Tr($"[FEHLER] Keine Ordner von {DriveFolders.Root} in der Sicherung gefunden.", $"[ERROR] No folders from {DriveFolders.Root} found in the backup."));
             return;
         }
-        if (namen.Count == 0)
+        if (names.Count == 0)
         {
             _log(Loc.Tr("[INFO] Keine Ordner gewählt - nichts wiederherzustellen.", "[INFO] No folders selected - nothing to restore."));
             return;
         }
-        foreach (var name in namen)
+        foreach (var name in names)
         {
             if (_cancel.IsCancelled) return;
-            var von = Path.Combine(quelle, name);
-            var nach = Path.Combine(LaufwerksOrdner.Wurzel, name);
-            if (!Directory.Exists(von))
+            var from = Path.Combine(source, name);
+            var dest = Path.Combine(DriveFolders.Root, name);
+            if (!Directory.Exists(from))
             {
                 _log(Loc.Tr($"[WARNUNG] {name} liegt nicht in der Sicherung - übersprungen.", $"[WARNING] {name} is not in the backup - skipped."));
                 continue;
             }
-            _log(Directory.Exists(nach)
-                ? Loc.Tr($"[INFO] {nach} gibt es schon - wird ergänzt; neuere Dateien dort bleiben.", $"[INFO] {nach} already exists - it is added to; newer files there are kept.")
-                : Loc.Tr($"[INFO] Stelle {nach} wieder her ...", $"[INFO] Restoring {nach} ..."));
-            var args = new List<string> { Quote(von), Quote(nach), "/E", "/XO", "/R:1", "/W:1", "/MT:32" };
+            _log(Directory.Exists(dest)
+                ? Loc.Tr($"[INFO] {dest} gibt es schon - wird ergänzt; neuere Dateien dort bleiben.", $"[INFO] {dest} already exists - it is added to; newer files there are kept.")
+                : Loc.Tr($"[INFO] Stelle {dest} wieder her ...", $"[INFO] Restoring {dest} ..."));
+            var args = new List<string> { Quote(from), Quote(dest), "/E", "/XO", "/R:1", "/W:1", "/MT:32" };
             if (_cancel.FastMode) args.AddRange(new[] { "/NP", "/NDL" });
             var code = await _runner.RunRobocopyAsync(string.Join(" ", args), _log, OnFilesProgress);
             if (_cancel.IsCancelled) return;
-            _log(code < 8 ? Loc.Tr($"[ERFOLG] {nach} wiederhergestellt.", $"[SUCCESS] {nach} restored.")
-                          : Loc.Tr($"[FEHLER] {nach}: ExitCode {code}", $"[ERROR] {nach}: ExitCode {code}"));
+            _log(code < 8 ? Loc.Tr($"[ERFOLG] {dest} wiederhergestellt.", $"[SUCCESS] {dest} restored.")
+                          : Loc.Tr($"[FEHLER] {dest}: ExitCode {code}", $"[ERROR] {dest}: ExitCode {code}"));
         }
     }
 
-    // ------------------------------------------------------------ WLAN
+    // ------------------------------------------------------------ Wi-Fi
 
     public async Task ExportWlan()
     {
@@ -983,25 +998,25 @@ public sealed class BackupService
         var r = await _runner.RunAsync("netsh", $"wlan export profile folder=\"{destDir}\" key=clear",
                                        SystemHelpers.ConsoleEncoding);
 
-        // Frueher stand hier immer "[ERFOLG]" - auch wenn netsh gar nicht lief
-        // oder ablehnte. Typisch auf einem PC ohne WLAN-Adapter: "Der Dienst
-        // 'WLAN-AutoKonfig' wird nicht ausgefuehrt."
+        // This used to say "[ERFOLG]" every time - even if netsh did not run at
+        // all or refused. Typical on a PC without a Wi-Fi adapter: "The Wireless
+        // AutoConfig Service (wlansvc) is not running."
         if (!r.Started)
         {
             _log(Loc.Tr($"[FEHLER] netsh konnte nicht gestartet werden: {r.StartError}",
                         $"[ERROR] netsh could not be started: {r.StartError}"));
             return;
         }
-        var anzahl = Directory.GetFiles(destDir, "*.xml").Length;
+        var count = Directory.GetFiles(destDir, "*.xml").Length;
         if (r.ExitCode != 0)
         {
             _log(Loc.Tr($"[FEHLER] WLAN-Export fehlgeschlagen (ExitCode {r.ExitCode}): {r.Output.Trim()}",
                         $"[ERROR] WiFi export failed (ExitCode {r.ExitCode}): {r.Output.Trim()}"));
             return;
         }
-        _log(anzahl > 0
-            ? Loc.Tr($"[ERFOLG] {anzahl} WLAN-Profile exportiert. Sie enthalten die Schlüssel im Klartext - den Sicherungsordner entsprechend schützen.",
-                     $"[SUCCESS] {anzahl} WiFi profiles exported. They contain the keys in clear text - protect the backup folder accordingly.")
+        _log(count > 0
+            ? Loc.Tr($"[ERFOLG] {count} WLAN-Profile exportiert. Sie enthalten die Schlüssel im Klartext - den Sicherungsordner entsprechend schützen.",
+                     $"[SUCCESS] {count} WiFi profiles exported. They contain the keys in clear text - protect the backup folder accordingly.")
             : Loc.Tr("[WARNUNG] Auf diesem Rechner sind keine WLAN-Profile gespeichert.",
                      "[WARNING] No WiFi profiles are stored on this computer."));
     }
@@ -1011,28 +1026,28 @@ public sealed class BackupService
         var srcDir = Path.Combine(BackupPath, "WLAN-Profile");
         if (!Directory.Exists(srcDir)) { _log(Loc.Tr("[FEHLER] WLAN Ordner nicht gefunden.", "[ERROR] WiFi folder not found.")); return; }
         _log(Loc.Tr("[INFO] Importiere WLAN Profile...", "[INFO] Importing WiFi profiles..."));
-        int ok = 0, fehler = 0;
+        int ok = 0, error = 0;
         foreach (var xml in Directory.GetFiles(srcDir, "*.xml"))
         {
             var r = await _runner.RunAsync("netsh", $"wlan add profile filename=\"{xml}\"",
                                            SystemHelpers.ConsoleEncoding);
             if (r.Started && r.ExitCode == 0) { ok++; continue; }
-            fehler++;
+            error++;
             _log(Loc.Tr($"    -> [FEHLER] {Path.GetFileNameWithoutExtension(xml)}: {(r.StartError ?? r.Output).Trim()}",
                         $"    -> [ERROR] {Path.GetFileNameWithoutExtension(xml)}: {(r.StartError ?? r.Output).Trim()}"));
         }
-        _log(fehler == 0
+        _log(error == 0
             ? Loc.Tr($"[ERFOLG] {ok} WLAN-Profile importiert.", $"[SUCCESS] {ok} WiFi profiles imported.")
-            : Loc.Tr($"[FEHLER] WLAN-Import: {ok} importiert, {fehler} fehlgeschlagen.",
-                     $"[ERROR] WiFi import: {ok} imported, {fehler} failed."));
+            : Loc.Tr($"[FEHLER] WLAN-Import: {ok} importiert, {error} fehlgeschlagen.",
+                     $"[ERROR] WiFi import: {ok} imported, {error} failed."));
     }
 
-    // ------------------------------------------------------------ Drucker
+    // ------------------------------------------------------------ Printers
 
     /// <summary>
-    /// Ermittelt den Pfad zu PrintBrm.exe (Print Backup Recovery Migration).
-    /// Das ist Microsofts offizielles Werkzeug fuer Druckermigration und
-    /// sichert Warteschlangen, Treiber, Ports und Einstellungen in EINE Datei.
+    /// Finds the path to PrintBrm.exe (Print Backup Recovery Migration). It is
+    /// Microsoft's official printer migration tool and saves queues, drivers,
+    /// ports and settings into ONE file.
     /// </summary>
     private static string? FindPrintBrm()
     {
@@ -1048,20 +1063,20 @@ public sealed class BackupService
     private const string PrinterFileName = "Drucker.printerExport";
 
     /// <summary>
-    /// Der Fehler, den PrintBrm in seiner Ausgabe nennt - null, wenn keiner.
+    /// The error PrintBrm names in its output - null if none.
     ///
-    /// PrintBrm endet auch dann mit Exit-Code 0, wenn es scheitert, etwa an
-    /// einer unbrauchbaren Sicherungsdatei: "The following error occurred:
-    /// 0x80070057. / The parameter is incorrect." (unter Windows geprueft).
-    /// Erkennbar ist das am Fehlercode (HRESULT 0x8...) - in jeder Sprache.
+    /// PrintBrm exits with code 0 even when it fails, e.g. on an unusable
+    /// backup file: "The following error occurred: 0x80070057. / The parameter
+    /// is incorrect." (verified on Windows). The error code (HRESULT 0x8...)
+    /// gives it away - in every language.
     /// </summary>
-    internal static string? PrintBrmFehler(string? ausgabe)
+    internal static string? PrintBrmError(string? output)
     {
-        if (string.IsNullOrWhiteSpace(ausgabe)) return null;
-        var zeilen = ausgabe.Split('\n').Select(z => z.Trim()).Where(z => z.Length > 0).ToList();
-        var i = zeilen.FindIndex(z => System.Text.RegularExpressions.Regex.IsMatch(z, @"\b0x8[0-9A-Fa-f]{7}\b"));
-        // Die Zeile mit dem Code und die Erklaerung dahinter.
-        return i < 0 ? null : string.Join(" ", zeilen.Skip(i).Take(2));
+        if (string.IsNullOrWhiteSpace(output)) return null;
+        var lines = output.Split('\n').Select(z => z.Trim()).Where(z => z.Length > 0).ToList();
+        var i = lines.FindIndex(z => System.Text.RegularExpressions.Regex.IsMatch(z, @"\b0x8[0-9A-Fa-f]{7}\b"));
+        // The line with the code and the explanation after it.
+        return i < 0 ? null : string.Join(" ", lines.Skip(i).Take(2));
     }
 
     public async Task ExportPrinters()
@@ -1078,20 +1093,20 @@ public sealed class BackupService
         Directory.CreateDirectory(destDir);
         var finalFile = Path.Combine(destDir, PrinterFileName);
 
-        // PrintBrm vertraegt Pfade mit Sonderzeichen (z.B. '#') und Netz-/
-        // Wechseldatentraeger nicht zuverlaessig (Fehler 0x8007007b). Deshalb
-        // zuerst in einen kurzen Temp-Pfad sichern und danach ans Ziel kopieren.
+        // PrintBrm does not reliably cope with paths containing special characters
+        // (e.g. '#') or with network/removable drives (error 0x8007007b). So back
+        // up to a short temp path first and copy to the target afterwards.
         var tmpDir = Path.GetTempPath();
-        var tmpName = "WDST_Drucker.printerExport";
+        var tmpName = "WDST_Printers.printerExport";
         var tmpFile = Path.Combine(tmpDir, tmpName);
         try { if (File.Exists(tmpFile)) File.Delete(tmpFile); } catch { /* ignore */ }
 
         _log(Loc.Tr("[INFO] Sichere Drucker, Treiber und Ports (das kann einen Moment dauern)...",
                     "[INFO] Backing up printers, drivers and ports (this may take a moment)..."));
 
-        // PrintBrm ist bei der Pfad-Uebergabe extrem eigen (Fehler 0x8007007b).
-        // Zuverlaessig ist: im Temp-Ordner als Arbeitsverzeichnis laufen lassen
-        // und -F nur den BLOSSEN Dateinamen ohne Pfad uebergeben.
+        // PrintBrm is extremely picky about the path argument (error 0x8007007b).
+        // What works reliably: run it with the temp folder as working directory
+        // and pass only the BARE file name without a path to -F.
         var r = await _runner.RunAsync(brm, $"-B -F {tmpName}",
                                        SystemHelpers.ConsoleEncoding, 600000, tmpDir);
 
@@ -1102,8 +1117,8 @@ public sealed class BackupService
             return;
         }
 
-        // Erfolg wird am Vorhandensein der Temp-Datei festgemacht (PrintBrm liefert
-        // nicht immer einen sauberen ExitCode).
+        // Success is judged by the temp file existing (PrintBrm does not always
+        // return a clean exit code).
         if (File.Exists(tmpFile) && new FileInfo(tmpFile).Length > 0)
         {
             try
@@ -1125,7 +1140,7 @@ public sealed class BackupService
             _log(Loc.Tr("[FEHLER] Druckersicherung fehlgeschlagen - es wurde keine Datei erzeugt.",
                         "[ERROR] Printer backup failed - no file was created."));
             if (!string.IsNullOrWhiteSpace(r.Output))
-                _log(Loc.Tr("[INFO] PrintBrm-Ausgabe: ", "[INFO] PrintBrm output: ") + r.Output.Trim());
+                _log(Loc.Tr("[INFO] PrintBrm-Ausgabe: ", "[INFO] PrintBrm output: ") + PrintBrmReport.Clean(r.Output));
             _log(Loc.Tr("[INFO] Mögliche Ursache: Der Druckwarteschlangen-Dienst (Spooler) läuft nicht.",
                         "[INFO] Possible cause: the Print Spooler service is not running."));
         }
@@ -1151,9 +1166,9 @@ public sealed class BackupService
         _log(Loc.Tr("[INFO] Stelle Drucker, Treiber und Ports wieder her (das kann einen Moment dauern)...",
                     "[INFO] Restoring printers, drivers and ports (this may take a moment)..."));
 
-        // PrintBrm vertraegt Sonderzeichen-Pfade schlecht: erst in Temp kopieren.
+        // PrintBrm copes badly with paths containing special characters: copy to temp first.
         var tmpDir = Path.GetTempPath();
-        var tmpName = "WDST_Drucker.printerExport";
+        var tmpName = "WDST_Printers.printerExport";
         var tmpFile = Path.Combine(tmpDir, tmpName);
         try
         {
@@ -1167,7 +1182,7 @@ public sealed class BackupService
             return;
         }
 
-        // -R = Restore, -O FORCE = ueberschreiben. Im Temp-Ordner mit blossem Dateinamen.
+        // -R = restore, -O FORCE = overwrite. In the temp folder with the bare file name.
         var r = await _runner.RunAsync(brm, $"-R -F {tmpName} -O FORCE",
                                        SystemHelpers.ConsoleEncoding, 900000, tmpDir);
 
@@ -1180,71 +1195,84 @@ public sealed class BackupService
             return;
         }
 
-        // PrintBrm endet auch bei manchem Fehlschlag mit 0 - etwa bei einer
-        // unbrauchbaren Sicherungsdatei. Frueher stand dann "[ERFOLG]" da.
-        var fehler = PrintBrmFehler(r.Output);
-        if (r.ExitCode == 0 && fehler is null)
+        var output = PrintBrmReport.Clean(r.Output);
+        var networkHint = Loc.Tr("[INFO] Hinweis: Netzwerkdrucker sind nur erreichbar, wenn der Druckserver verfügbar ist.",
+                                 "[INFO] Note: network printers are only reachable if the print server is available.");
+
+        // Single objects that failed: PrintBrm still exits with 0. Report how
+        // many came back and what is missing why - not "failed" for all.
+        var report = PrintBrmReport.Describe(PrintBrmReport.Parse(output));
+        if (report is not null)
+        {
+            foreach (var line in report) _log(line);
+            _log(networkHint);
+            _log(Loc.Tr("[INFO] PrintBrm-Ausgabe: ", "[INFO] PrintBrm output: ") + output);
+            return;
+        }
+
+        // PrintBrm exits with 0 on some failures as well - e.g. with an unusable
+        // backup file. This used to say "[ERFOLG]" then.
+        var error = PrintBrmError(output);
+        if (r.ExitCode == 0 && error is null)
         {
             _log(Loc.Tr("[ERFOLG] Drucker wiederhergestellt.", "[SUCCESS] Printers restored."));
-            _log(Loc.Tr("[INFO] Hinweis: Netzwerkdrucker sind nur erreichbar, wenn der Druckserver verfügbar ist.",
-                        "[INFO] Note: network printers are only reachable if the print server is available."));
+            _log(networkHint);
         }
         else
         {
-            _log(Loc.Tr($"[FEHLER] Druckerwiederherstellung fehlgeschlagen (ExitCode: {r.ExitCode}{(fehler is null ? "" : ", " + fehler)}).",
-                        $"[ERROR] Printer restore failed (ExitCode: {r.ExitCode}{(fehler is null ? "" : ", " + fehler)})."));
-            if (!string.IsNullOrWhiteSpace(r.Output))
-                _log(Loc.Tr("[INFO] PrintBrm-Ausgabe: ", "[INFO] PrintBrm output: ") + r.Output.Trim());
+            _log(Loc.Tr($"[FEHLER] Druckerwiederherstellung fehlgeschlagen (ExitCode: {r.ExitCode}{(error is null ? "" : ", " + error)}).",
+                        $"[ERROR] Printer restore failed (ExitCode: {r.ExitCode}{(error is null ? "" : ", " + error)})."));
+            if (output.Length > 0)
+                _log(Loc.Tr("[INFO] PrintBrm-Ausgabe: ", "[INFO] PrintBrm output: ") + output);
         }
     }
 
-    // ------------------------------------------------------------ Hintergrundbild
+    // ------------------------------------------------------------ Wallpaper
 
-    // Merkt sich neben dem Bild auch dessen Originalpfad ...
+    // Remembers the image's original path as well ...
     private const string WallpaperPathFile = "Hintergrundbild-Pfad.txt";
-    // ... und das gesicherte Profil, damit sich der Pfad beim Zurueckschreiben
-    // in ein ANDERES Profil uebertragen laesst (Besitzer -> Anwender).
-    // Eigene Datei, damit aeltere Fassungen die Pfad-Datei weiter lesen koennen.
+    // ... and the backed-up profile, so the path can be carried over when
+    // restoring into a DIFFERENT profile (owner -> user).
+    // A separate file, so older versions can still read the path file.
     private const string WallpaperProfileFile = "Hintergrundbild-Profil.txt";
 
     /// <summary>
-    /// Sichert den Hintergrund in den Ordner "Design": ein Bild (die Datei
-    /// daneben) oder eine Volltonfarbe. null, wenn es nichts Festes zu sichern
-    /// gibt (Diashow, Blickpunkt, Bild verschwunden) - das steht dann im
-    /// Protokoll.
+    /// Backs up the wallpaper into the "Design" folder: an image (the file next
+    /// to it) or a solid color. null if there is nothing fixed to back up
+    /// (slideshow, Spotlight, image gone) - the log says so.
     /// </summary>
-    private async Task<HintergrundEinstellung?> HintergrundSichern(string ordner, DesignZiel ziel)
+    private async Task<WallpaperSetting?> BackupWallpaper(string folder, DesignTarget target)
     {
-        var stand = DesktopHintergrund.Lesen(ziel.Wurzel);
-        var src = stand.Bild;
-        string? farbeText = stand.Farbe, stil = stand.Stil, kacheln = stand.Kacheln;
-        var art = Hintergrund.Bestimmen(src, src is not null && File.Exists(src), stand.Typ, farbeText);
+        var state = UserWallpaper.Read(target.Root);
+        var src = state.Image;
+        string? colorText = state.Color, style = state.Style, tiles = state.Tile;
+        var kind = Wallpaper.Determine(src, src is not null && File.Exists(src), state.BackgroundType, colorText);
 
-        // Das eingetragene Bild ist geloescht, Windows zeigt es aber weiter -
-        // aus seinem Zwischenspeicher. Dann eben das sichern.
-        if (art == HintergrundArt.Unbekannt && src is not null && !File.Exists(src)
-            && Hintergrund.Zwischenspeicher(SourcePath) is { } zwischen && File.Exists(zwischen))
+        // The registered image was deleted, but Windows still shows it - from its
+        // cache. Then back that up.
+        if (kind == WallpaperKind.Unknown && src is not null && !File.Exists(src)
+            && Wallpaper.Cache(SourcePath) is { } interimFolder && File.Exists(interimFolder))
         {
             _log(Loc.Tr($"[INFO] Das eingetragene Hintergrundbild gibt es nicht mehr ({src}) - gesichert wird das Bild, das Windows gerade zeigt.",
                         $"[INFO] The configured wallpaper no longer exists ({src}) - the image Windows currently shows is backed up."));
-            src = zwischen;
-            art = HintergrundArt.Bild;
+            src = interimFolder;
+            kind = WallpaperKind.Image;
         }
 
-        // Volltonfarbe: Es gibt kein Bild - gesichert wird die Farbe.
-        if (art == HintergrundArt.Volltonfarbe && Hintergrund.FarbeLesen(farbeText) is { } farbe)
+        // Solid color: there is no image - the color is backed up.
+        if (kind == WallpaperKind.SolidColor && Wallpaper.ReadColor(colorText) is { } color)
         {
-            _log(Loc.Tr($"[ERFOLG] Volltonfarbe als Hintergrund gesichert: RGB {farbe.R}, {farbe.G}, {farbe.B} ({Hintergrund.Hex(farbe)}).",
-                        $"[SUCCESS] Solid color background backed up: RGB {farbe.R}, {farbe.G}, {farbe.B} ({Hintergrund.Hex(farbe)})."));
-            return new HintergrundEinstellung { Art = "Volltonfarbe", Farbe = Hintergrund.FarbeText(farbe) };
+            _log(Loc.Tr($"[ERFOLG] Volltonfarbe als Hintergrund gesichert: RGB {color.R}, {color.G}, {color.B} ({Wallpaper.Hex(color)}).",
+                        $"[SUCCESS] Solid color background backed up: RGB {color.R}, {color.G}, {color.B} ({Wallpaper.Hex(color)})."));
+            return new WallpaperSetting { Kind = "Volltonfarbe", Color = Wallpaper.ColorText(color) };
         }
-        if (art == HintergrundArt.Wechselnd)
+        if (kind == WallpaperKind.Changing)
         {
             _log(Loc.Tr("[WARNUNG] Als Hintergrund läuft eine Diashow oder Windows-Blickpunkt - wechselnde Bilder, es gibt kein festes Bild zu sichern.",
                         "[WARNING] The background is a slideshow or Windows Spotlight - changing images, there is no fixed image to back up."));
             return null;
         }
-        if (art != HintergrundArt.Bild || src is null)
+        if (kind != WallpaperKind.Image || src is null)
         {
             _log(Loc.Tr(src is null
                             ? "[WARNUNG] Es konnte kein aktuelles Hintergrundbild und keine Hintergrundfarbe gefunden werden."
@@ -1255,33 +1283,32 @@ public sealed class BackupService
             return null;
         }
 
-        // Bild unter seinem Originalnamen neben Design.json - Windows'
-        // Zwischenspeicher ("TranscodedWallpaper", ohne Endung) als
-        // "Hintergrundbild.jpg".
-        var fileName = Hintergrund.SicherungsName(src, KopfLesen(src));
-        if (Hintergrund.IstWindowsZwischenspeicher(src))
+        // The image under its original name next to Design.json - Windows' cache
+        // ("TranscodedWallpaper", without extension) as "Hintergrundbild.jpg".
+        var fileName = Wallpaper.BackupName(src, ReadHeader(src));
+        if (Wallpaper.IsWindowsCache(src))
             _log(Loc.Tr($"[INFO] Der Hintergrund liegt nur in Windows' Zwischenspeicher ({src}) - gesichert als {fileName}.",
                         $"[INFO] The wallpaper only exists in Windows' cache ({src}) - backed up as {fileName}."));
-        if (string.Equals(fileName, DesignEinstellungen.DateiName, StringComparison.OrdinalIgnoreCase)
-            || string.Equals(fileName, DesignEinstellungen.AlterDateiName, StringComparison.OrdinalIgnoreCase))
+        if (string.Equals(fileName, DesignSettings.FileName, StringComparison.OrdinalIgnoreCase)
+            || string.Equals(fileName, DesignSettings.LegacyFileName, StringComparison.OrdinalIgnoreCase))
             fileName = "Hintergrund-" + fileName;
         try
         {
-            Directory.CreateDirectory(ordner);
-            await Task.Run(() => File.Copy(src, Path.Combine(ordner, fileName), overwrite: true));
+            Directory.CreateDirectory(folder);
+            await Task.Run(() => File.Copy(src, Path.Combine(folder, fileName), overwrite: true));
             _log(Loc.Tr($"[ERFOLG] Hintergrundbild gesichert. Originalpfad: {src}",
                         $"[SUCCESS] Wallpaper backed up. Original path: {src}"));
-            // Darstellung und Farbe dazu: Bei "Anpassen" oder "Zentriert" sieht
-            // man die Farbe am Rand.
-            return new HintergrundEinstellung
+            // Plus fit mode and color: with "Fit" or "Center" the color shows at the
+            // edges.
+            return new WallpaperSetting
             {
-                Art = "Bild",
-                Bild = fileName,
-                BildPfad = src,
-                Profil = SourcePath,
-                Farbe = Hintergrund.FarbeLesen(farbeText) is { } rand ? Hintergrund.FarbeText(rand) : null,
-                Darstellung = stil,
-                Kacheln = kacheln,
+                Kind = "Bild",
+                Image = fileName,
+                ImagePath = src,
+                Profile = SourcePath,
+                Color = Wallpaper.ReadColor(colorText) is { } border ? Wallpaper.ColorText(border) : null,
+                Style = style,
+                Tile = tiles,
             };
         }
         catch (Exception ex)
@@ -1293,14 +1320,14 @@ public sealed class BackupService
     }
 
     /// <summary>
-    /// Hintergrund aus einer Sicherung im alten Format lesen: Ordner
-    /// "Hintergrundbild" mit dem Bild, Hintergrundbild-Pfad.txt,
-    /// Hintergrundbild-Profil.txt und ggf. Hintergrund.json (Volltonfarbe,
-    /// Darstellung). Gesetzt wird er wie beim neuen Format - ueber das
-    /// Windows-Design.
+    /// Reads the wallpaper from a backup in the old format: folder
+    /// "Hintergrundbild" with the image, Hintergrundbild-Pfad.txt,
+    /// Hintergrundbild-Profil.txt and possibly Hintergrund.json (solid color,
+    /// fit mode). It is applied the same way as the new format - through the
+    /// Windows theme.
     /// </summary>
-    /// <returns>Die Einstellung (Art, Farbe, Darstellung, Originalpfad, Profil) und das gesicherte Bild - (null, null), wenn nichts Brauchbares da ist.</returns>
-    private async Task<(HintergrundEinstellung? Einstellung, string? Bild)> AlteSicherungLesen()
+    /// <returns>The setting (kind, color, fit mode, original path, profile) and the backed-up image - (null, null) if nothing usable is there.</returns>
+    private async Task<(WallpaperSetting? Setting, string? Image)> ReadLegacyBackup()
     {
         var srcDir = Path.Combine(BackupPath, "Hintergrundbild");
         var pathFile = Path.Combine(srcDir, WallpaperPathFile);
@@ -1312,39 +1339,38 @@ public sealed class BackupService
             return (null, null);
         }
 
-        // Volltonfarbe statt Bild?
-        var einstellung = Hintergrund.Laden(srcDir);
-        if (Hintergrund.IstVolltonfarbe(einstellung)) return (einstellung, null);
+        // Solid color instead of an image?
+        var setting = Wallpaper.Load(srcDir);
+        if (Wallpaper.IsSolidColor(setting)) return (setting, null);
 
-        // Originalpfad und gesichertes Profil einlesen (falls vorhanden).
+        // Read the original path and the backed-up profile (if present).
         string? originalPath = null, originalProfile = null;
         try { if (File.Exists(pathFile)) originalPath = (await File.ReadAllTextAsync(pathFile)).Trim(); }
         catch { /* ignore */ }
         try
         {
-            var profilDatei = Path.Combine(srcDir, WallpaperProfileFile);
-            if (File.Exists(profilDatei)) originalProfile = (await File.ReadAllTextAsync(profilDatei)).Trim();
+            var profileFile = Path.Combine(srcDir, WallpaperProfileFile);
+            if (File.Exists(profileFile)) originalProfile = (await File.ReadAllTextAsync(profileFile)).Trim();
         }
-        catch { /* aeltere Sicherung - dann greift die Regel fuer C:\Users\<Name> */ }
+        catch { /* older backup - then the rule for C:\Users\<name> applies */ }
 
-        // Das gesicherte Bild im Backup-Ordner finden. Es wird unter seinem
-        // Originalnamen abgelegt - nach mehreren Sicherungen mit wechselnden
-        // Hintergruenden liegen deshalb mehrere Bilder nebeneinander. Frueher
-        // nahm diese Stelle "die erste Datei", also ein beliebiges davon. Jetzt
-        // das Bild, dessen Name zum gemerkten Originalpfad passt, und sonst das
-        // zuletzt gesicherte.
+        // Find the backed-up image in the backup folder. It is stored under its
+        // original name - after several backups with changing wallpapers, several
+        // images sit side by side. This spot used to take "the first file", i.e.
+        // any one of them. Now it takes the image whose name matches the
+        // remembered original path, otherwise the most recently backed-up one.
         string? backupImage = null;
         try
         {
-            var bilder = Directory.EnumerateFiles(srcDir)
+            var images = Directory.EnumerateFiles(srcDir)
                 .Where(f => !f.EndsWith(WallpaperPathFile, StringComparison.OrdinalIgnoreCase)
                             && !f.EndsWith(WallpaperProfileFile, StringComparison.OrdinalIgnoreCase)
-                            && !f.EndsWith(HintergrundEinstellung.DateiName, StringComparison.OrdinalIgnoreCase))
+                            && !f.EndsWith(WallpaperSetting.FileName, StringComparison.OrdinalIgnoreCase))
                 .ToList();
             var originalName = string.IsNullOrWhiteSpace(originalPath) ? null : Path.GetFileName(originalPath);
-            backupImage = bilder.FirstOrDefault(f => originalName is not null
+            backupImage = images.FirstOrDefault(f => originalName is not null
                               && string.Equals(Path.GetFileName(f), originalName, StringComparison.OrdinalIgnoreCase))
-                          ?? bilder.OrderByDescending(File.GetLastWriteTimeUtc).FirstOrDefault();
+                          ?? images.OrderByDescending(File.GetLastWriteTimeUtc).FirstOrDefault();
         }
         catch { /* ignore */ }
 
@@ -1355,20 +1381,20 @@ public sealed class BackupService
             return (null, null);
         }
 
-        var e = einstellung ?? new HintergrundEinstellung();
-        e.Art = "Bild";
-        e.BildPfad = originalPath;
-        e.Profil = originalProfile;
+        var e = setting ?? new WallpaperSetting();
+        e.Kind = "Bild";
+        e.ImagePath = originalPath;
+        e.Profile = originalProfile;
         return (e, backupImage);
     }
 
-    /// <summary>Als Hintergrund setzen - Registry, Sitzung, Design-Datei - samt Darstellung und Randfarbe.</summary>
-    private void BildDirektSetzen(DesignZiel ziel, string pfad, HintergrundEinstellung? einstellung)
+    /// <summary>Sets it as the wallpaper - registry, session, theme file - including fit mode and edge color.</summary>
+    private void SetImageDirectly(DesignTarget target, string path, WallpaperSetting? setting)
     {
         try
         {
-            var r = DesktopHintergrund.BildSetzen(ziel.Wurzel, ziel.EigenerBenutzer, pfad, einstellung, SourcePath);
-            HintergrundErgebnis(ziel, r, Loc.Tr("Hintergrundbild", "Wallpaper"));
+            var r = UserWallpaper.SetImage(target.Root, target.IsOwnUser, path, setting, SourcePath);
+            WallpaperResult(target, r, Loc.Tr("Hintergrundbild", "Wallpaper"));
         }
         catch (Exception ex)
         {
@@ -1378,41 +1404,40 @@ public sealed class BackupService
     }
 
     /// <summary>
-    /// Legt das Bild aus der Sicherung ins gewaehlte Profil. Liefert den Pfad -
-    /// null, wenn das Kopieren scheiterte (steht dann im Protokoll).
+    /// Puts the image from the backup into the selected profile. Returns the
+    /// path - null if copying failed (the log says so).
     /// </summary>
-    private async Task<string?> HintergrundbildBereitstellen(string backupImage, string? originalPath, string? originalProfile)
+    private async Task<string?> ProvideWallpaperImage(string backupImage, string? originalPath, string? originalProfile)
     {
-        // Zielpfad bestimmen - IMMER im gewaehlten Zielprofil.
+        // Determine the target path - ALWAYS inside the selected target profile.
         //
-        // Frueher wurde der gespeicherte Originalpfad unveraendert benutzt. Auf
-        // einem Rechner mit anderem Benutzernamen (gesichert: Besitzer,
-        // zurueck zu: Anwender) entstand so ein Ordner "C:\Users\Besitzer" -
-        // ein Profil, das es dort nicht gibt. Und ohne gespeicherten Pfad ging
-        // das Bild in "Bilder" dessen, der das Tool ausfuehrt, nicht des
-        // Zielprofils.
+        // The stored original path used to be used as is. On a computer with a
+        // different user name (backed up: Besitzer, restored to: Anwender) that
+        // created a folder "C:\Users\Besitzer" - a profile that does not exist
+        // there. And without a stored path, the image went into the "Bilder"
+        // folder of whoever runs the tool, not of the target profile.
         //
-        // Lag es in Windows' Zwischenspeicher (Themes\TranscodedWallpaper,
-        // CachedFiles): NICHT dorthin zurueck. Die Dateien verwaltet Windows
-        // selbst - als Hintergrund eingetragen, ueberschreibt bzw. loescht es
-        // sie, und nach dem naechsten Neustart ist der Desktop schwarz.
+        // If it was in Windows' cache (Themes\TranscodedWallpaper, CachedFiles):
+        // NOT back there. Windows manages those files itself - registered as the
+        // wallpaper, it overwrites or deletes them, and after the next restart the
+        // desktop is black.
         string targetPath;
-        bool zwischenspeicher = Hintergrund.IstWindowsZwischenspeicher(originalPath);
-        var imZielprofil = zwischenspeicher ? null : ProfilePaths.MapIntoProfile(originalPath, originalProfile, SourcePath);
-        if (imZielprofil is not null)
+        bool cache = Wallpaper.IsWindowsCache(originalPath);
+        var inTargetProfile = cache ? null : ProfilePaths.MapIntoProfile(originalPath, originalProfile, SourcePath);
+        if (inTargetProfile is not null)
         {
-            targetPath = imZielprofil;
+            targetPath = inTargetProfile;
         }
-        else if (!zwischenspeicher && !string.IsNullOrWhiteSpace(originalPath) && File.Exists(originalPath)
+        else if (!cache && !string.IsNullOrWhiteSpace(originalPath) && File.Exists(originalPath)
                  && FilesAreEqual(backupImage, originalPath))
         {
-            // Ein Windows-Hintergrund ausserhalb jedes Profils (C:\Windows\Web\...),
-            // der hier schon genau so liegt: nur setzen, nichts kopieren.
+            // A Windows wallpaper outside any profile (C:\Windows\Web\...) that is
+            // already here exactly like that: just set it, copy nothing.
             targetPath = originalPath;
         }
         else
         {
-            targetPath = Path.Combine(SourcePath, "Pictures", Hintergrund.SicherungsName(backupImage, KopfLesen(backupImage)));
+            targetPath = Path.Combine(SourcePath, "Pictures", Wallpaper.BackupName(backupImage, ReadHeader(backupImage)));
         }
         if (!string.IsNullOrWhiteSpace(originalPath)
             && !string.Equals(originalPath, targetPath, StringComparison.OrdinalIgnoreCase))
@@ -1421,7 +1446,7 @@ public sealed class BackupService
 
         try
         {
-            // Wenn das Bild bereits am Zielpfad liegt: NICHT kopieren, nur setzen.
+            // If the image is already at the target path: do NOT copy, just set it.
             bool alreadyThere = File.Exists(targetPath) &&
                                 FilesAreEqual(backupImage, targetPath);
 
@@ -1450,17 +1475,17 @@ public sealed class BackupService
 
 
     /// <summary>
-    /// Setzt eine Volltonfarbe als Hintergrund - wie unter Einstellungen >
-    /// Personalisierung > Hintergrund > Volltonfarbe: Bild entfernen, Farbe
-    /// fuer die laufende Sitzung und dauerhaft beim angemeldeten Benutzer.
+    /// Sets a solid color as the wallpaper - like Settings > Personalization >
+    /// Background > Solid color: remove the image, set the color for the
+    /// running session and permanently for the signed-in user.
     /// </summary>
-    private void VolltonfarbeSetzen(DesignZiel ziel, (byte R, byte G, byte B) farbe)
+    private void SetSolidColor(DesignTarget target, (byte R, byte G, byte B) color)
     {
         try
         {
-            var r = DesktopHintergrund.FarbeSetzen(ziel.Wurzel, ziel.EigenerBenutzer, farbe, SourcePath);
-            HintergrundErgebnis(ziel, r, Loc.Tr($"Volltonfarbe RGB {farbe.R}, {farbe.G}, {farbe.B} ({Hintergrund.Hex(farbe)})",
-                                                $"Solid color RGB {farbe.R}, {farbe.G}, {farbe.B} ({Hintergrund.Hex(farbe)})"));
+            var r = UserWallpaper.SetColor(target.Root, target.IsOwnUser, color, SourcePath);
+            WallpaperResult(target, r, Loc.Tr($"Volltonfarbe RGB {color.R}, {color.G}, {color.B} ({Wallpaper.Hex(color)})",
+                                                $"Solid color RGB {color.R}, {color.G}, {color.B} ({Wallpaper.Hex(color)})"));
         }
         catch (Exception ex)
         {
@@ -1469,50 +1494,53 @@ public sealed class BackupService
         }
     }
 
-    /// <summary>Was beim Setzen des Hintergrunds herauskam - ins Protokoll.</summary>
-    private void HintergrundErgebnis(DesignZiel ziel, HintergrundGesetzt r, string was)
+    /// <summary>What setting the wallpaper resulted in - for the log.</summary>
+    private void WallpaperResult(DesignTarget target, WallpaperApplied r, string what)
     {
-        if (r.VirtuelleDesktops > 0)
-            _log(Loc.Tr($"[INFO] {r.VirtuelleDesktops} virtuelle(r) Desktop(s) hatte(n) einen eigenen Hintergrund - angeglichen.",
-                        $"[INFO] {r.VirtuelleDesktops} virtual desktop(s) had their own background - adjusted."));
-        DesignDateiProtokoll(r.DesignDatei);
-        _log(r.ExplorerFehler is null
+        if (r.VirtualDesktops > 0)
+            _log(r.VirtualDesktops == 1
+                ? Loc.Tr("[INFO] 1 virtueller Desktop hatte einen eigenen Hintergrund - angeglichen.",
+                         "[INFO] 1 virtual desktop had its own background - adjusted.")
+                : Loc.Tr($"[INFO] {r.VirtualDesktops} virtuelle Desktops hatten einen eigenen Hintergrund - angeglichen.",
+                         $"[INFO] {r.VirtualDesktops} virtual desktops had their own background - adjusted."));
+        LogThemeFile(r.Theme);
+        _log(r.ExplorerError is null
             ? Loc.Tr("[INFO] Gesetzt über den Explorer (IDesktopWallpaper), wie die Einstellungen-App.", "[INFO] Set via Explorer (IDesktopWallpaper), like the Settings app.")
-            : Loc.Tr($"[INFO] Gesetzt über SystemParametersInfo - der Weg über den Explorer ging nicht: {r.ExplorerFehler}",
-                     $"[INFO] Set via SystemParametersInfo - the Explorer route failed: {r.ExplorerFehler}"));
-        var fuer = ziel.EigenerBenutzer || ziel.Name is null ? "" : Loc.Tr($" (eingetragen für {ziel.Name})", $" (set for {ziel.Name})");
-        if (r.Eingetragen && r.Angezeigt)
-            _log(Loc.Tr($"[ERFOLG] Hintergrund gesetzt: {was}{fuer}.", $"[SUCCESS] Background set: {was}{fuer}."));
-        else if (r.Eingetragen)
-            _log(Loc.Tr($"[WARNUNG] Hintergrund eingetragen: {was}{fuer} - Windows zeigt ihn erst nach der nächsten Anmeldung.",
-                        $"[WARNING] Background configured: {was}{fuer} - Windows only shows it after the next sign-in."));
+            : Loc.Tr($"[INFO] Gesetzt über SystemParametersInfo - der Weg über den Explorer ging nicht: {r.ExplorerError}",
+                     $"[INFO] Set via SystemParametersInfo - the Explorer route failed: {r.ExplorerError}"));
+        var forUserText = target.IsOwnUser || target.Name is null ? "" : Loc.Tr($" (eingetragen für {target.Name})", $" (set for {target.Name})");
+        if (r.Registered && r.Displayed)
+            _log(Loc.Tr($"[ERFOLG] Hintergrund gesetzt: {what}{forUserText}.", $"[SUCCESS] Background set: {what}{forUserText}."));
+        else if (r.Registered)
+            _log(Loc.Tr($"[WARNUNG] Hintergrund eingetragen: {what}{forUserText} - Windows zeigt ihn erst nach der nächsten Anmeldung.",
+                        $"[WARNING] Background configured: {what}{forUserText} - Windows only shows it after the next sign-in."));
         else
-            _log(Loc.Tr($"[FEHLER] Der Hintergrund ließ sich nicht dauerhaft eintragen ({was}) - nach einem Neustart wäre er wieder weg.",
-                        $"[ERROR] The background could not be saved permanently ({was}) - it would be gone after a restart."));
+            _log(Loc.Tr($"[FEHLER] Der Hintergrund ließ sich nicht dauerhaft eintragen ({what}) - nach einem Neustart wäre er wieder weg.",
+                        $"[ERROR] The background could not be saved permanently ({what}) - it would be gone after a restart."));
     }
 
-    /// <summary>Was mit der Design-Datei von Windows geschah - ins Protokoll.</summary>
-    private void DesignDateiProtokoll(DesignDateiErgebnis? d)
+    /// <summary>What happened to Windows' theme file - for the log.</summary>
+    private void LogThemeFile(ThemeFileResult? d)
     {
         if (d is null) return;
-        var name = d.Datei is null ? "" : Path.GetFileName(d.Datei);
-        if (d.Geaendert)
+        var name = d.FilePath is null ? "" : Path.GetFileName(d.FilePath);
+        if (d.Changed)
             _log(Loc.Tr($"[INFO] Auch in der Design-Datei von Windows eingetragen ({name}) - sonst setzt Windows beim nächsten Anmelden den alten Stand zurück.",
                         $"[INFO] Also written to the Windows theme file ({name}) - otherwise Windows restores the old state at the next sign-in."));
-        else if (d.Grund is not null)
-            _log(Loc.Tr($"[INFO] Design-Datei von Windows nicht angepasst ({(d.Datei ?? "-")}): {d.Grund}.",
-                        $"[INFO] Windows theme file not adjusted ({(d.Datei ?? "-")}): {d.Grund}."));
+        else if (d.Reason is not null)
+            _log(Loc.Tr($"[INFO] Design-Datei von Windows nicht angepasst ({(d.FilePath ?? "-")}): {d.Reason}.",
+                        $"[INFO] Windows theme file not adjusted ({(d.FilePath ?? "-")}): {d.Reason}."));
     }
 
-    /// <summary>Die ersten Bytes einer Datei - fuer die Bildart. Leer, wenn sie sich nicht lesen laesst.</summary>
-    private static byte[] KopfLesen(string pfad)
+    /// <summary>The first bytes of a file - to tell the image type. Empty if it cannot be read.</summary>
+    private static byte[] ReadHeader(string path)
     {
         try
         {
-            using var f = File.OpenRead(pfad);
-            var kopf = new byte[16];
-            int n = f.Read(kopf, 0, kopf.Length);
-            return kopf[..n];
+            using var f = File.OpenRead(path);
+            var header = new byte[16];
+            int n = f.Read(header, 0, header.Length);
+            return header[..n];
         }
         catch { return Array.Empty<byte>(); }
     }
@@ -1520,175 +1548,174 @@ public sealed class BackupService
     // ------------------------------------------------------------ Design
 
     /// <summary>
-    /// "Design sichern": der Hintergrund (Bild oder Volltonfarbe) und die
-    /// Design-Einstellungen von Windows - Hell/Dunkel, Akzentfarbe,
-    /// Transparenz, Mauszeiger, Taskleiste, Start. Alles in EINEM Ordner
-    /// "Design": Design.json und, bei einem Bild, die Bilddatei daneben.
+    /// "Back up design": the wallpaper (image or solid color) and Windows'
+    /// design settings - light/dark, accent color, transparency, mouse
+    /// pointer, taskbar, Start. All in ONE folder "Design": Design.json and, for
+    /// an image, the image file next to it.
     /// </summary>
     public async Task ExportDesign()
     {
-        var ordner = Path.Combine(BackupPath, DesignEinstellungen.Ordner);
-        using var ziel = DesignZweig(schreiben: false);
-        if (ziel is null) return;
-        var hintergrund = await HintergrundSichern(ordner, ziel);
+        var folder = Path.Combine(BackupPath, DesignSettings.FolderName);
+        using var target = DesignKey(writable: false);
+        if (target is null) return;
+        var wallpaper = await BackupWallpaper(folder, target);
         if (_cancel.IsCancelled) return;
-        var werte = DesignEinstellungenLesen(ziel);
-        if (hintergrund is null && (werte is null || werte.Count == 0)) return;
+        var values = ReadDesignSettings(target);
+        if (wallpaper is null && (values is null || values.Count == 0)) return;
         try
         {
-            DesignEinstellungen.Speichern(BackupPath, new DesignSicherung
+            DesignSettings.Save(BackupPath, new DesignBackup
             {
-                Rechner = Environment.MachineName,
-                Erstellt = DateTime.Now,
-                Hintergrund = hintergrund,
-                Werte = werte ?? new List<DesignEintrag>(),
+                Computer = Environment.MachineName,
+                Created = DateTime.Now,
+                Wallpaper = wallpaper,
+                Values = values ?? new List<DesignEntry>(),
             });
-            DesignOrdnerAufraeumen(ordner, hintergrund?.Bild);
+            CleanUpDesignFolder(folder, wallpaper?.Image);
         }
         catch (Exception ex)
         {
-            _log(Loc.Tr($"[FEHLER] {DesignEinstellungen.DateiName} konnte nicht geschrieben werden: {ex.Message}",
-                        $"[ERROR] {DesignEinstellungen.DateiName} could not be written: {ex.Message}"));
+            _log(Loc.Tr($"[FEHLER] {DesignSettings.FileName} konnte nicht geschrieben werden: {ex.Message}",
+                        $"[ERROR] {DesignSettings.FileName} could not be written: {ex.Message}"));
         }
     }
 
     /// <summary>
-    /// Wird in einen vorhandenen Sicherungsordner erneut gesichert, laege
-    /// sonst ein frueheres Bild neben dem neuen - und die Datei der
-    /// Zwischenfassung neben Design.json.
+    /// When backing up into an existing backup folder again, an earlier image
+    /// would otherwise sit next to the new one - and the interim version's file
+    /// next to Design.json.
     /// </summary>
-    private static void DesignOrdnerAufraeumen(string ordner, string? bild)
+    private static void CleanUpDesignFolder(string folder, string? image)
     {
         try
         {
-            foreach (var f in Directory.EnumerateFiles(ordner))
+            foreach (var f in Directory.EnumerateFiles(folder))
             {
                 var name = Path.GetFileName(f);
-                if (string.Equals(name, DesignEinstellungen.DateiName, StringComparison.OrdinalIgnoreCase)) continue;
-                if (bild is not null && string.Equals(name, bild, StringComparison.OrdinalIgnoreCase)) continue;
+                if (string.Equals(name, DesignSettings.FileName, StringComparison.OrdinalIgnoreCase)) continue;
+                if (image is not null && string.Equals(name, image, StringComparison.OrdinalIgnoreCase)) continue;
                 File.Delete(f);
             }
         }
-        catch { /* bleibt eben liegen - gelesen wird nur, was Design.json nennt */ }
+        catch { /* then it stays - only what Design.json names is read */ }
     }
 
     /// <summary>
-    /// "Design wiederherstellen": erst die Einstellungen (Hell/Dunkel,
-    /// Akzentfarbe ...), dann der Hintergrund - ist "Akzentfarbe automatisch"
-    /// an, leitet Windows sie danach aus dem Hintergrund ab, wie auf dem alten
-    /// Rechner. Sicherungen im alten Format (Ordner "Hintergrundbild") werden
-    /// weiter gelesen.
+    /// "Restore design": first the settings (light/dark, accent color ...),
+    /// then the wallpaper - if "accent color automatic" is on, Windows then
+    /// derives it from the wallpaper, as on the old computer. Backups in the
+    /// old format (folder "Hintergrundbild") are still read.
     /// </summary>
     public async Task ImportDesign()
     {
-        var design = DesignEinstellungen.Laden(BackupPath);
-        using var ziel = DesignZweig(schreiben: true);
-        if (ziel is null) return;
+        var design = DesignSettings.Load(BackupPath);
+        using var target = DesignKey(writable: true);
+        if (target is null) return;
         if (_cancel.IsCancelled) return;
 
-        // Legt eine Richtlinie den Hintergrund fest, gewinnt sie - vorher sagen.
+        // If a policy dictates the wallpaper, the policy wins - say so up front.
         if (OperatingSystem.IsWindows())
-            foreach (var e in DesktopHintergrund.Einfluesse(ziel.Wurzel, mitWechsel: false, Loc.Tr))
+            foreach (var e in UserWallpaper.Influences(target.Root, withChange: false, Loc.Tr))
                 _log("[WARNUNG] " + e + ".");
 
-        // 1. Den Hintergrund bereitlegen: Farbe oder Bild (ins Profil kopiert) -
-        //    aus Design.json oder aus einer Sicherung im alten Format
-        //    (Ordner "Hintergrundbild", bis Version 1.2.6).
-        var h = design?.Hintergrund;
-        string? gesichert = h?.Bild is null ? null : Path.Combine(BackupPath, DesignEinstellungen.Ordner, h.Bild);
-        if (h is null && AppCatalog.HatHintergrund(BackupPath))
-            (h, gesichert) = await AlteSicherungLesen();
-        (byte R, byte G, byte B)? farbe = Hintergrund.IstVolltonfarbe(h) ? Hintergrund.FarbeLesen(h!.Farbe) : null;
-        string? bild = null;
-        if (h is not null && farbe is null)
+        // 1. Prepare the wallpaper: a color or an image (copied into the profile) -
+        //    from Design.json or from a backup in the old format
+        //    (folder "Hintergrundbild", up to version 1.2.6).
+        var h = design?.Wallpaper;
+        string? saved = h?.Image is null ? null : Path.Combine(BackupPath, DesignSettings.FolderName, h.Image);
+        if (h is null && AppCatalog.HasWallpaper(BackupPath))
+            (h, saved) = await ReadLegacyBackup();
+        (byte R, byte G, byte B)? color = Wallpaper.IsSolidColor(h) ? Wallpaper.ReadColor(h!.Color) : null;
+        string? image = null;
+        if (h is not null && color is null)
         {
-            if (gesichert is null || !File.Exists(gesichert))
+            if (saved is null || !File.Exists(saved))
             {
-                _log(Loc.Tr($"[FEHLER] Das Hintergrundbild fehlt in der Sicherung: {gesichert ?? "(kein Name)"}",
-                            $"[ERROR] The wallpaper is missing from the backup: {gesichert ?? "(no name)"}"));
+                _log(Loc.Tr($"[FEHLER] Das Hintergrundbild fehlt in der Sicherung: {saved ?? "(kein Name)"}",
+                            $"[ERROR] The wallpaper is missing from the backup: {saved ?? "(no name)"}"));
             }
             else
             {
-                bild = await HintergrundbildBereitstellen(gesichert, h.BildPfad, h.Profil);
+                image = await ProvideWallpaperImage(saved, h.ImagePath, h.Profile);
             }
         }
-        var werte = design?.Werte ?? new List<DesignEintrag>();
+        var values = design?.Values ?? new List<DesignEntry>();
 
-        // 2. Windows das Design selbst anwenden lassen - wie ein Doppelklick
-        //    auf eine .theme-Datei. Sonst schreibt der Designdienst beim
-        //    Neustart des Explorers bzw. beim Abmelden sein altes Design zurueck.
-        if (OperatingSystem.IsWindows() && (farbe is not null || bild is not null || werte.Count > 0))
-            await DesignVonWindowsAnwenden(ziel, farbe, bild, h, werte);
+        // 2. Let Windows apply the theme itself - like double-clicking a .theme
+        //    file. Otherwise the theme service writes its old theme back when
+        //    Explorer restarts or the user signs out.
+        if (OperatingSystem.IsWindows() && (color is not null || image is not null || values.Count > 0))
+            await ApplyDesignViaWindows(target, color, image, h, values);
         if (_cancel.IsCancelled) return;
 
-        // 3. Die Design-Einstellungen ausdruecklich eintragen - erst JETZT:
-        //    Stuenden Hell/Dunkel vorher schon da, saehe Windows beim Anwenden
-        //    keinen Wechsel und sagte Taskleiste und Fenstern nicht Bescheid
-        //    (CLInstall). Taskleiste und Start stehen nicht in der Design-Datei.
-        if (werte.Count > 0) DesignEinstellungenSetzen(design!, ziel);
+        // 3. Write the design settings explicitly - only NOW: if light/dark were
+        //    already set before, Windows would see no change while applying and
+        //    would not notify the taskbar and windows (found in CLInstall).
+        //    Taskbar and Start are not part of the theme file.
+        if (values.Count > 0) ApplyDesignSettings(design!, target);
         else _log(Loc.Tr("[INFO] Die Sicherung enthält keine Design-Einstellungen (ältere Fassung des Tools) - nur der Hintergrund wird wiederhergestellt.",
                          "[INFO] The backup contains no design settings (older version of the tool) - only the wallpaper is restored."));
         if (_cancel.IsCancelled) return;
 
-        // 4. Der Hintergrund - bei einer Volltonfarbe erst hier: Das Design
-        //    traegt sie ein, gezeigt wird aber noch das Bild der Datei.
-        bool gesetzt = false;
-        if (farbe is { } f)
+        // 4. The wallpaper - a solid color only here: the theme registers it, but
+        //    the file's image is still what is shown.
+        bool placed = false;
+        if (color is { } f)
         {
-            VolltonfarbeSetzen(ziel, f);
-            gesetzt = true;
+            SetSolidColor(target, f);
+            placed = true;
         }
-        else if (bild is not null)
+        else if (image is not null)
         {
-            BildDirektSetzen(ziel, bild, h);
-            gesetzt = true;
+            SetImageDirectly(target, image, h);
+            placed = true;
         }
-        else if (h is null && !AppCatalog.HatHintergrund(BackupPath))
+        else if (h is null && !AppCatalog.HasWallpaper(BackupPath))
         {
             _log(Loc.Tr("[INFO] Die Sicherung enthält keinen Hintergrund.", "[INFO] The backup contains no wallpaper."));
         }
 
-        // Ein paar Sekunden spaeter nachsehen, ob Windows ihn stehen laesst.
-        if (gesetzt && OperatingSystem.IsWindows() && !_cancel.IsCancelled)
-            await HintergrundKontrollieren(ziel, DesktopHintergrund.Lesen(ziel.Wurzel),
+        // Check a few seconds later whether Windows keeps it.
+        if (placed && OperatingSystem.IsWindows() && !_cancel.IsCancelled)
+            await VerifyWallpaper(target, UserWallpaper.Read(target.Root),
                                            Loc.Tr("Kontrolle nach dem Setzen", "Check after setting"));
     }
 
-    /// <summary>Das Design, das Windows in diesem Lauf angewendet hat - fuer ein erneutes Anwenden.</summary>
-    private string? _angewandtesDesign;
+    /// <summary>The theme Windows applied in this run - for applying it again.</summary>
+    private string? _appliedTheme;
 
     /// <summary>
-    /// Baut aus der aktuellen Design-Datei des Benutzers eine mit den Werten
-    /// der Sicherung und laesst Windows sie als der angemeldete Benutzer
-    /// anwenden (<see cref="WindowsDesign"/>).
+    /// Builds a theme file from the user's current one with the values from the
+    /// backup and lets Windows apply it as the signed-in user
+    /// (<see cref="WindowsDesign"/>).
     /// </summary>
-    private async Task DesignVonWindowsAnwenden(DesignZiel ziel, (byte R, byte G, byte B)? farbe, string? bild,
-                                                HintergrundEinstellung? h, List<DesignEintrag> werte)
+    private async Task ApplyDesignViaWindows(DesignTarget target, (byte R, byte G, byte B)? color, string? image,
+                                                WallpaperSetting? h, List<DesignEntry> values)
     {
         if (!OperatingSystem.IsWindows()) return;
-        string? vorlage = null;
+        string? template = null;
         try
         {
-            if (DesktopHintergrund.DesignDateiPfad(ziel.Wurzel, SourcePath) is { } aktuell && File.Exists(aktuell))
-                vorlage = DesignDatei.DateiLesen(aktuell).Inhalt;
+            if (UserWallpaper.ThemeFilePath(target.Root, SourcePath) is { } current && File.Exists(current))
+                template = ThemeFile.ReadFile(current).Content;
         }
-        catch { /* dann ohne */ }
-        if (vorlage is null)
+        catch { /* then without it */ }
+        if (template is null)
         {
             _log(Loc.Tr("[INFO] Kein aktuelles Windows-Design lesbar - Hintergrund und Einstellungen werden direkt eingetragen.",
                         "[INFO] No current Windows theme readable - background and settings are written directly."));
             return;
         }
 
-        var inhalt = DesignDatei.FuerWiederherstellung(vorlage, Loc.Tr("Design aus der Sicherung (DaSi)", "Theme from the backup (DaSi)"),
-                                                       farbe, bild, h, werte);
+        var content = ThemeFile.ForRestore(template, Loc.Tr("Design aus der Sicherung (DaSi)", "Theme from the backup (DaSi)"),
+                                                       color, image, h, values);
         _log(Loc.Tr("[INFO] Windows wendet das Design aus der Sicherung an - wie ein Doppelklick auf die Design-Datei ...",
                     "[INFO] Windows applies the theme from the backup - like double-clicking the theme file ..."));
-        if (await DesignAnwendenUndWarten(ziel, inhalt, farbe, bild) is { } datei)
+        if (await ApplyDesignAndWait(target, content, color, image) is { } file)
         {
-            _angewandtesDesign = inhalt;
-            _log(Loc.Tr($"[ERFOLG] Windows hat das Design angewendet ({Path.GetFileName(datei)}, unter Personalisierung > Designs auswählbar).",
-                        $"[SUCCESS] Windows applied the theme ({Path.GetFileName(datei)}, selectable under Personalization > Themes)."));
+            _appliedTheme = content;
+            _log(Loc.Tr($"[ERFOLG] Windows hat das Design angewendet ({Path.GetFileName(file)}, unter Personalisierung > Designs auswählbar).",
+                        $"[SUCCESS] Windows applied the theme ({Path.GetFileName(file)}, selectable under Personalization > Themes)."));
         }
         else
         {
@@ -1698,32 +1725,32 @@ public sealed class BackupService
     }
 
     /// <summary>
-    /// Laesst Windows das Design anwenden (neue Datei unter ...\Themes im
-    /// Profil) und wartet bis 20 s, bis es uebernommen ist: Die Datei ist das
-    /// aktuelle Design, bei einer Volltonfarbe steht zudem die Farbe in der
-    /// Registry. Ein Bild setzt der Aufrufer danach ohnehin noch direkt - kennt
-    /// Windows es schon, aendert das Anwenden daran nichts.
+    /// Lets Windows apply the theme (a new file under ...\Themes in the
+    /// profile) and waits up to 20 s until it is taken over: the file is the
+    /// current theme, and for a solid color the color is also in the registry.
+    /// The caller sets an image directly afterwards anyway - if Windows already
+    /// knows it, applying changes nothing about it.
     /// </summary>
-    /// <returns>Die angewendete Datei - null, wenn Windows es nicht uebernommen hat.</returns>
-    private async Task<string?> DesignAnwendenUndWarten(DesignZiel ziel, string inhalt, (byte R, byte G, byte B)? farbe, string? bild)
+    /// <returns>The applied file - null if Windows did not take it over.</returns>
+    private async Task<string?> ApplyDesignAndWait(DesignTarget target, string content, (byte R, byte G, byte B)? color, string? image)
     {
         if (!OperatingSystem.IsWindows()) return null;
-        var ordner = Path.Combine(SourcePath, @"AppData\Local\Microsoft\Windows\Themes");
-        bool Aktuell(string datei)
-            => string.Equals(DesktopHintergrund.DesignDateiPfad(ziel.Wurzel, SourcePath), datei, StringComparison.OrdinalIgnoreCase);
-        bool Da(string datei)
-            => Aktuell(datei) && (farbe is not { } c || Hintergrund.FarbeLesen(DesktopHintergrund.Lesen(ziel.Wurzel).Farbe) == c);
+        var folder = Path.Combine(SourcePath, @"AppData\Local\Microsoft\Windows\Themes");
+        bool IsCurrent(string file)
+            => string.Equals(UserWallpaper.ThemeFilePath(target.Root, SourcePath), file, StringComparison.OrdinalIgnoreCase);
+        bool IsApplied(string file)
+            => IsCurrent(file) && (color is not { } c || Wallpaper.ReadColor(UserWallpaper.Read(target.Root).Color) == c);
         try
         {
-            // Erst die Art: Steht "Volltonfarbe" darin, nimmt Windows aus dem
-            // Design nur die Farbe, nicht das Bild.
-            if (farbe is not null) DesktopHintergrund.ArtEintragen(ziel.Wurzel, 1);
-            else if (bild is not null) DesktopHintergrund.ArtEintragen(ziel.Wurzel, 0);
-            var r = await WindowsDesign.AnwendenUndWarten(ordner, inhalt, DesktopScreenshot.GetInteractiveUser()?.Name, Da, Aktuell,
+            // The kind first: if it says "solid color", Windows takes only the color
+            // from the theme, not the image.
+            if (color is not null) UserWallpaper.WriteStyle(target.Root, 1);
+            else if (image is not null) UserWallpaper.WriteStyle(target.Root, 0);
+            var r = await WindowsDesign.ApplyAndWait(folder, content, DesktopScreenshot.GetInteractiveUser()?.Name, IsApplied, IsCurrent,
                                                           TimeSpan.FromSeconds(20));
-            if (!r.Gestartet)
-                _log(Loc.Tr($"[WARNUNG] Windows ließ das Design nicht anwenden: {r.Fehler}", $"[WARNING] Windows did not apply the theme: {r.Fehler}"));
-            return r.Uebernommen ? r.Datei : null;
+            if (!r.Started)
+                _log(Loc.Tr($"[WARNUNG] Windows ließ das Design nicht anwenden: {r.Error}", $"[WARNING] Windows did not apply the theme: {r.Error}"));
+            return r.Applied ? r.FilePath : null;
         }
         catch (Exception ex)
         {
@@ -1734,46 +1761,45 @@ public sealed class BackupService
     }
 
     /// <summary>
-    /// Wartet kurz und sieht nach, ob Registry und Desktop noch zeigen, was
-    /// gesetzt wurde. Wenn nicht: ins Protokoll, was anders ist und was es
-    /// sein koennte, und einmal erneut setzen.
+    /// Waits a moment and checks whether the registry and the desktop still
+    /// show what was set. If not: log what differs and what might cause it,
+    /// and set it once more.
     /// </summary>
-    private async Task HintergrundKontrollieren(DesignZiel ziel, HintergrundStand soll, string wann)
+    private async Task VerifyWallpaper(DesignTarget target, WallpaperState wanted, string when)
     {
         if (!OperatingSystem.IsWindows()) return;
         await Task.Delay(4000);
-        var problem = DesktopHintergrund.Unterschied(soll, DesktopHintergrund.Lesen(ziel.Wurzel), Loc.Tr)
-                      ?? DesktopHintergrund.Kontrolle(soll, Loc.Tr);
+        var problem = UserWallpaper.Difference(wanted, UserWallpaper.Read(target.Root), Loc.Tr)
+                      ?? UserWallpaper.Verify(wanted, Loc.Tr);
         if (problem is null)
         {
-            _log(Loc.Tr($"[INFO] {wann}: Der Desktop zeigt den gesetzten Hintergrund.", $"[INFO] {wann}: The desktop shows the background that was set."));
+            _log(Loc.Tr($"[INFO] {when}: Der Desktop zeigt den gesetzten Hintergrund.", $"[INFO] {when}: The desktop shows the background that was set."));
             return;
         }
-        _log(Loc.Tr($"[WARNUNG] {wann}: {problem}. Der Hintergrund wird erneut gesetzt.", $"[WARNING] {wann}: {problem}. Setting the background again."));
-        foreach (var e in DesktopHintergrund.Einfluesse(ziel.Wurzel, mitWechsel: true, Loc.Tr))
+        _log(Loc.Tr($"[WARNUNG] {when}: {problem}. Der Hintergrund wird erneut gesetzt.", $"[WARNING] {when}: {problem}. Setting the background again."));
+        foreach (var e in UserWallpaper.Influences(target.Root, withChange: true, Loc.Tr))
             _log(Loc.Tr($"[INFO] Möglicher Grund: {e}.", $"[INFO] Possible reason: {e}."));
         try
         {
-            // Erst wieder ueber das Windows-Design - das aus diesem Lauf, sonst
-            // das aktuelle mit dem Soll-Hintergrund -, dann direkt (bei einer
-            // Volltonfarbe zeigt das Design noch sein Bild). Ohne das Design
-            // hielte der Explorer weiter seinen alten Stand und schriebe ihn
-            // beim naechsten Neustart zurueck.
-            var farbeSoll = soll.Bild is null ? Hintergrund.FarbeLesen(soll.Farbe) : null;
-            var inhalt = _angewandtesDesign;
-            if (inhalt is null && DesktopHintergrund.DesignDateiPfad(ziel.Wurzel, SourcePath) is { } aktuell && File.Exists(aktuell))
-                inhalt = DesignDatei.DateiLesen(aktuell).Inhalt;
-            if (inhalt is not null)
+            // First through the Windows theme again - the one from this run, otherwise
+            // the current one with the target wallpaper - then directly (for a solid
+            // color the theme still shows its image). Without the theme, Explorer
+            // would keep its old state and write it back at the next restart.
+            var expectedColor = wanted.Image is null ? Wallpaper.ReadColor(wanted.Color) : null;
+            var content = _appliedTheme;
+            if (content is null && UserWallpaper.ThemeFilePath(target.Root, SourcePath) is { } current && File.Exists(current))
+                content = ThemeFile.ReadFile(current).Content;
+            if (content is not null)
             {
-                inhalt = DesignDatei.FuerWiederherstellung(inhalt, Loc.Tr("Design aus der Sicherung (DaSi)", "Theme from the backup (DaSi)"),
-                                                           farbeSoll, soll.Bild,
-                                                           new HintergrundEinstellung { Darstellung = soll.Stil, Kacheln = soll.Kacheln },
-                                                           Array.Empty<DesignEintrag>());
-                if (soll.Bild is null && farbeSoll is null) inhalt = null;
+                content = ThemeFile.ForRestore(content, Loc.Tr("Design aus der Sicherung (DaSi)", "Theme from the backup (DaSi)"),
+                                                           expectedColor, wanted.Image,
+                                                           new WallpaperSetting { Style = wanted.Style, Tile = wanted.Tile },
+                                                           Array.Empty<DesignEntry>());
+                if (wanted.Image is null && expectedColor is null) content = null;
             }
-            if (inhalt is not null)
-                await DesignAnwendenUndWarten(ziel, inhalt, farbeSoll, soll.Bild);
-            DesktopHintergrund.Erneut(ziel.Wurzel, ziel.EigenerBenutzer, soll, SourcePath);
+            if (content is not null)
+                await ApplyDesignAndWait(target, content, expectedColor, wanted.Image);
+            UserWallpaper.Retry(target.Root, target.IsOwnUser, wanted, SourcePath);
         }
         catch (Exception ex)
         {
@@ -1781,84 +1807,84 @@ public sealed class BackupService
             return;
         }
         await Task.Delay(3000);
-        var nochmal = DesktopHintergrund.Unterschied(soll, DesktopHintergrund.Lesen(ziel.Wurzel), Loc.Tr)
-                      ?? DesktopHintergrund.Kontrolle(soll, Loc.Tr);
-        _log(nochmal is null
+        var again = UserWallpaper.Difference(wanted, UserWallpaper.Read(target.Root), Loc.Tr)
+                      ?? UserWallpaper.Verify(wanted, Loc.Tr);
+        _log(again is null
             ? Loc.Tr("[ERFOLG] Hintergrund erneut gesetzt - jetzt zeigt der Desktop ihn.", "[SUCCESS] Background set again - the desktop now shows it.")
-            : Loc.Tr($"[WARNUNG] Windows ändert den Hintergrund weiterhin: {nochmal}. Bitte unter Einstellungen > Personalisierung > Hintergrund nachsehen.",
-                     $"[WARNING] Windows keeps changing the background: {nochmal}. Please check Settings > Personalization > Background."));
+            : Loc.Tr($"[WARNUNG] Windows ändert den Hintergrund weiterhin: {again}. Bitte unter Einstellungen > Personalisierung > Hintergrund nachsehen.",
+                     $"[WARNING] Windows keeps changing the background: {again}. Please check Settings > Personalization > Background."));
     }
 
-    /// <summary>Wohin Hintergrund und Design-Einstellungen gehoeren.</summary>
-    /// <param name="Wurzel">HKEY_USERS\&lt;SID&gt; des angemeldeten Benutzers, sonst HKEY_CURRENT_USER.</param>
-    /// <param name="EigenerBenutzer">Laeuft das Tool unter genau diesem Benutzer? Sonst gilt Windows-Aufrufe, die in die
-    /// Registry des Prozesses schreiben, nur fuer die laufende Sitzung.</param>
-    /// <param name="Name">Der angemeldete Benutzer, falls bekannt.</param>
-    private sealed record DesignZiel(RegistryKey Wurzel, bool Eigen, bool EigenerBenutzer, string? Name) : IDisposable
+    /// <summary>Where the wallpaper and the design settings belong.</summary>
+    /// <param name="Root">HKEY_USERS\&lt;SID&gt; of the signed-in user, otherwise HKEY_CURRENT_USER.</param>
+    /// <param name="IsOwnUser">Does the tool run as exactly this user? Otherwise Windows calls that write to the
+    /// process's registry only affect the running session.</param>
+    /// <param name="Name">The signed-in user, if known.</param>
+    private sealed record DesignTarget(RegistryKey Root, bool OwnsRoot, bool IsOwnUser, string? Name) : IDisposable
     {
-        public void Dispose() { if (Eigen) Wurzel.Dispose(); }
+        public void Dispose() { if (OwnsRoot) Root.Dispose(); }
     }
 
     /// <summary>
-    /// Der Registry-Zweig fuer Hintergrund und Design-Einstellungen: der des
-    /// ANGEMELDETEN Benutzers (HKEY_USERS\&lt;SID&gt;) - das Tool laeuft mit
-    /// Adminrechten, womoeglich unter einem anderen Konto. Gehoert der
-    /// angemeldete Benutzer nicht zum gewaehlten Profil, null: Dann wuerden
-    /// Hintergrund und Einstellungen eines anderen gelesen bzw. veraendert.
+    /// The registry key for the wallpaper and the design settings: the one of
+    /// the SIGNED-IN user (HKEY_USERS\&lt;SID&gt;) - the tool runs with admin
+    /// rights, possibly under a different account. If the signed-in user does
+    /// not own the selected profile, null: otherwise someone else's wallpaper
+    /// and settings would be read or changed.
     /// </summary>
-    private DesignZiel? DesignZweig(bool schreiben)
+    private DesignTarget? DesignKey(bool writable)
     {
         if (!OperatingSystem.IsWindows()) return null;
-        var angemeldet = DesktopScreenshot.GetInteractiveUser();
-        if (angemeldet?.ProfilePath is { } eigenesProfil && !ProfileExcludes.SameFolder(eigenesProfil, SourcePath))
+        var signedIn = DesktopScreenshot.GetInteractiveUser();
+        if (signedIn?.ProfilePath is { } ownProfile && !ProfileExcludes.SameFolder(ownProfile, SourcePath))
         {
-            _log(Loc.Tr($"[FEHLER] Design: Angemeldet ist {angemeldet.Name} ({eigenesProfil}), gewählt ist aber {SourcePath}. "
+            _log(Loc.Tr($"[FEHLER] Design: Angemeldet ist {signedIn.Name} ({ownProfile}), gewählt ist aber {SourcePath}. "
                         + "Hintergrund, Hell/Dunkel, Akzentfarbe & Co. gehören dem angemeldeten Benutzer - bitte als dieser Benutzer anmelden und das Tool dort starten.",
-                        $"[ERROR] Design: {angemeldet.Name} ({eigenesProfil}) is signed in, but {SourcePath} is selected. "
+                        $"[ERROR] Design: {signedIn.Name} ({ownProfile}) is signed in, but {SourcePath} is selected. "
                         + "Background, light/dark mode, accent color etc. belong to the signed-in user - please sign in as that user and run the tool there."));
             return null;
         }
-        var (wurzel, eigen) = BenutzerZweig(schreiben);
-        bool eigenerBenutzer = !eigen || DesktopHintergrund.IstProzessBenutzer(angemeldet?.Sid);
-        if (!eigenerBenutzer && angemeldet is not null)
-            _log(Loc.Tr($"[INFO] Das Tool läuft unter dem Konto {Environment.UserName}, angemeldet ist {angemeldet.Name} - Hintergrund und Design werden bei {angemeldet.Name} gelesen bzw. eingetragen.",
-                        $"[INFO] The tool runs under the account {Environment.UserName}, {angemeldet.Name} is signed in - background and design are read from / written to {angemeldet.Name}."));
-        return new DesignZiel(wurzel, eigen, eigenerBenutzer, angemeldet?.Name);
+        var (root, ownsKey) = UserKey(writable);
+        bool isOwnUser = !ownsKey || UserWallpaper.IsProcessUser(signedIn?.Sid);
+        if (!isOwnUser && signedIn is not null)
+            _log(Loc.Tr($"[INFO] Das Tool läuft unter dem Konto {Environment.UserName}, angemeldet ist {signedIn.Name} - Hintergrund und Design werden bei {signedIn.Name} gelesen bzw. eingetragen.",
+                        $"[INFO] The tool runs under the account {Environment.UserName}, {signedIn.Name} is signed in - background and design are read from / written to {signedIn.Name}."));
+        return new DesignTarget(root, ownsKey, isOwnUser, signedIn?.Name);
     }
 
     /// <summary>
-    /// HKEY_USERS\&lt;SID&gt; des angemeldeten Benutzers - sonst HKEY_CURRENT_USER.
-    /// Ob er zum gewaehlten Profil gehoert, prueft der Aufrufer.
+    /// HKEY_USERS\&lt;SID&gt; of the signed-in user - otherwise HKEY_CURRENT_USER.
+    /// Whether it belongs to the selected profile is checked by the caller.
     /// </summary>
-    private static (RegistryKey Wurzel, bool Eigen) BenutzerZweig(bool schreiben)
+    private static (RegistryKey Root, bool Owns) UserKey(bool writable)
     {
         if (OperatingSystem.IsWindows() && DesktopScreenshot.GetInteractiveUser()?.Sid is { } sid)
         {
             try
             {
-                var k = Registry.Users.OpenSubKey(sid, schreiben);
+                var k = Registry.Users.OpenSubKey(sid, writable);
                 if (k is not null) return (k, true);
             }
-            catch { /* dann HKEY_CURRENT_USER */ }
+            catch { /* then HKEY_CURRENT_USER */ }
         }
         return (Registry.CurrentUser, false);
     }
 
-    /// <summary>Liest die Design-Einstellungen; null, wenn sie nicht gelesen werden (anderer Benutzer, Fehler).</summary>
-    private List<DesignEintrag>? DesignEinstellungenLesen(DesignZiel ziel)
+    /// <summary>Reads the design settings; null if they are not read (other user, error).</summary>
+    private List<DesignEntry>? ReadDesignSettings(DesignTarget target)
     {
         try
         {
-            var werte = DesignEinstellungen.Auslesen((s, n) => DesignRegistry.Lesen(ziel.Wurzel, s, n));
-            if (werte.Count == 0)
+            var values = DesignSettings.ReadAll((s, n) => DesignRegistry.Read(target.Root, s, n));
+            if (values.Count == 0)
             {
                 _log(Loc.Tr("[WARNUNG] Es wurden keine Design-Einstellungen gefunden.", "[WARNING] No design settings were found."));
-                return werte;
+                return values;
             }
-            var kurz = DesignEinstellungen.Zusammenfassung(werte, Loc.Tr);
-            _log(Loc.Tr($"[ERFOLG] Design-Einstellungen gesichert ({werte.Count} Werte: {DesignEinstellungen.Gruppen(werte)}){(kurz.Length > 0 ? " - " + kurz : "")}.",
-                        $"[SUCCESS] Design settings backed up ({werte.Count} values: {DesignEinstellungen.Gruppen(werte)}){(kurz.Length > 0 ? " - " + kurz : "")}."));
-            return werte;
+            var brief = DesignSettings.Summary(values, Loc.Tr);
+            _log(Loc.Tr($"[ERFOLG] Design-Einstellungen gesichert ({values.Count} Werte: {DesignSettings.Groups(values)}){(brief.Length > 0 ? " - " + brief : "")}.",
+                        $"[SUCCESS] Design settings backed up ({values.Count} values: {DesignSettings.Groups(values)}){(brief.Length > 0 ? " - " + brief : "")}."));
+            return values;
         }
         catch (Exception ex)
         {
@@ -1868,33 +1894,33 @@ public sealed class BackupService
         }
     }
 
-    private void DesignEinstellungenSetzen(DesignSicherung sicherung, DesignZiel ziel)
+    private void ApplyDesignSettings(DesignBackup backup, DesignTarget target)
     {
         try
         {
-            // Schreiben und Windows Bescheid geben. Die Mauszeiger laedt Windows
-            // dabei aus der Registry des PROZESSES - laeuft das Tool unter einem
-            // anderen Konto, gelten sie erst ab der naechsten Anmeldung.
-            var ergebnis = DesignRegistry.Uebernehmen(ziel.Wurzel, sicherung.Werte, ziel.EigenerBenutzer);
-            var (gesetzt, ohneDatei, nichtSchreibbar) = (ergebnis.Gesetzt, ergebnis.OhneDatei, ergebnis.NichtSchreibbar);
-            bool zeiger = ergebnis.Zeiger;
-            // Hell/Dunkel, Akzentfarbe und Zeiger auch in der Design-Datei - die
-            // liest Windows beim Anmelden.
+            // Write and notify Windows. Windows loads the mouse pointers from the
+            // PROCESS's registry - if the tool runs under another account, they only
+            // take effect at the next sign-in.
+            var outcome = DesignRegistry.Apply(target.Root, backup.Values, target.IsOwnUser);
+            var (placed, withoutFile, notWritable) = (outcome.Applied, outcome.MissingFile, outcome.NotWritable);
+            bool cursor = outcome.CursorsApplied;
+            // Light/dark, accent color and pointers also go into the theme file -
+            // Windows reads it at sign-in.
             if (OperatingSystem.IsWindows())
-                DesignDateiProtokoll(DesktopHintergrund.DesignDateiAngleichen(ziel.Wurzel, SourcePath, t => DesignDatei.FuerDesign(t, gesetzt)));
+                LogThemeFile(UserWallpaper.AlignThemeFile(target.Root, SourcePath, t => ThemeFile.ForDesign(t, placed)));
 
-            var kurz = DesignEinstellungen.Zusammenfassung(gesetzt, Loc.Tr);
-            _log(Loc.Tr($"[ERFOLG] Design-Einstellungen übernommen ({gesetzt.Count} Werte: {DesignEinstellungen.Gruppen(gesetzt)}){(kurz.Length > 0 ? " - " + kurz : "")}.",
-                        $"[SUCCESS] Design settings applied ({gesetzt.Count} values: {DesignEinstellungen.Gruppen(gesetzt)}){(kurz.Length > 0 ? " - " + kurz : "")}."));
-            if (ohneDatei.Count > 0)
-                _log(Loc.Tr($"[INFO] {ohneDatei.Count} Mauszeiger aus einem eigenen Schema gibt es auf diesem Rechner nicht - dort bleibt der Standardzeiger: {string.Join(", ", ohneDatei)}.",
-                            $"[INFO] {ohneDatei.Count} pointers from a custom scheme do not exist on this machine - the default pointer remains: {string.Join(", ", ohneDatei)}."));
-            if (nichtSchreibbar.Count > 0)
-                _log(Loc.Tr($"[WARNUNG] {nichtSchreibbar.Count} Werte ließen sich nicht setzen: {string.Join(", ", nichtSchreibbar)}.",
-                            $"[WARNING] {nichtSchreibbar.Count} values could not be set: {string.Join(", ", nichtSchreibbar)}."));
+            var brief = DesignSettings.Summary(placed, Loc.Tr);
+            _log(Loc.Tr($"[ERFOLG] Design-Einstellungen übernommen ({placed.Count} Werte: {DesignSettings.Groups(placed)}){(brief.Length > 0 ? " - " + brief : "")}.",
+                        $"[SUCCESS] Design settings applied ({placed.Count} values: {DesignSettings.Groups(placed)}){(brief.Length > 0 ? " - " + brief : "")}."));
+            if (withoutFile.Count > 0)
+                _log(Loc.Tr($"[INFO] {withoutFile.Count} Mauszeiger aus einem eigenen Schema gibt es auf diesem Rechner nicht - dort bleibt der Standardzeiger: {string.Join(", ", withoutFile)}.",
+                            $"[INFO] {withoutFile.Count} pointers from a custom scheme do not exist on this machine - the default pointer remains: {string.Join(", ", withoutFile)}."));
+            if (notWritable.Count > 0)
+                _log(Loc.Tr($"[WARNUNG] {notWritable.Count} Werte ließen sich nicht setzen: {string.Join(", ", notWritable)}.",
+                            $"[WARNING] {notWritable.Count} values could not be set: {string.Join(", ", notWritable)}."));
             _log(Loc.Tr("[INFO] Hell/Dunkel und Transparenz gelten sofort. Die Akzentfarbe auf Titelleisten und Taskleiste übernimmt Windows teils erst nach dem nächsten Anmelden.",
                         "[INFO] Light/dark mode and transparency apply right away. Windows partly applies the accent color on title bars and the taskbar only after the next sign-in."));
-            if (zeiger && !ziel.EigenerBenutzer)
+            if (cursor && !target.IsOwnUser)
                 _log(Loc.Tr("[INFO] Die Mauszeiger übernimmt Windows erst nach der nächsten Anmeldung - das Tool läuft unter einem anderen Konto.",
                             "[INFO] Windows only applies the mouse pointers after the next sign-in - the tool runs under another account."));
         }
@@ -1905,39 +1931,39 @@ public sealed class BackupService
         }
     }
 
-    // ------------------------------------------------------------ Desktop-Screenshot
+    // ------------------------------------------------------------ Desktop screenshot
 
     /// <summary>
-    /// Fotografiert den Desktop samt Symbolen, damit sich nach einer
-    /// Neuinstallation nachsehen laesst, was wo lag.
+    /// Takes a picture of the desktop including its icons, so after a fresh
+    /// install the user can look up what was where.
     /// </summary>
     public async Task CaptureDesktop()
     {
-        // Wessen Desktop ist zu sehen? Gesichert wird oft ein fremdes Profil,
-        // waehrend der Techniker selbst angemeldet ist - dann zeigte das Foto
-        // den falschen Desktop, und das fiele erst beim Wiederherstellen auf.
-        var angemeldet = DesktopScreenshot.GetInteractiveUser();
-        if (angemeldet?.ProfilePath is { } eigenesProfil && !ProfileExcludes.SameFolder(eigenesProfil, SourcePath))
+        // Whose desktop is visible? Often someone else's profile is backed up
+        // while the technician is signed in - the picture would then show the
+        // wrong desktop, and that would only come out on restore.
+        var signedIn = DesktopScreenshot.GetInteractiveUser();
+        if (signedIn?.ProfilePath is { } ownProfile && !ProfileExcludes.SameFolder(ownProfile, SourcePath))
         {
-            _log(Loc.Tr($"[FEHLER] Kein Desktop-Screenshot: Zu sehen ist der Desktop von {angemeldet.Name} ({eigenesProfil}), "
+            _log(Loc.Tr($"[FEHLER] Kein Desktop-Screenshot: Zu sehen ist der Desktop von {signedIn.Name} ({ownProfile}), "
                         + $"gesichert wird aber {SourcePath}. Das Foto zeigte den falschen Desktop - bitte als dieser Benutzer anmelden und das Tool dort starten.",
-                        $"[ERROR] No desktop screenshot: the visible desktop belongs to {angemeldet.Name} ({eigenesProfil}), "
+                        $"[ERROR] No desktop screenshot: the visible desktop belongs to {signedIn.Name} ({ownProfile}), "
                         + $"but {SourcePath} is being backed up. The picture would show the wrong desktop - please sign in as that user and run the tool there."));
             return;
         }
-        if (angemeldet is null)
+        if (signedIn is null)
             _log(Loc.Tr("[INFO] Der angemeldete Benutzer ließ sich nicht ermitteln - aufgenommen wird der Desktop, der gerade zu sehen ist.",
                         "[INFO] The signed-in user could not be determined - the desktop currently on screen is captured."));
 
-        // Fenster beiseitelegen - und sich genau merken, welche, in welcher
-        // Reihenfolge und welches aktiv war. Nur so kommen sie danach alle
-        // wieder so zurueck, wie sie waren.
-        DesktopScreenshot.HiddenWindows? beiseite = null;
+        // Move the windows out of the way - and remember exactly which ones, in
+        // which order, and which was active. Only then do they all come back
+        // exactly as they were.
+        DesktopScreenshot.HiddenWindows? aside = null;
         try
         {
-            beiseite = DesktopScreenshot.HideWindows();
-            _log(Loc.Tr($"[INFO] {beiseite.TopToBottom.Count} Fenster werden für einen Moment beiseitegelegt, damit die Desktop-Symbole frei liegen...",
-                        $"[INFO] {beiseite.TopToBottom.Count} windows are moved aside for a moment so the desktop icons are visible..."));
+            aside = DesktopScreenshot.HideWindows();
+            _log(Loc.Tr($"[INFO] {aside.TopToBottom.Count} Fenster werden für einen Moment beiseitegelegt, damit die Desktop-Symbole frei liegen...",
+                        $"[INFO] {aside.TopToBottom.Count} windows are moved aside for a moment so the desktop icons are visible..."));
         }
         catch (Exception ex)
         {
@@ -1945,12 +1971,12 @@ public sealed class BackupService
                         $"[WARNING] The windows could not be hidden ({ex.Message}) - open windows may cover icons in the picture."));
         }
 
-        ScreenCapture bild;
+        ScreenCapture image;
         try
         {
-            // Windows minimiert mit einer kurzen Animation.
-            await Task.Delay(beiseite is null ? 300 : 1200);
-            bild = await Task.Run(DesktopScreenshot.CaptureVirtualScreen);
+            // Windows minimizes with a short animation.
+            await Task.Delay(aside is null ? 300 : 1200);
+            image = await Task.Run(DesktopScreenshot.CaptureVirtualScreen);
         }
         catch (Exception ex)
         {
@@ -1960,14 +1986,14 @@ public sealed class BackupService
         }
         finally
         {
-            // In jedem Fall zurueckholen - auch wenn die Aufnahme scheitert.
-            if (beiseite is not null)
+            // Always bring them back - even if the capture fails.
+            if (aside is not null)
             {
                 try
                 {
-                    await Task.Run(() => DesktopScreenshot.RestoreWindows(beiseite));
-                    _log(Loc.Tr($"[INFO] {beiseite.TopToBottom.Count} Fenster wieder an ihrem Platz, in der alten Reihenfolge.",
-                                $"[INFO] {beiseite.TopToBottom.Count} windows back in place, in their previous order."));
+                    await Task.Run(() => DesktopScreenshot.RestoreWindows(aside));
+                    _log(Loc.Tr($"[INFO] {aside.TopToBottom.Count} Fenster wieder an ihrem Platz, in der alten Reihenfolge.",
+                                $"[INFO] {aside.TopToBottom.Count} windows back in place, in their previous order."));
                 }
                 catch (Exception ex)
                 {
@@ -1977,149 +2003,148 @@ public sealed class BackupService
             }
         }
 
-        if (DesktopScreenshot.IsBlank(bild.Bgra))
+        if (DesktopScreenshot.IsBlank(image.Bgra))
             _log(Loc.Tr("[WARNUNG] Das Foto ist schwarz - war der Bildschirm gesperrt oder eine UAC-Abfrage offen? Es wird trotzdem gespeichert.",
                         "[WARNING] The picture is black - was the screen locked or a UAC prompt open? It is saved anyway."));
 
-        var ordner = Path.Combine(BackupPath, DesktopScreenshot.FolderName);
-        var plan = DesktopScreenshot.PlanImages(bild.Areas);
-        var gespeichert = new List<string>();
-        string? neu = null;
+        var folder = Path.Combine(BackupPath, DesktopScreenshot.FolderName);
+        var plan = DesktopScreenshot.PlanImages(image.Areas);
+        var stored = new List<string>();
+        string? fresh = null;
         try
         {
-            Directory.CreateDirectory(ordner);
+            Directory.CreateDirectory(folder);
             foreach (var m in plan)
             {
-                var ziel = Path.Combine(ordner, m.FileName);
-                // Erst vollstaendig in eine Zwischendatei, dann an ihren Platz -
-                // ein Abbruch beim Schreiben hinterlaesst kein halbes Bild.
-                neu = ziel + ".neu";
-                var pfad = neu;
+                var target = Path.Combine(folder, m.FileName);
+                // Write completely to a temporary file first, then move it into place -
+                // an abort while writing leaves no half image behind.
+                fresh = target + ".new";
+                var path = fresh;
                 await Task.Run(() =>
                 {
-                    var teil = DesktopScreenshot.Crop(bild.Bgra, bild.Width, bild.Height,
-                        m.Area.Left - bild.Left, m.Area.Top - bild.Top, m.Area.Width, m.Area.Height,
+                    var part = DesktopScreenshot.Crop(image.Bgra, image.Width, image.Height,
+                        m.Area.Left - image.Left, m.Area.Top - image.Top, m.Area.Width, m.Area.Height,
                         out var w, out var h);
-                    using (var datei = File.Create(pfad)) PngWriter.WriteBgra(datei, w, h, teil);
-                    File.Move(pfad, ziel, overwrite: true);
+                    using (var file = File.Create(path)) PngWriter.WriteBgra(file, w, h, part);
+                    File.Move(path, target, overwrite: true);
                 });
-                neu = null;
-                gespeichert.Add(Loc.Tr(
+                fresh = null;
+                stored.Add(Loc.Tr(
                     $"    {m.FileName} ({m.Area.Width} × {m.Area.Height} Pixel{(m.Area.Primary && plan.Count > 1 ? ", Hauptbildschirm" : "")})",
                     $"    {m.FileName} ({m.Area.Width} × {m.Area.Height} pixels{(m.Area.Primary && plan.Count > 1 ? ", main screen" : "")})"));
             }
 
-            // Bilder einer frueheren Sicherung in denselben Ordner ("Eigener
-            // Ordner" aus) gehen weg - erst jetzt, da die neuen sicher liegen.
-            // Sonst laege bei inzwischen weniger Monitoren ein altes Bild daneben.
-            var neueNamen = plan.Select(m => m.FileName).ToHashSet(StringComparer.OrdinalIgnoreCase);
-            foreach (var alt in DesktopScreenshot.FindImages(ordner)
-                         .Append(Path.Combine(ordner, DesktopScreenshot.LegacyFileName)))
+            // Images of an earlier backup into the same folder ("own folder" off) are
+            // removed - only now that the new ones are safely written. Otherwise an
+            // old image would remain if there are fewer monitors now.
+            var newNames = plan.Select(m => m.FileName).ToHashSet(StringComparer.OrdinalIgnoreCase);
+            foreach (var old in DesktopScreenshot.FindImages(folder)
+                         .Append(Path.Combine(folder, DesktopScreenshot.LegacyFileName)))
             {
-                if (neueNamen.Contains(Path.GetFileName(alt))) continue;
-                try { if (File.Exists(alt)) File.Delete(alt); } catch { /* bleibt eben liegen */ }
+                if (newNames.Contains(Path.GetFileName(old))) continue;
+                try { if (File.Exists(old)) File.Delete(old); } catch { /* then it stays */ }
             }
         }
         catch (Exception ex)
         {
-            try { if (neu != null && File.Exists(neu)) File.Delete(neu); } catch { /* egal */ }
+            try { if (fresh != null && File.Exists(fresh)) File.Delete(fresh); } catch { /* does not matter */ }
             _log(Loc.Tr($"[FEHLER] Desktop-Screenshot konnte nicht gespeichert werden: {ex.Message}",
                         $"[ERROR] Desktop screenshot could not be saved: {ex.Message}"));
             return;
         }
 
-        var kopf = plan.Count == 1
-            ? Loc.Tr($"[ERFOLG] Desktop-Screenshot gespeichert in {ordner}:", $"[SUCCESS] Desktop screenshot saved in {ordner}:")
-            : Loc.Tr($"[ERFOLG] Desktop-Screenshot gespeichert, ein Bild pro Bildschirm ({plan.Count}) in {ordner}:",
-                     $"[SUCCESS] Desktop screenshot saved, one picture per screen ({plan.Count}) in {ordner}:");
-        _log(kopf + "\n" + string.Join("\n", gespeichert));
+        var header = plan.Count == 1
+            ? Loc.Tr($"[ERFOLG] Desktop-Screenshot gespeichert in {folder}:", $"[SUCCESS] Desktop screenshot saved in {folder}:")
+            : Loc.Tr($"[ERFOLG] Desktop-Screenshot gespeichert, ein Bild pro Bildschirm ({plan.Count}) in {folder}:",
+                     $"[SUCCESS] Desktop screenshot saved, one picture per screen ({plan.Count}) in {folder}:");
+        _log(header + "\n" + string.Join("\n", stored));
     }
 
     /// <summary>
-    /// Oeffnet ein Bild fuer den Benutzer. Fuer die Pruefungen ersetzbar - dort
-    /// soll keine Bildanzeige aufgehen.
+    /// Opens an image for the user. Replaceable for the tests - no image
+    /// viewer should pop up there.
     /// </summary>
-    internal Action<string> BildOeffnen { get; set; } = datei =>
+    internal Action<string> OpenImage { get; set; } = file =>
     {
-        // Ueber explorer.exe statt direkt: Das Tool laeuft mit
-        // Administratorrechten, und die Fotos-App startet nicht mit
-        // erhoehten Rechten. explorer.exe gibt die Datei an den laufenden
-        // Explorer des Benutzers weiter, der sie mit normalen Rechten oeffnet.
+        // Through explorer.exe instead of directly: the tool runs with
+        // administrator rights, and the Photos app does not start elevated.
+        // explorer.exe hands the file to the user's running Explorer, which
+        // opens it with normal rights.
         using var _ = System.Diagnostics.Process.Start(
-            new System.Diagnostics.ProcessStartInfo("explorer.exe", Quote(datei)) { UseShellExecute = false });
+            new System.Diagnostics.ProcessStartInfo("explorer.exe", Quote(file)) { UseShellExecute = false });
     };
 
     /// <summary>
-    /// Oeffnet das gesicherte Desktop-Foto, damit sich die Symbole danach von
-    /// Hand wieder anordnen lassen. Automatisch zurueckstellen laesst sich die
-    /// Anordnung nicht verlaesslich: Der Explorer ueberschreibt sie beim
-    /// naechsten Abmelden mit seinem eigenen Stand.
+    /// Opens the backed-up desktop picture, so the icons can be rearranged by
+    /// hand. Restoring the arrangement automatically from the picture is not
+    /// reliable: Explorer overwrites it with its own state at the next sign-out.
     /// </summary>
     public Task ShowDesktopScreenshot()
     {
-        var ordner = Path.Combine(BackupPath, DesktopScreenshot.FolderName);
-        var bilder = DesktopScreenshot.FindImages(ordner);
-        if (bilder.Count == 0)
+        var folder = Path.Combine(BackupPath, DesktopScreenshot.FolderName);
+        var images = DesktopScreenshot.FindImages(folder);
+        if (images.Count == 0)
         {
-            _log(Loc.Tr($"[FEHLER] In der Sicherung liegt kein Desktop-Screenshot: {ordner}",
-                        $"[ERROR] The backup contains no desktop screenshot: {ordner}"));
+            _log(Loc.Tr($"[FEHLER] In der Sicherung liegt kein Desktop-Screenshot: {folder}",
+                        $"[ERROR] The backup contains no desktop screenshot: {folder}"));
             return Task.CompletedTask;
         }
 
-        // Jedes Bild in seinem eigenen Fenster - so laesst sich jedes auf
-        // "seinen" Monitor ziehen und die Symbole daneben anordnen.
-        int offen = 0;
-        foreach (var datei in bilder)
+        // Each image in its own window - so each one can be dragged to "its"
+        // monitor and the icons arranged next to it.
+        int openCount = 0;
+        foreach (var file in images)
         {
             try
             {
-                BildOeffnen(datei);
-                offen++;
+                OpenImage(file);
+                openCount++;
             }
             catch (Exception ex)
             {
-                _log(Loc.Tr($"[FEHLER] Desktop-Screenshot konnte nicht geöffnet werden ({ex.Message}). Er liegt hier: {datei}",
-                            $"[ERROR] Desktop screenshot could not be opened ({ex.Message}). It is located here: {datei}"));
+                _log(Loc.Tr($"[FEHLER] Desktop-Screenshot konnte nicht geöffnet werden ({ex.Message}). Er liegt hier: {file}",
+                            $"[ERROR] Desktop screenshot could not be opened ({ex.Message}). It is located here: {file}"));
             }
         }
-        if (offen > 0)
-            _log(Loc.Tr($"[ERFOLG] Desktop-Screenshot geöffnet ({offen} {(offen == 1 ? "Bild" : "Bilder")}): {ordner} - daran lassen sich die Symbole wieder anordnen.",
-                        $"[SUCCESS] Desktop screenshot opened ({offen} {(offen == 1 ? "picture" : "pictures")}): {ordner} - use it to arrange the icons again."));
+        if (openCount > 0)
+            _log(Loc.Tr($"[ERFOLG] Desktop-Screenshot geöffnet ({openCount} {(openCount == 1 ? "Bild" : "Bilder")}): {folder} - daran lassen sich die Symbole wieder anordnen.",
+                        $"[SUCCESS] Desktop screenshot opened ({openCount} {(openCount == 1 ? "picture" : "pictures")}): {folder} - use it to arrange the icons again."));
         return Task.CompletedTask;
     }
 
-    // ------------------------------------------------------------ Desktop-Symbole (wie DesktopOK)
+    // ------------------------------------------------------------ Desktop icons (like DesktopOK)
 
-    // ------------------------------------------------------------ Taskleisten-Symbole
+    // ------------------------------------------------------------ Taskbar icons
 
     /// <summary>
-    /// Sichert die an die Taskleiste angehefteten Symbole: die Verknuepfungen
-    /// aus "User Pinned\TaskBar" und den Registry-Schluessel Taskband
-    /// (Reihenfolge, auch angeheftete Store-Apps ohne Verknuepfung).
+    /// Backs up the icons pinned to the taskbar: the shortcuts from
+    /// "User Pinned\TaskBar" and the Taskband registry key (order, also pinned
+    /// Store apps without a shortcut).
     /// </summary>
-    private void TaskleisteSichern()
+    private void BackupTaskbar()
     {
-        var pinOrdner = Taskleiste.PinOrdner(SourcePath);
-        var verknuepfungen = Taskleiste.Verknuepfungen(pinOrdner);
-        var taskband = new List<DesignEintrag>();
+        var pinFolder = Taskbar.PinFolder(SourcePath);
+        var shortcuts = Taskbar.Shortcuts(pinFolder);
+        var taskband = new List<DesignEntry>();
         if (OperatingSystem.IsWindows())
         {
-            var (wurzel, eigen) = BenutzerZweig(schreiben: false);
+            var (root, ownsKey) = UserKey(writable: false);
             try
             {
-                using var k = wurzel.OpenSubKey(Taskleiste.TaskbandSchluessel);
+                using var k = root.OpenSubKey(Taskbar.TaskbandKey);
                 foreach (var name in k?.GetValueNames() ?? Array.Empty<string>())
-                    if (DesignRegistry.Lesen(wurzel, Taskleiste.TaskbandSchluessel, name) is { } v)
-                        taskband.Add(new DesignEintrag { Gruppe = "Taskleiste", Schluessel = Taskleiste.TaskbandSchluessel, Name = name, Typ = v.Typ, Wert = v.Wert });
+                    if (DesignRegistry.Read(root, Taskbar.TaskbandKey, name) is { } v)
+                        taskband.Add(new DesignEntry { Group = "Taskleiste", Key = Taskbar.TaskbandKey, Name = name, Kind = v.Kind, Value = v.Data });
             }
             catch (Exception ex)
             {
                 _log(Loc.Tr($"[WARNUNG] Die Reihenfolge der Taskleiste ließ sich nicht lesen: {ex.Message}",
                             $"[WARNING] The taskbar order could not be read: {ex.Message}"));
             }
-            finally { if (eigen) wurzel.Dispose(); }
+            finally { if (ownsKey) root.Dispose(); }
         }
-        if (verknuepfungen.Count == 0 && taskband.Count == 0)
+        if (shortcuts.Count == 0 && taskband.Count == 0)
         {
             _log(Loc.Tr("[WARNUNG] An die Taskleiste ist nichts angeheftet - es gibt keine Taskleisten-Symbole zu sichern.",
                         "[WARNING] Nothing is pinned to the taskbar - there are no taskbar icons to back up."));
@@ -2128,21 +2153,21 @@ public sealed class BackupService
 
         try
         {
-            var ziel = Taskleiste.SicherungsOrdner(BackupPath);
-            Directory.CreateDirectory(ziel);
-            // Erneut in denselben Ordner gesichert: fruehere Verknuepfungen weg.
-            foreach (var alt in Directory.GetFiles(ziel, "*.lnk")) File.Delete(alt);
-            foreach (var n in verknuepfungen) File.Copy(Path.Combine(pinOrdner, n), Path.Combine(ziel, n), overwrite: true);
-            Taskleiste.Speichern(BackupPath, new TaskleistenSicherung
+            var target = Taskbar.BackupFolder(BackupPath);
+            Directory.CreateDirectory(target);
+            // Backed up into the same folder again: earlier shortcuts are removed.
+            foreach (var old in Directory.GetFiles(target, "*.lnk")) File.Delete(old);
+            foreach (var n in shortcuts) File.Copy(Path.Combine(pinFolder, n), Path.Combine(target, n), overwrite: true);
+            Taskbar.Save(BackupPath, new TaskbarBackup
             {
-                Rechner = Environment.MachineName,
-                Erstellt = DateTime.Now,
-                Verknuepfungen = verknuepfungen,
+                Computer = Environment.MachineName,
+                Created = DateTime.Now,
+                Shortcuts = shortcuts,
                 Taskband = taskband,
             });
-            _log(verknuepfungen.Count > 0
-                ? Loc.Tr($"[ERFOLG] Taskleiste gesichert: {verknuepfungen.Count} angeheftete Verknüpfungen ({Taskleiste.Namen(verknuepfungen)}) samt Reihenfolge und angehefteten Apps.",
-                         $"[SUCCESS] Taskbar backed up: {verknuepfungen.Count} pinned shortcuts ({Taskleiste.Namen(verknuepfungen)}) including order and pinned apps.")
+            _log(shortcuts.Count > 0
+                ? Loc.Tr($"[ERFOLG] Taskleiste gesichert: {shortcuts.Count} angeheftete Verknüpfungen ({Taskbar.Names(shortcuts)}) samt Reihenfolge und angehefteten Apps.",
+                         $"[SUCCESS] Taskbar backed up: {shortcuts.Count} pinned shortcuts ({Taskbar.Names(shortcuts)}) including order and pinned apps.")
                 : Loc.Tr("[ERFOLG] Taskleiste gesichert: Reihenfolge und angeheftete Apps.",
                          "[SUCCESS] Taskbar backed up: order and pinned apps."));
         }
@@ -2154,24 +2179,24 @@ public sealed class BackupService
     }
 
     /// <summary>
-    /// Heftet die gesicherten Symbole wieder an die Taskleiste: Verknuepfungen
-    /// zurueck, Taskband schreiben, Explorer neu starten.
+    /// Pins the backed-up icons to the taskbar again: restore the shortcuts,
+    /// write Taskband, restart Explorer.
     /// </summary>
-    /// <returns>true, wenn der Explorer dafuer neu gestartet wurde.</returns>
-    private async Task<bool> TaskleisteZurueckschreiben(TaskleistenSicherung s)
+    /// <returns>true if Explorer was restarted for it.</returns>
+    private async Task<bool> RestoreTaskbar(TaskbarBackup s)
     {
-        var quelle = Taskleiste.SicherungsOrdner(BackupPath);
-        var ziel = Taskleiste.PinOrdner(SourcePath);
-        var zurueck = new List<string>();
-        var fehlend = new List<string>();
+        var source = Taskbar.BackupFolder(BackupPath);
+        var target = Taskbar.PinFolder(SourcePath);
+        var isRestore = new List<string>();
+        var missing = new List<string>();
         try
         {
-            Directory.CreateDirectory(ziel);
-            foreach (var n in s.Verknuepfungen)
+            Directory.CreateDirectory(target);
+            foreach (var n in s.Shortcuts)
             {
-                var q = Path.Combine(quelle, n);
-                if (File.Exists(q)) { File.Copy(q, Path.Combine(ziel, n), overwrite: true); zurueck.Add(n); }
-                else fehlend.Add(n);
+                var q = Path.Combine(source, n);
+                if (File.Exists(q)) { File.Copy(q, Path.Combine(target, n), overwrite: true); isRestore.Add(n); }
+                else missing.Add(n);
             }
         }
         catch (Exception ex)
@@ -2180,31 +2205,30 @@ public sealed class BackupService
                         $"[ERROR] The taskbar shortcuts could not be restored: {ex.Message}"));
             return false;
         }
-        var ohneProgramm = OperatingSystem.IsWindows() ? TaskleistenZielePruefen(ziel, zurueck) : new List<string>();
+        var withoutProgram = OperatingSystem.IsWindows() ? CheckTaskbarTargets(target, isRestore) : new List<string>();
 
         if (!OperatingSystem.IsWindows() || s.Taskband.Count == 0)
         {
-            _log(Loc.Tr($"[WARNUNG] Die Sicherung enthält nur die Verknüpfungen der Taskleiste, nicht ihre Reihenfolge - angeheftet werden sie dadurch nicht: {Taskleiste.Namen(zurueck)}",
-                        $"[WARNING] The backup only contains the taskbar shortcuts, not their order - this does not pin them: {Taskleiste.Namen(zurueck)}"));
+            _log(Loc.Tr($"[WARNUNG] Die Sicherung enthält nur die Verknüpfungen der Taskleiste, nicht ihre Reihenfolge - angeheftet werden sie dadurch nicht: {Taskbar.Names(isRestore)}",
+                        $"[WARNING] The backup only contains the taskbar shortcuts, not their order - this does not pin them: {Taskbar.Names(isRestore)}"));
             return false;
         }
 
-        // Schreiben, den Explorer neu starten (er liest die angehefteten Symbole
-        // nur beim Start) und nachsehen, ob Windows sie behalten hat. Hat es die
-        // Taskleiste selbst neu belegt, ein zweites Mal - danach ehrlich melden.
-        // Frueher stand hier ungeprueft "[ERFOLG]"; bei einem Anwender war die
-        // Taskleiste danach leer.
-        var taskband = OperatingSystem.IsWindows() ? KennungenAnpassen(s.Taskband) : s.Taskband;
-        // Symbole von Programmen, die es hier noch nicht gibt, zeigt Windows erst
-        // mit dem Programm - sie zaehlen bei der Kontrolle nicht mit.
-        var erwartet = Taskleiste.AngehefteteNamen(Taskleiste.Favorites(taskband), zurueck.Except(ohneProgramm));
-        List<string> nichtUebernommen = new();
-        for (int versuch = 1; versuch <= 2; versuch++)
+        // Write, restart Explorer (it reads the pinned icons only at startup) and
+        // check whether Windows kept them. If it filled the taskbar on its own, a
+        // second time - and then report honestly. This used to say "[ERFOLG]"
+        // without checking; for one user the taskbar was empty afterwards.
+        var taskband = OperatingSystem.IsWindows() ? AdjustAppIds(s.Taskband) : s.Taskband;
+        // Windows only shows icons of programs that do not exist here yet once
+        // the program is installed - they do not count in the check.
+        var expected = Taskbar.PinnedNames(Taskbar.Favorites(taskband), isRestore.Except(withoutProgram));
+        List<string> notApplied = new();
+        for (int attempt = 1; attempt <= 2; attempt++)
         {
-            var (wurzel, eigen) = BenutzerZweig(schreiben: true);
+            var (root, ownsKey) = UserKey(writable: true);
             try
             {
-                foreach (var e in taskband) DesignRegistry.Schreiben(wurzel, e);
+                foreach (var e in taskband) DesignRegistry.Write(root, e);
             }
             catch (Exception ex)
             {
@@ -2212,264 +2236,274 @@ public sealed class BackupService
                             $"[ERROR] The taskbar order could not be written: {ex.Message}"));
                 return false;
             }
-            finally { if (eigen) wurzel.Dispose(); }
+            finally { if (ownsKey) root.Dispose(); }
 
-            if (versuch == 1)
+            if (attempt == 1)
                 _log(Loc.Tr("[INFO] Der Explorer startet kurz neu, damit die Taskleiste die gesicherten Symbole übernimmt - offene Explorer-Fenster schließen sich dabei.",
                             "[INFO] Explorer restarts briefly so the taskbar picks up the saved icons - open Explorer windows close in the process."));
-            var (ok, vonSelbst) = await ExplorerNeustart.NeuStarten(TimeSpan.FromSeconds(20));
+            var (ok, byItself) = await ExplorerRestart.Restart(TimeSpan.FromSeconds(20));
             if (!ok)
             {
                 _log(Loc.Tr("[WARNUNG] Der Explorer kam nicht zurück. Die Taskleiste zeigt die Symbole nach dem nächsten Anmelden. Notfalls im Task-Manager \"Neuen Task ausführen\" > explorer.exe.",
                             "[WARNING] Explorer did not come back. The taskbar shows the icons after the next sign-in. If needed: Task Manager > \"Run new task\" > explorer.exe."));
                 return true;
             }
-            if (!vonSelbst && versuch == 1)
+            if (!byItself && attempt == 1)
                 _log(Loc.Tr("[INFO] Windows hat den Explorer nicht selbst neu gestartet - das Tool hat ihn gestartet.",
                             "[INFO] Windows did not restart Explorer by itself - the tool started it."));
 
-            await Task.Delay(TaskleistenKontrolle);
-            var jetzt = FavoritesNachlesen is { } nachlesen ? nachlesen() : FavoritesLesen();
-            nichtUebernommen = erwartet.Except(Taskleiste.AngehefteteNamen(jetzt, erwartet), StringComparer.OrdinalIgnoreCase).ToList();
-            if (nichtUebernommen.Count == 0 || _cancel.IsCancelled) break;
-            if (versuch == 1)
-                _log(Loc.Tr($"[WARNUNG] Windows hat die Taskleiste nach dem Neustart selbst neu belegt - nicht übernommen: {Taskleiste.Namen(nichtUebernommen)}. Das Tool schreibt sie noch einmal.",
-                            $"[WARNING] Windows re-populated the taskbar by itself after the restart - not taken over: {Taskleiste.Namen(nichtUebernommen)}. The tool writes them once more."));
+            await Task.Delay(TaskbarCheckDelay);
+            var now = RereadFavorites is { } reread ? reread() : ReadFavorites();
+            notApplied = expected.Except(Taskbar.PinnedNames(now, expected), StringComparer.OrdinalIgnoreCase).ToList();
+            if (notApplied.Count == 0 || _cancel.IsCancelled) break;
+            if (attempt == 1)
+                _log(Loc.Tr($"[WARNUNG] Windows hat die Taskleiste nach dem Neustart selbst neu belegt - nicht übernommen: {Taskbar.Names(notApplied)}. Das Tool schreibt sie noch einmal.",
+                            $"[WARNING] Windows re-populated the taskbar by itself after the restart - not taken over: {Taskbar.Names(notApplied)}. The tool writes them once more."));
         }
-        if (nichtUebernommen.Count > 0)
+        if (notApplied.Count > 0)
         {
-            _log(Loc.Tr($"[FEHLER] Windows übernimmt die gesicherten Taskleisten-Symbole nicht: {Taskleiste.Namen(nichtUebernommen)}. "
+            _log(Loc.Tr($"[FEHLER] Windows übernimmt die gesicherten Taskleisten-Symbole nicht: {Taskbar.Names(notApplied)}. "
                         + "Die Verknüpfungen liegen im Ordner \"User Pinned\\TaskBar\" des Profils. Abhilfe: abmelden, wieder anmelden und \"Design & Desktop wiederherstellen\" (Symbole + Taskleiste) erneut ausführen - "
                         + "oder die Programme von Hand anheften.",
-                        $"[ERROR] Windows does not take over the saved taskbar icons: {Taskleiste.Namen(nichtUebernommen)}. "
+                        $"[ERROR] Windows does not take over the saved taskbar icons: {Taskbar.Names(notApplied)}. "
                         + "The shortcuts are in the profile's \"User Pinned\\TaskBar\" folder. Remedy: sign out, sign in again and run \"Restore design & desktop\" (icons + taskbar) again - "
                         + "or pin the programs by hand."));
             return true;
         }
 
-        // Zeigt Windows die Eintraege auch? Das steht in keinem Registry-Wert -
-        // nachgesehen wird auf der Taskleiste selbst, ueber die App-Kennungen.
-        if (!TaskleisteSichtbar(Taskleiste.Eintraege(Taskleiste.Favorites(taskband), zurueck), ohneProgramm)) return true;
-        _log(Loc.Tr($"[ERFOLG] Taskleiste wiederhergestellt: {(zurueck.Count > 0 ? $"{zurueck.Count} Verknüpfungen ({Taskleiste.Namen(zurueck)}) und " : "")}die angehefteten Apps in der gesicherten Reihenfolge.",
-                    $"[SUCCESS] Taskbar restored: {(zurueck.Count > 0 ? $"{zurueck.Count} shortcuts ({Taskleiste.Namen(zurueck)}) and " : "")}the pinned apps in the saved order."));
-        if (fehlend.Count > 0)
-            _log(Loc.Tr($"[WARNUNG] {fehlend.Count} Verknüpfungen fehlen in der Sicherung: {Taskleiste.Namen(fehlend)}",
-                        $"[WARNING] {fehlend.Count} shortcuts are missing from the backup: {Taskleiste.Namen(fehlend)}"));
+        // Does Windows actually show the entries? No registry value says so - the
+        // check looks at the taskbar itself, via the app IDs.
+        if (!CheckTaskbarVisible(Taskbar.Entries(Taskbar.Favorites(taskband), isRestore), withoutProgram)) return true;
+        _log(Taskbar.RestoredMessage(isRestore, withoutProgram));
+        if (missing.Count > 0)
+            _log(Loc.Tr($"[WARNUNG] {missing.Count} Verknüpfungen fehlen in der Sicherung: {Taskbar.Names(missing)}",
+                        $"[WARNING] {missing.Count} shortcuts are missing from the backup: {Taskbar.Names(missing)}"));
         return true;
     }
 
-    /// <summary>Nur fuer die Pruefung: die App-Kennungen, die die Taskleiste zeigt (null: nicht lesbar).</summary>
-    internal Func<HashSet<string>?>? TaskleistenSicht { get; set; }
+    /// <summary>Tests only: the app IDs the taskbar shows (null: not readable).</summary>
+    internal Func<HashSet<string>?>? ReadTaskbarView { get; set; }
 
     /// <summary>
-    /// Vergleicht die angehefteten Eintraege mit dem, was die Taskleiste zeigt.
-    /// Fehlt das Symbol eines Programms, das hier installiert ist, ist das ein
-    /// Fehler; fehlt das Programm selbst noch, ein Hinweis.
+    /// Compares the pinned entries with what the taskbar shows. If the icon of
+    /// a program installed here is missing, that is an error; if the program
+    /// itself is still missing, a hint.
     /// </summary>
-    /// <returns>false, wenn ein Fehler gemeldet wurde.</returns>
-    private bool TaskleisteSichtbar(List<Taskleiste.Eintrag> eintraege, List<string> ohneProgramm)
+    /// <returns>false if an error was reported.</returns>
+    internal bool CheckTaskbarVisible(List<Taskbar.Entry> entries, List<string> withoutProgram)
     {
-        var sichtbar = TaskleistenSicht is { } sicht ? sicht() : OperatingSystem.IsWindows() ? TaskleistenAnsicht.Kennungen() : null;
-        var mitKennung = eintraege.Where(e => e.Kennung is not null).ToList();
-        if (mitKennung.Count == 0) return true;
-        if (sichtbar is null)
+        var visible = ReadTaskbarView is { } viewReader ? viewReader() : OperatingSystem.IsWindows() ? TaskbarView.AppIds() : null;
+        var withId = entries.Where(e => e.AppId is not null).ToList();
+        if (withId.Count == 0) return true;
+        if (visible is null)
         {
             _log(Loc.Tr("[INFO] Ob die Taskleiste die Symbole zeigt, ließ sich nicht nachsehen - bitte einen Blick darauf werfen.",
                         "[INFO] Whether the taskbar shows the icons could not be checked - please have a look."));
             return true;
         }
-        static string Name(Taskleiste.Eintrag e) => e.Verknuepfung is { } v ? Path.GetFileNameWithoutExtension(v) : e.Kennung!;
-        var unsichtbar = mitKennung.Where(e => !sichtbar.Contains(e.Kennung!)).ToList();
-        var fehltProgramm = unsichtbar.Where(e => e.Verknuepfung is null || ohneProgramm.Contains(e.Verknuepfung, StringComparer.OrdinalIgnoreCase)).ToList();
-        var trotzdem = unsichtbar.Except(fehltProgramm).ToList();
-        if (fehltProgramm.Count > 0)
-            _log(Loc.Tr($"[WARNUNG] Die Taskleiste zeigt diese Symbole nicht - das Programm fehlt hier (noch): {string.Join(", ", fehltProgramm.Select(Name))}. Nach der Installation den Punkt erneut ausführen.",
-                        $"[WARNING] The taskbar does not show these icons - the program is missing here (yet): {string.Join(", ", fehltProgramm.Select(Name))}. Run this item again after installing."));
-        if (trotzdem.Count > 0)
+        static string Name(Taskbar.Entry e) => e.ShortcutFile is { } v ? Path.GetFileNameWithoutExtension(v) : e.AppId!;
+        var invisible = withId.Where(e => !visible.Contains(e.AppId!)).ToList();
+        var missingProgram = invisible.Where(e => e.ShortcutFile is null || withoutProgram.Contains(e.ShortcutFile, StringComparer.OrdinalIgnoreCase)).ToList();
+        var anyway = invisible.Except(missingProgram).ToList();
+        // Shortcuts whose program is missing were already named before the
+        // Explorer restart - the same list used to come a second time here.
+        // Only pinned apps without a shortcut are new.
+        var apps = missingProgram.Where(e => e.ShortcutFile is null).ToList();
+        if (apps.Count > 0)
+            _log(Loc.Tr($"[WARNUNG] Die Taskleiste zeigt diese Symbole nicht - das Programm fehlt hier (noch): {string.Join(", ", apps.Select(Name))}. Nach der Installation den Punkt erneut ausführen.",
+                        $"[WARNING] The taskbar does not show these icons - the program is missing here (yet): {string.Join(", ", apps.Select(Name))}. Run this item again after installing."));
+        if (anyway.Count > 0)
         {
-            _log(Loc.Tr($"[FEHLER] Die Taskleiste zeigt diese angehefteten Symbole nicht, obwohl das Programm da ist: {string.Join(", ", trotzdem.Select(e => $"{Name(e)} ({e.Kennung})"))}. "
+            _log(Loc.Tr($"[FEHLER] Die Taskleiste zeigt diese angehefteten Symbole nicht, obwohl das Programm da ist: {string.Join(", ", anyway.Select(e => $"{Name(e)} ({e.AppId})"))}. "
                         + "Abhilfe: im Startmenü per Rechtsklick > \"An Taskleiste anheften\".",
-                        $"[ERROR] The taskbar does not show these pinned icons although the program is present: {string.Join(", ", trotzdem.Select(e => $"{Name(e)} ({e.Kennung})"))}. "
+                        $"[ERROR] The taskbar does not show these pinned icons although the program is present: {string.Join(", ", anyway.Select(e => $"{Name(e)} ({e.AppId})"))}. "
                         + "Remedy: in the Start menu, right-click > \"Pin to taskbar\"."));
             return false;
         }
-        _log(Loc.Tr($"[INFO] Die Taskleiste zeigt {mitKennung.Count - unsichtbar.Count} von {mitKennung.Count} gesicherten Symbolen.",
-                    $"[INFO] The taskbar shows {mitKennung.Count - unsichtbar.Count} of {mitKennung.Count} saved icons."));
+        _log(Loc.Tr($"[INFO] Die Taskleiste zeigt {withId.Count - invisible.Count} von {withId.Count} gesicherten Symbolen.",
+                    $"[INFO] The taskbar shows {withId.Count - invisible.Count} of {withId.Count} saved icons."));
         return true;
     }
 
-    /// <summary>Wie lange nach dem Explorer-Neustart gewartet wird, bevor nachgesehen wird.</summary>
-    internal TimeSpan TaskleistenKontrolle { get; set; } = TimeSpan.FromSeconds(8);
+    /// <summary>How long to wait after the Explorer restart before checking.</summary>
+    internal TimeSpan TaskbarCheckDelay { get; set; } = TimeSpan.FromSeconds(8);
 
-    /// <summary>Nur fuer die Pruefung: was Windows nach dem Neustart in Taskband\Favorites stehen hat.</summary>
-    internal Func<byte[]?>? FavoritesNachlesen { get; set; }
+    /// <summary>Tests only: what Windows has in Taskband\Favorites after the restart.</summary>
+    internal Func<byte[]?>? RereadFavorites { get; set; }
 
-    private byte[]? FavoritesLesen()
+    private byte[]? ReadFavorites()
     {
         if (!OperatingSystem.IsWindows()) return null;
-        var (wurzel, eigen) = BenutzerZweig(schreiben: false);
+        var (root, ownsKey) = UserKey(writable: false);
         try
         {
-            var v = DesignRegistry.Lesen(wurzel, Taskleiste.TaskbandSchluessel, "Favorites");
-            return v is { Typ: "Binary" } b ? Convert.FromBase64String(b.Wert) : null;
+            var v = DesignRegistry.Read(root, Taskbar.TaskbandKey, "Favorites");
+            return v is { Kind: "Binary" } b ? Convert.FromBase64String(b.Data) : null;
         }
         catch { return null; }
-        finally { if (eigen) wurzel.Dispose(); }
+        finally { if (ownsKey) root.Dispose(); }
     }
 
     /// <summary>
-    /// Zeigen die zurueckgeschriebenen Taskleisten-Verknuepfungen auf Programme,
-    /// die es hier gibt? Liegt eins nur woanders (32 statt 64 Bit, anderer Ort
-    /// laut "App Paths"), wird die Verknuepfung umgestellt. Fehlt es, sagt das
-    /// Protokoll, welche - meist Programme, die erst noch installiert werden.
+    /// Do the restored taskbar shortcuts point to programs that exist here? If
+    /// one is just somewhere else (32 instead of 64 bit, another location
+    /// according to "App Paths"), the shortcut is redirected. If it is missing,
+    /// the log names it - usually programs that still need to be installed.
     /// </summary>
     [System.Runtime.Versioning.SupportedOSPlatform("windows")]
-    /// <returns>Die Verknuepfungen (Dateinamen), deren Programm es hier nicht gibt.</returns>
-    internal List<string> TaskleistenZielePruefen(string ordner, IEnumerable<string> verknuepfungen)
+    /// <returns>The shortcuts (file names) whose program does not exist here.</returns>
+    internal List<string> CheckTaskbarTargets(string folder, IEnumerable<string> shortcuts)
     {
-        var fehlend = new List<string>();
-        var fehlendeDateien = new List<string>();
-        var programme = Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles);
-        var programme86 = Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86);
-        foreach (var n in verknuepfungen)
+        var missing = new List<string>();
+        var ofWindows = new List<string>();
+        var missingFiles = new List<string>();
+        var windowsFolder = Environment.GetFolderPath(Environment.SpecialFolder.Windows);
+        var programs = Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles);
+        var programs86 = Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86);
+        foreach (var n in shortcuts)
         {
-            var lnk = Path.Combine(ordner, n);
-            var inhalt = Verknuepfung.Lesen(lnk);
-            // Shell-Objekte (Datei-Explorer) und Ziele, die es gibt: nichts zu tun.
-            if (inhalt is null || inhalt.Ziel.Length == 0 || File.Exists(inhalt.Ziel) || Directory.Exists(inhalt.Ziel)) continue;
+            var lnk = Path.Combine(folder, n);
+            var content = Shortcut.Read(lnk);
+            // Shell objects (File Explorer) and targets that exist: nothing to do.
+            if (content is null || content.Target.Length == 0 || File.Exists(content.Target) || Directory.Exists(content.Target)) continue;
             var name = Path.GetFileNameWithoutExtension(n);
-            var neu = Taskleiste.NeuesZiel(inhalt.Ziel, File.Exists, AppPathNachschlagen, programme, programme86);
-            if (neu is not null && Verknuepfung.ZielSetzen(lnk, neu))
-                _log(Loc.Tr($"[INFO] Taskleiste: {name} zeigte auf {inhalt.Ziel} - hier liegt das Programm unter {neu}, die Verknüpfung ist umgestellt.",
-                            $"[INFO] Taskbar: {name} pointed to {inhalt.Ziel} - here the program is at {neu}, the shortcut has been updated."));
+            var fresh = Taskbar.NewTarget(content.Target, File.Exists, LookUpAppPath, programs, programs86);
+            if (fresh is not null && Shortcut.SetTarget(lnk, fresh))
+                _log(Loc.Tr($"[INFO] Taskleiste: {name} zeigte auf {content.Target} - hier liegt das Programm unter {fresh}, die Verknüpfung ist umgestellt.",
+                            $"[INFO] Taskbar: {name} pointed to {content.Target} - here the program is at {fresh}, the shortcut has been updated."));
             else
             {
-                fehlend.Add($"{name} ({inhalt.Ziel})");
-                fehlendeDateien.Add(n);
+                (Taskbar.IsWindowsComponent(content.Target, windowsFolder) ? ofWindows : missing).Add($"{name} ({content.Target})");
+                missingFiles.Add(n);
             }
         }
-        if (fehlend.Count > 0)
-            _log(Loc.Tr($"[WARNUNG] Taskleiste: Diese angehefteten Programme gibt es auf diesem PC (noch) nicht: {string.Join(", ", fehlend)}. "
+        if (ofWindows.Count > 0)
+            _log(Loc.Tr($"[WARNUNG] Taskleiste: Diese angehefteten Windows-Programme gibt es in dieser Windows-Fassung nicht mehr: {string.Join(", ", ofWindows)}. "
+                        + "Windows hat sie meist durch eine App ersetzt (das Snipping Tool z. B. durch die gleichnamige App) - die App im Startmenü suchen und per Rechtsklick > \"An Taskleiste anheften\".",
+                        $"[WARNING] Taskbar: these pinned Windows programs no longer exist in this Windows version: {string.Join(", ", ofWindows)}. "
+                        + "Windows mostly replaced them with an app (the Snipping Tool e.g. with the app of the same name) - find the app in the Start menu and right-click > \"Pin to taskbar\"."));
+        if (missing.Count > 0)
+            _log(Loc.Tr($"[WARNUNG] Taskleiste: Diese angehefteten Programme gibt es auf diesem PC (noch) nicht: {string.Join(", ", missing)}. "
                         + "Nach ihrer Installation \"Design & Desktop wiederherstellen\" (Symbole + Taskleiste) erneut ausführen.",
-                        $"[WARNING] Taskbar: these pinned programs do not exist on this PC (yet): {string.Join(", ", fehlend)}. "
+                        $"[WARNING] Taskbar: these pinned programs do not exist on this PC (yet): {string.Join(", ", missing)}. "
                         + "After installing them, run \"Restore design & desktop\" (icons + taskbar) again."));
-        return fehlendeDateien;
+        return missingFiles;
     }
 
     /// <summary>
-    /// Passt die App-Kennungen in Taskband\Favorites an die Programme dieses PCs
-    /// an. Ueber die Kennung ordnet die Taskleiste ein angeheftetes Symbol einem
-    /// installierten Programm zu; findet sie keins, zeigt sie es nicht. Bei
-    /// einem Anwender (Windows 10 -> 11) trug Firefox die Kennung des
-    /// 32-Bit-Firefox ("E7CF176E110C211B"), winget hatte das 64-Bit-Firefox
-    /// installiert ("308046B0AF4A39CB"). Ersetzt werden nur gleich lange Kennungen.
+    /// Adjusts the app IDs in Taskband\Favorites to the programs of this PC.
+    /// The taskbar uses the ID to map a pinned icon to an installed program;
+    /// if it finds none, it does not show the icon. For one user (Windows 10 ->
+    /// 11), Firefox carried the ID of the 32-bit Firefox ("E7CF176E110C211B"),
+    /// while winget had installed the 64-bit Firefox ("308046B0AF4A39CB"). Only
+    /// IDs of equal length are replaced.
     /// </summary>
     [System.Runtime.Versioning.SupportedOSPlatform("windows")]
-    internal List<DesignEintrag> KennungenAnpassen(List<DesignEintrag> taskband)
+    internal List<DesignEntry> AdjustAppIds(List<DesignEntry> taskband)
     {
-        var kennungen = Taskleiste.Kennungen(Taskleiste.Favorites(taskband)).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
-        if (kennungen.Count == 0) return taskband;
+        var identifiers = Taskbar.AppIds(Taskbar.Favorites(taskband)).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+        if (identifiers.Count == 0) return taskband;
 
-        // Firefox/Thunderbird: Kennung = Schluessel des Installationsordners.
+        // Firefox/Thunderbird: ID = hash of the installation folder.
         var mozilla = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         foreach (var app in new[] { AppCatalog.Firefox, AppCatalog.Thunderbird })
         {
-            var (exe, ordnerName) = MozillaProfile.Programm(app)!.Value;
-            var hier = MozillaInstallationenHier(exe, ordnerName);
-            if (hier.Count == 0) continue;
-            var schluesselHier = hier.Select(MozillaProfile.Schluessel).ToList();
-            foreach (var ort in MozillaProfile.UeblicheOrte(ordnerName, SourcePath))
+            var (exe, folderName) = MozillaProfile.ProgramOf(app)!.Value;
+            var here = MozillaInstallationsHere(exe, folderName);
+            if (here.Count == 0) continue;
+            var keyHere = here.Select(MozillaProfile.InstallHash).ToList();
+            foreach (var location in MozillaProfile.UsualLocations(folderName, SourcePath))
             {
-                var alt = MozillaProfile.Schluessel(ort);
-                if (!schluesselHier.Contains(alt, StringComparer.OrdinalIgnoreCase)) mozilla.TryAdd(alt, schluesselHier[0]);
+                var old = MozillaProfile.InstallHash(location);
+                if (!keyHere.Contains(old, StringComparer.OrdinalIgnoreCase)) mozilla.TryAdd(old, keyHere[0]);
             }
         }
-        // Programme ohne eigene Kennung: Pfad ab dem Programme-Ordner.
-        var ordner = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
+        // Programs without an ID of their own: path from the Program Files folder on.
+        var folder = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
         {
-            [Taskleiste.OrdnerProgramme86] = Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86),
-            [Taskleiste.OrdnerProgramme64] = Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles),
-            [Taskleiste.OrdnerProgramme] = Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles),
+            [Taskbar.KnownFolderProgramFilesX86] = Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86),
+            [Taskbar.KnownFolderProgramFilesX64] = Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles),
+            [Taskbar.KnownFolderProgramFiles] = Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles),
         };
 
-        var ergebnis = taskband.Select(e => new DesignEintrag { Gruppe = e.Gruppe, Schluessel = e.Schluessel, Name = e.Name, Typ = e.Typ, Wert = e.Wert }).ToList();
-        var ersetzt = new List<string>();
-        foreach (var k in kennungen)
+        var outcome = taskband.Select(e => new DesignEntry { Group = e.Group, Key = e.Key, Name = e.Name, Kind = e.Kind, Value = e.Value }).ToList();
+        var replaced = new List<string>();
+        foreach (var k in identifiers)
         {
-            if (Taskleiste.NeueKennung(k, mozilla, ordner, File.Exists) is not { } neu) continue;
-            foreach (var e in ergebnis.Where(e => e.Typ == "Binary" && e.Name.StartsWith("Favorites", StringComparison.Ordinal)))
+            if (Taskbar.NewAppId(k, mozilla, folder, File.Exists) is not { } fresh) continue;
+            foreach (var e in outcome.Where(e => e.Kind == "Binary" && e.Name.StartsWith("Favorites", StringComparison.Ordinal)))
             {
-                try { e.Wert = Convert.ToBase64String(Taskleiste.KennungErsetzen(Convert.FromBase64String(e.Wert), k, neu)); }
-                catch { /* unlesbarer Wert - bleibt */ }
+                try { e.Value = Convert.ToBase64String(Taskbar.ReplaceAppId(Convert.FromBase64String(e.Value), k, fresh)); }
+                catch { /* unreadable value - stays */ }
             }
-            ersetzt.Add($"{k} -> {neu}");
+            replaced.Add($"{k} -> {fresh}");
         }
-        if (ersetzt.Count > 0)
-            _log(Loc.Tr($"[INFO] Taskleiste: Kennungen an die Programme dieses PCs angepasst, damit Windows die angehefteten Symbole zuordnet: {string.Join(", ", ersetzt)}.",
-                        $"[INFO] Taskbar: app IDs adjusted to the programs on this PC so Windows matches the pinned icons: {string.Join(", ", ersetzt)}."));
-        return ergebnis;
+        if (replaced.Count > 0)
+            _log(Loc.Tr($"[INFO] Taskleiste: Kennungen an die Programme dieses PCs angepasst, damit Windows die angehefteten Symbole zuordnet: {string.Join(", ", replaced)}.",
+                        $"[INFO] Taskbar: app IDs adjusted to the programs on this PC so Windows matches the pinned icons: {string.Join(", ", replaced)}."));
+        return outcome;
     }
 
-    /// <summary>Der Ort eines Programms laut "App Paths" (fuer alle Benutzer, 64 und 32 Bit).</summary>
+    /// <summary>A program's location according to "App Paths" (for all users, 64 and 32 bit).</summary>
     [System.Runtime.Versioning.SupportedOSPlatform("windows")]
-    private static string? AppPathNachschlagen(string datei)
+    private static string? LookUpAppPath(string file)
     {
-        foreach (var ansicht in new[] { RegistryView.Registry64, RegistryView.Registry32 })
+        foreach (var view in new[] { RegistryView.Registry64, RegistryView.Registry32 })
         {
             try
             {
-                using var basis = RegistryKey.OpenBaseKey(RegistryHive.LocalMachine, ansicht);
-                using var k = basis.OpenSubKey($@"SOFTWARE\Microsoft\Windows\CurrentVersion\App Paths\{datei}");
-                if (k?.GetValue("") is string p && p.Trim().Trim('"') is { Length: > 0 } pfad)
-                    return Environment.ExpandEnvironmentVariables(pfad);
+                using var baseFolder = RegistryKey.OpenBaseKey(RegistryHive.LocalMachine, view);
+                using var k = baseFolder.OpenSubKey($@"SOFTWARE\Microsoft\Windows\CurrentVersion\App Paths\{file}");
+                if (k?.GetValue("") is string p && p.Trim().Trim('"') is { Length: > 0 } path)
+                    return Environment.ExpandEnvironmentVariables(path);
             }
-            catch { /* naechste */ }
+            catch { /* next one */ }
         }
         return null;
     }
 
     /// <summary>
-    /// Der Explorer zeigt den Desktop des angemeldeten Benutzers. Gehoert das
-    /// gewaehlte Profil jemand anderem, wuerde der falsche Desktop gelesen bzw.
-    /// umgestellt - dann lieber gar nichts tun.
+    /// Explorer shows the desktop of the signed-in user. If the selected
+    /// profile belongs to someone else, the wrong desktop would be read or
+    /// changed - better to do nothing at all then.
     /// </summary>
-    private bool DesktopGehoertZumProfil(string wasDe, string wasEn)
+    private bool DesktopBelongsToProfile(string whatDe, string whatEn)
     {
-        var angemeldet = DesktopScreenshot.GetInteractiveUser();
-        if (angemeldet?.ProfilePath is { } eigenesProfil && !ProfileExcludes.SameFolder(eigenesProfil, SourcePath))
+        var signedIn = DesktopScreenshot.GetInteractiveUser();
+        if (signedIn?.ProfilePath is { } ownProfile && !ProfileExcludes.SameFolder(ownProfile, SourcePath))
         {
-            _log(Loc.Tr($"[FEHLER] {wasDe}: Zu sehen ist der Desktop von {angemeldet.Name} ({eigenesProfil}), gewählt ist aber {SourcePath}. "
+            _log(Loc.Tr($"[FEHLER] {whatDe}: Zu sehen ist der Desktop von {signedIn.Name} ({ownProfile}), gewählt ist aber {SourcePath}. "
                         + "Bitte als dieser Benutzer anmelden und das Tool dort starten.",
-                        $"[ERROR] {wasEn}: the visible desktop belongs to {angemeldet.Name} ({eigenesProfil}), but {SourcePath} is selected. "
+                        $"[ERROR] {whatEn}: the visible desktop belongs to {signedIn.Name} ({ownProfile}), but {SourcePath} is selected. "
                         + "Please sign in as that user and run the tool there."));
             return false;
         }
-        if (angemeldet is null)
+        if (signedIn is null)
             _log(Loc.Tr("[INFO] Der angemeldete Benutzer ließ sich nicht ermitteln - verwendet wird der Desktop, der gerade zu sehen ist.",
                         "[INFO] The signed-in user could not be determined - the desktop currently on screen is used."));
         return true;
     }
 
     /// <summary>
-    /// "Symbolpositionen": merkt sich, welches Desktop-Symbol wo liegt, und
-    /// sichert die an die Taskleiste angehefteten Symbole.
+    /// "Icons + taskbar": remembers which desktop icon sits where and backs up
+    /// the icons pinned to the taskbar.
     /// </summary>
     public async Task BackupDesktopIcons()
     {
-        if (!DesktopGehoertZumProfil("Keine Symbolpositionen gesichert", "No icon positions backed up")) return;
-        await DesktopSymbolpositionenSichern();
+        if (!DesktopBelongsToProfile("Keine Symbolpositionen gesichert", "No icon positions backed up")) return;
+        await BackupIconPositions();
         if (_cancel.IsCancelled) return;
-        TaskleisteSichern();
+        BackupTaskbar();
     }
 
-    private async Task DesktopSymbolpositionenSichern()
+    private async Task BackupIconPositions()
     {
 
         DesktopLayout layout;
         try
         {
-            var benutzer = Path.GetFileName(SourcePath.TrimEnd('\\', '/'));
-            layout = await Task.Run(() => DesktopIcons.Lesen(Environment.MachineName, benutzer));
+            var user = Path.GetFileName(SourcePath.TrimEnd('\\', '/'));
+            layout = await Task.Run(() => DesktopIcons.Read(Environment.MachineName, user));
         }
         catch (Exception ex)
         {
@@ -2477,66 +2511,64 @@ public sealed class BackupService
                         $"[ERROR] The desktop icons could not be read: {ex.Message}"));
             return;
         }
-        if (layout.Symbole.Count == 0)
+        if (layout.Icons.Count == 0)
         {
             _log(Loc.Tr("[WARNUNG] Auf dem Desktop liegen keine Symbole - es gibt keine Positionen zu sichern.",
                         "[WARNING] There are no icons on the desktop - there are no positions to back up."));
             return;
         }
 
-        string datei;
-        try { datei = DesktopIcons.Speichern(Path.Combine(BackupPath, DesktopIcons.FolderName), layout); }
+        string file;
+        try { file = DesktopIcons.Save(Path.Combine(BackupPath, DesktopIcons.FolderName), layout); }
         catch (Exception ex)
         {
             _log(Loc.Tr($"[FEHLER] Symbolpositionen konnten nicht gespeichert werden: {ex.Message}",
                         $"[ERROR] Icon positions could not be saved: {ex.Message}"));
             return;
         }
-        if (layout.AutomatischAnordnen)
+        if (layout.AutoArrange)
             _log(Loc.Tr("[INFO] \"Symbole automatisch anordnen\" ist an - Windows reiht die Symbole selbst. Das wird mit vermerkt.",
                         "[INFO] \"Auto arrange icons\" is on - Windows lines up the icons itself. This is noted as well."));
-        _log(Loc.Tr($"[ERFOLG] Positionen von {layout.Symbole.Count} Desktop-Symbolen gesichert (Desktop {layout.Breite} x {layout.Hoehe}): {datei}",
-                    $"[SUCCESS] Positions of {layout.Symbole.Count} desktop icons backed up (desktop {layout.Breite} x {layout.Hoehe}): {datei}"));
+        _log(Loc.Tr($"[ERFOLG] Positionen von {layout.Icons.Count} Desktop-Symbolen gesichert (Desktop {layout.Width} x {layout.Height}): {file}",
+                    $"[SUCCESS] Positions of {layout.Icons.Count} desktop icons backed up (desktop {layout.Width} x {layout.Height}): {file}"));
     }
 
     /// <summary>
-    /// Setzt jedes gesicherte Desktop-Symbol wieder an seine Stelle. Laeuft
-    /// zuletzt - nach Profil, Programmen und Hintergrundbild, damit die Symbole
-    /// dann auch da sind.
+    /// Puts every backed-up desktop icon back in its place. Runs last - after
+    /// profile, programs and wallpaper, so the icons exist by then.
     /// </summary>
     public async Task RestoreDesktopIcons()
     {
-        var datei = DesktopIcons.Datei(BackupPath);
-        var layout = DesktopIcons.Laden(datei);
-        var taskleiste = Taskleiste.Laden(BackupPath);
-        if (layout is null && taskleiste is null)
+        var file = DesktopIcons.FilePath(BackupPath);
+        var layout = DesktopIcons.Load(file);
+        var taskbar = Taskbar.Load(BackupPath);
+        if (layout is null && taskbar is null)
         {
-            _log(Loc.Tr($"[FEHLER] In der Sicherung liegen weder Symbolpositionen noch Taskleisten-Symbole: {datei}",
-                        $"[ERROR] The backup contains neither icon positions nor taskbar icons: {datei}"));
+            _log(Loc.Tr($"[FEHLER] In der Sicherung liegen weder Symbolpositionen noch Taskleisten-Symbole: {file}",
+                        $"[ERROR] The backup contains neither icon positions nor taskbar icons: {file}"));
             return;
         }
-        if (!DesktopGehoertZumProfil("Symbolpositionen nicht gesetzt", "Icon positions not applied")) return;
+        if (!DesktopBelongsToProfile("Symbolpositionen nicht gesetzt", "Icon positions not applied")) return;
 
-        // Erst die Taskleiste: Dafuer startet der Explorer neu - danach erst
-        // die Desktop-Symbole an ihre Stelle, sonst ordnete der Neustart sie
-        // womoeglich neu.
-        HintergrundStand? hgVorher = null;
-        if (taskleiste is not null && OperatingSystem.IsWindows())
+        // The taskbar first: Explorer restarts for it - only then the desktop
+        // icons go to their places, otherwise the restart might rearrange them.
+        WallpaperState? wpBefore = null;
+        if (taskbar is not null && OperatingSystem.IsWindows())
         {
-            var (w, e) = BenutzerZweig(schreiben: false);
-            try { hgVorher = DesktopHintergrund.Lesen(w); } finally { if (e) w.Dispose(); }
+            var (w, e) = UserKey(writable: false);
+            try { wpBefore = UserWallpaper.Read(w); } finally { if (e) w.Dispose(); }
         }
-        var neuGestartet = taskleiste is not null && await TaskleisteZurueckschreiben(taskleiste);
+        var restartedFresh = taskbar is not null && await RestoreTaskbar(taskbar);
         if (_cancel.IsCancelled) return;
 
-        // Unter manchem Windows setzt der Neustart des Explorers den
-        // Hintergrund zurueck - nachsehen und notfalls erneut setzen.
-        if (neuGestartet && hgVorher is not null && OperatingSystem.IsWindows())
+        // On some Windows versions the Explorer restart resets the wallpaper -
+        // check and set it again if needed.
+        if (restartedFresh && wpBefore is not null && OperatingSystem.IsWindows())
         {
-            var angemeldet = DesktopScreenshot.GetInteractiveUser();
-            var (w, e) = BenutzerZweig(schreiben: true);
-            using var ziel = new DesignZiel(w, e, !e || DesktopHintergrund.IstProzessBenutzer(angemeldet?.Sid), angemeldet?.Name);
-            await HintergrundKontrollieren(ziel, hgVorher, Loc.Tr("Hintergrund nach dem Explorer-Neustart", "Background after the Explorer restart"));
+            var signedIn = DesktopScreenshot.GetInteractiveUser();
+            var (w, e) = UserKey(writable: true);
+            using var target = new DesignTarget(w, e, !e || UserWallpaper.IsProcessUser(signedIn?.Sid), signedIn?.Name);
+            await VerifyWallpaper(target, wpBefore, Loc.Tr("Hintergrund nach dem Explorer-Neustart", "Background after the Explorer restart"));
         }
         if (layout is null)
         {
@@ -2544,96 +2576,95 @@ public sealed class BackupService
             return;
         }
 
-        _log(Loc.Tr($"[INFO] Setze {layout.Symbole.Count} Desktop-Symbole an ihre gesicherte Stelle (gesichert am {layout.Erstellt:dd.MM.yyyy} auf {layout.Rechner})...",
-                    $"[INFO] Moving {layout.Symbole.Count} desktop icons to their saved positions (saved on {layout.Erstellt:yyyy-MM-dd} on {layout.Rechner})..."));
-        IconErgebnis erg;
+        _log(Loc.Tr($"[INFO] Setze {layout.Icons.Count} Desktop-Symbole an ihre gesicherte Stelle (gesichert am {layout.Created:dd.MM.yyyy} auf {layout.Computer})...",
+                    $"[INFO] Moving {layout.Icons.Count} desktop icons to their saved positions (saved on {layout.Created:yyyy-MM-dd} on {layout.Computer})..."));
+        IconResult result;
         var sid = OperatingSystem.IsWindows() ? DesktopScreenshot.GetInteractiveUser()?.Sid : null;
-        // Nach einem Neustart des Explorers erscheinen Desktop und Symbole erst
-        // nach und nach: laenger warten, und das Oeffnen des Desktops wiederholen.
-        var warten = TimeSpan.FromSeconds(neuGestartet ? 25 : 10);
-        IconErgebnis? ergebnis = null;
-        Exception? letzter = null;
-        for (int versuch = 0; versuch < (neuGestartet ? 10 : 1) && ergebnis is null; versuch++)
+        // After an Explorer restart, the desktop and its icons appear only bit by
+        // bit: wait longer and retry opening the desktop.
+        var waitTime = TimeSpan.FromSeconds(restartedFresh ? 25 : 10);
+        IconResult? outcome = null;
+        Exception? last = null;
+        for (int attempt = 0; attempt < (restartedFresh ? 10 : 1) && outcome is null; attempt++)
         {
-            try { ergebnis = await Task.Run(() => DesktopIcons.Wiederherstellen(layout, warten, k => SystemsymboleEinschalten(k, sid))); }
-            catch (Exception ex) { letzter = ex; if (neuGestartet) await Task.Delay(1500); }
+            try { outcome = await Task.Run(() => DesktopIcons.Restore(layout, waitTime, k => EnableSystemIcons(k, sid))); }
+            catch (Exception ex) { last = ex; if (restartedFresh) await Task.Delay(1500); }
         }
-        if (ergebnis is null)
+        if (outcome is null)
         {
-            _log(Loc.Tr($"[FEHLER] Die Symbolpositionen ließen sich nicht setzen: {letzter?.Message}",
-                        $"[ERROR] The icon positions could not be applied: {letzter?.Message}"));
+            _log(Loc.Tr($"[FEHLER] Die Symbolpositionen ließen sich nicht setzen: {last?.Message}",
+                        $"[ERROR] The icon positions could not be applied: {last?.Message}"));
             return;
         }
-        erg = ergebnis;
+        result = outcome;
 
-        if (erg.Eingeschaltet is { Count: > 0 } an)
+        if (result.TurnedOn is { Count: > 0 } on)
         {
-            var namen = string.Join(", ", an.Select(k => DesktopIcons.Systemsymbole.TryGetValue(k, out var n) ? Loc.Tr(n.De, n.En) : k));
-            _log(Loc.Tr($"[INFO] Systemsymbole eingeschaltet wie auf dem alten Desktop: {namen}.",
-                        $"[INFO] System icons switched on as on the old desktop: {namen}."));
+            var names = string.Join(", ", on.Select(k => DesktopIcons.SystemIcons.TryGetValue(k, out var n) ? Loc.Tr(n.De, n.En) : k));
+            _log(Loc.Tr($"[INFO] Systemsymbole eingeschaltet wie auf dem alten Desktop: {names}.",
+                        $"[INFO] System icons switched on as on the old desktop: {names}."));
         }
-        if (erg.AnordnenAusgeschaltet)
+        if (result.AutoArrangeTurnedOff)
             _log(Loc.Tr("[INFO] \"Symbole automatisch anordnen\" war an und ist jetzt aus - sonst reihte Windows die Symbole sofort wieder neu.",
                         "[INFO] \"Auto arrange icons\" was on and is now off - otherwise Windows would line the icons up again right away."));
-        if (erg.AnordnenWiederAn)
+        if (result.AutoArrangeRestored)
             _log(Loc.Tr("[INFO] Beim Sichern war \"Symbole automatisch anordnen\" an - so ist es jetzt auch hier.",
                         "[INFO] \"Auto arrange icons\" was on when backing up - it is now on here as well."));
-        if (erg.RasterUmgestellt)
-            _log(Loc.Tr($"[INFO] \"Symbole am Raster ausrichten\" wie beim Sichern: {(layout.AmRasterAusrichten ? "an" : "aus")}.",
-                        $"[INFO] \"Align icons to grid\" as when backing up: {(layout.AmRasterAusrichten ? "on" : "off")}."));
-        if (erg.Skaliert)
-            _log(Loc.Tr($"[INFO] Der Desktop ist hier {erg.BreiteJetzt} x {erg.HoeheJetzt} groß statt {layout.Breite} x {layout.Hoehe} - die Positionen wurden im selben Verhältnis umgerechnet.",
-                        $"[INFO] The desktop here is {erg.BreiteJetzt} x {erg.HoeheJetzt} instead of {layout.Breite} x {layout.Hoehe} - the positions were scaled accordingly."));
-        if (erg.Fehlend.Count > 0)
+        if (result.GridChanged)
+            _log(Loc.Tr($"[INFO] \"Symbole am Raster ausrichten\" wie beim Sichern: {(layout.SnapToGrid ? "an" : "aus")}.",
+                        $"[INFO] \"Align icons to grid\" as when backing up: {(layout.SnapToGrid ? "on" : "off")}."));
+        if (result.Scaled)
+            _log(Loc.Tr($"[INFO] Der Desktop ist hier {result.WidthNow} x {result.HeightNow} groß statt {layout.Width} x {layout.Height} - die Positionen wurden im selben Verhältnis umgerechnet.",
+                        $"[INFO] The desktop here is {result.WidthNow} x {result.HeightNow} instead of {layout.Width} x {layout.Height} - the positions were scaled accordingly."));
+        if (result.Missing.Count > 0)
         {
-            static string Namen(List<DesktopIcon> l) =>
-                string.Join(", ", l.Take(10).Select(f => string.IsNullOrWhiteSpace(f.Anzeige) ? f.Name : f.Anzeige))
+            static string Names(List<DesktopIcon> l) =>
+                string.Join(", ", l.Take(10).Select(f => string.IsNullOrWhiteSpace(f.DisplayName) ? f.Name : f.DisplayName))
                 + (l.Count > 10 ? ", ..." : "");
-            var (imProfil, fremd) = DesktopIcons.NachHerkunft(erg.Fehlend, Path.Combine(BackupPath, "Benutzerprofil", "Desktop"));
-            if (imProfil.Count > 0)
-                _log(Loc.Tr($"[WARNUNG] {imProfil.Count} von {erg.Gesamt} Symbolen gibt es auf diesem Desktop nicht: {Namen(imProfil)}. "
+            var (inProfile, foreign) = DesktopIcons.ByOrigin(result.Missing, Path.Combine(BackupPath, "Benutzerprofil", "Desktop"));
+            if (inProfile.Count > 0)
+                _log(Loc.Tr($"[WARNUNG] {inProfile.Count} von {result.Total} Symbolen gibt es auf diesem Desktop nicht: {Names(inProfile)}. "
                             + "Sie wurden ausgelassen - am besten zusammen mit dem Benutzerprofil und den Programmen wiederherstellen.",
-                            $"[WARNING] {imProfil.Count} of {erg.Gesamt} icons do not exist on this desktop: {Namen(imProfil)}. "
+                            $"[WARNING] {inProfile.Count} of {result.Total} icons do not exist on this desktop: {Names(inProfile)}. "
                             + "They were skipped - best restore them together with the user profile and the programs."));
-            // Nicht aus dem Profil: Diese Verknuepfungen legen Programme bei der
-            // Installation an - meist auf dem oeffentlichen Desktop.
-            if (fremd.Count > 0)
-                _log(Loc.Tr($"[WARNUNG] {fremd.Count} von {erg.Gesamt} Symbolen fehlen hier und stammen nicht aus dem Benutzerprofil: {Namen(fremd)}. "
+            // Not from the profile: programs create these shortcuts when they are
+            // installed - usually on the public desktop.
+            if (foreign.Count > 0)
+                _log(Loc.Tr($"[WARNUNG] {foreign.Count} von {result.Total} Symbolen fehlen hier und stammen nicht aus dem Benutzerprofil: {Names(foreign)}. "
                             + "Solche Verknüpfungen liegen meist auf dem öffentlichen Desktop (für alle Benutzer) und erscheinen, sobald ihr Programm installiert ist. "
                             + "Danach \"Design & Desktop wiederherstellen\" (Symbole + Taskleiste) noch einmal ausführen, dann kommen auch sie an ihre Stelle.",
-                            $"[WARNING] {fremd.Count} of {erg.Gesamt} icons are missing here and do not come from the user profile: {Namen(fremd)}. "
+                            $"[WARNING] {foreign.Count} of {result.Total} icons are missing here and do not come from the user profile: {Names(foreign)}. "
                             + "Such shortcuts usually live on the public desktop (for all users) and appear once their program is installed. "
                             + "Then run \"Restore design & desktop\" (icons + taskbar) again to put them in place as well."));
         }
-        _log(erg.Gesetzt > 0
-            ? Loc.Tr($"[ERFOLG] {erg.Gesetzt} von {erg.Gesamt} Desktop-Symbolen an ihre gesicherte Stelle gesetzt.",
-                     $"[SUCCESS] {erg.Gesetzt} of {erg.Gesamt} desktop icons moved to their saved positions.")
+        _log(result.Placed > 0
+            ? Loc.Tr($"[ERFOLG] {result.Placed} von {result.Total} Desktop-Symbolen an ihre gesicherte Stelle gesetzt.",
+                     $"[SUCCESS] {result.Placed} of {result.Total} desktop icons moved to their saved positions.")
             : Loc.Tr("[FEHLER] Kein gesichertes Symbol ließ sich auf diesem Desktop zuordnen.",
                      "[ERROR] None of the saved icons could be matched on this desktop."));
     }
 
     /// <summary>
-    /// Schaltet Systemsymbole des Desktops ein - dieselbe Einstellung wie
-    /// "Desktopsymboleinstellungen" (0 = sichtbar). Geschrieben wird in den
-    /// Zweig des ANGEMELDETEN Benutzers: Das Tool laeuft mit
-    /// Administratorrechten, womoeglich unter einem anderen Konto - dessen
-    /// HKEY_CURRENT_USER waere der falsche.
+    /// Turns on desktop system icons - the same setting as "Desktop icon
+    /// settings" (0 = visible). It is written to the key of the SIGNED-IN user:
+    /// the tool runs with administrator rights, possibly under another account
+    /// - whose HKEY_CURRENT_USER would be the wrong one.
     /// </summary>
-    private static bool SystemsymboleEinschalten(IReadOnlyList<string> kennungen, string? sid)
+    private static bool EnableSystemIcons(IReadOnlyList<string> identifiers, string? sid)
     {
-        if (!OperatingSystem.IsWindows() || kennungen.Count == 0) return false;
-        const string pfad = @"Software\Microsoft\Windows\CurrentVersion\Explorer\HideDesktopIcons\NewStartPanel";
-        RegistryKey? zweig = null;
+        if (!OperatingSystem.IsWindows() || identifiers.Count == 0) return false;
+        const string path = @"Software\Microsoft\Windows\CurrentVersion\Explorer\HideDesktopIcons\NewStartPanel";
+        RegistryKey? branch = null;
         try
         {
-            if (sid is not null) zweig = Registry.Users.OpenSubKey(sid, writable: true);
-            using var key = (zweig ?? Registry.CurrentUser).CreateSubKey(pfad, writable: true);
-            foreach (var k in kennungen) key.SetValue(k, 0, RegistryValueKind.DWord);
+            if (sid is not null) branch = Registry.Users.OpenSubKey(sid, writable: true);
+            using var key = (branch ?? Registry.CurrentUser).CreateSubKey(path, writable: true);
+            foreach (var k in identifiers) key.SetValue(k, 0, RegistryValueKind.DWord);
         }
         catch { return false; }
-        finally { zweig?.Dispose(); }
+        finally { branch?.Dispose(); }
 
-        // Dem Explorer Bescheid geben - wie es auch die Einstellungsseite tut.
+        // Notify Explorer - just like the settings page does.
         SHChangeNotify(SHCNE_ASSOCCHANGED, SHCNF_FLUSH, IntPtr.Zero, IntPtr.Zero);
         return true;
     }
@@ -2644,7 +2675,7 @@ public sealed class BackupService
     [System.Runtime.InteropServices.DllImport("shell32.dll")]
     private static extern void SHChangeNotify(int wEventId, uint uFlags, IntPtr dwItem1, IntPtr dwItem2);
 
-    /// <summary>Vergleicht zwei Dateien inhaltlich (Groesse, dann Bytes).</summary>
+    /// <summary>Compares two files by content (size, then bytes).</summary>
     private static bool FilesAreEqual(string a, string b)
     {
         try
@@ -2662,115 +2693,114 @@ public sealed class BackupService
         catch { return false; }
     }
 
-    // ------------------------------------------------------------ App-Install/Update
+    // ------------------------------------------------------------ App install/update
 
-    /// <returns>true, wenn das Programm gerade eben installiert wurde.</returns>
-    /// <param name="auchDa">Weitere Pruefung, falls "App Paths" nichts kennt - etwa die Programmordner.</param>
-    private async Task<bool> InstallApp(string appName, string exeName, string? wingetId, Func<bool>? auchDa = null)
+    /// <returns>true if the program was installed just now.</returns>
+    /// <param name="alsoPresent">Additional check in case "App Paths" knows nothing - e.g. the program folders.</param>
+    private async Task<bool> InstallApp(string appName, string exeName, string? wingetId, Func<bool>? alsoPresent = null)
     {
         if (_cancel.IsCancelled) return false;
         _log(Loc.Tr($"[INFO] Prüfe, ob {appName} installiert ist...", $"[INFO] Checking whether {appName} is installed..."));
-        // Fuer alle Benutzer (HKLM) oder - wie Chrome ohne Adminrechte - nur
-        // fuer den Benutzer (HKCU) installiert.
+        // Installed for all users (HKLM) or - like Chrome without admin rights -
+        // for the user only (HKCU).
         var appPathKey = $@"SOFTWARE\Microsoft\Windows\CurrentVersion\App Paths\{exeName}";
-        bool da;
+        bool present;
         using (var lm = Registry.LocalMachine.OpenSubKey(appPathKey))
         using (var cu = Registry.CurrentUser.OpenSubKey(appPathKey))
-            da = lm != null || cu != null;
-        // "App Paths" teilen sich parallele Installationen: Liefen auf einem PC
-        // Firefox ESR (32 Bit) und die aktuelle Fassung (64 Bit), nimmt das
-        // Deinstallieren der einen den Eintrag mit - die andere ist noch da.
-        // Ohne diese Pruefung installierte winget sie unnoetig noch einmal.
-        if (!da && auchDa is not null) { try { da = auchDa(); } catch { /* dann eben winget */ } }
-        if (da) { _log(Loc.Tr($"[INFO] {appName} ist bereits installiert.", $"[INFO] {appName} is already installed.")); return false; }
+            present = lm != null || cu != null;
+        // Parallel installations share "App Paths": if a PC had Firefox ESR
+        // (32 bit) and the current release (64 bit), uninstalling one removes the
+        // entry - the other one is still there. Without this check, winget would
+        // needlessly install it once more.
+        if (!present && alsoPresent is not null) { try { present = alsoPresent(); } catch { /* then winget */ } }
+        if (present) { _log(Loc.Tr($"[INFO] {appName} ist bereits installiert.", $"[INFO] {appName} is already installed.")); return false; }
 
-        // Edge gehoert zu Windows, fuer ihn gibt es kein Paket.
+        // Edge is part of Windows; there is no package for it.
         if (wingetId is null) return false;
         return await InstallViaWinget(appName, wingetId);
     }
 
     /// <summary>
-    /// Schliesst ein Programm vor dem Kopieren seines Profils - und wartet, bis
-    /// es wirklich beendet ist. Wurde es gerade erst installiert, wird vorher
-    /// kurz abgewartet: Manche Installer (Chrome) starten den Browser nach der
-    /// Installation von selbst, ein paar Sekunden spaeter. Lief er dann waehrend
-    /// des Kopierens, legte er ein frisches, leeres Profil an.
+    /// Closes a program before its profile is copied - and waits until it has
+    /// really exited. If it was installed just now, it waits a moment first:
+    /// some installers (Chrome) start the browser on their own a few seconds
+    /// after installing. Running while the profile is copied, it would create
+    /// a fresh, empty profile.
     /// </summary>
-    /// <returns>false, wenn es sich nicht beenden liess.</returns>
-    private async Task<bool> ProgrammSchliessen(string name, bool frischInstalliert, params string[] prozesse)
+    /// <returns>false if it could not be closed.</returns>
+    private async Task<bool> CloseProgram(string name, bool freshlyInstalled, params string[] processes)
     {
         if (!OperatingSystem.IsWindows()) return true;
-        if (frischInstalliert)
+        if (freshlyInstalled)
         {
             _log(Loc.Tr($"[INFO] {name} wurde gerade installiert - manche Installer starten das Programm danach von selbst. Kurz abwarten ...",
                         $"[INFO] {name} has just been installed - some installers start the program afterwards. Waiting briefly ..."));
-            for (int i = 0; i < 12 && !Laeuft(prozesse) && !_cancel.IsCancelled; i++) await Task.Delay(1000);
+            for (int i = 0; i < 12 && !IsRunning(processes) && !_cancel.IsCancelled; i++) await Task.Delay(1000);
         }
         _log(Loc.Tr($"[INFO] Beende {name}...", $"[INFO] Closing {name}..."));
-        return await BeendenUndWarten(TimeSpan.FromSeconds(20), prozesse);
+        return await KillAndWait(TimeSpan.FromSeconds(20), processes);
     }
 
-    /// <summary>Laeuft einer dieser Prozesse?</summary>
-    private static bool Laeuft(params string[] prozesse)
+    /// <summary>Is one of these processes running?</summary>
+    private static bool IsRunning(params string[] processes)
     {
-        foreach (var name in prozesse)
+        foreach (var name in processes)
         {
             try
             {
-                var liste = System.Diagnostics.Process.GetProcessesByName(name);
-                var n = liste.Length;
-                foreach (var pr in liste) pr.Dispose();
+                var list = System.Diagnostics.Process.GetProcessesByName(name);
+                var n = list.Length;
+                foreach (var pr in list) pr.Dispose();
                 if (n > 0) return true;
             }
-            catch { /* naechster */ }
+            catch { /* next one */ }
         }
         return false;
     }
 
     /// <summary>
-    /// Beendet die Prozesse und wartet, bis keiner mehr laeuft - und es auch
-    /// eine Sekunde lang so bleibt (Browser starten Hilfsprozesse nach).
+    /// Kills the processes and waits until none is running - and it stays that
+    /// way for a second (browsers start helper processes again).
     /// </summary>
-    private async Task<bool> BeendenUndWarten(TimeSpan hoechstens, params string[] prozesse)
+    private async Task<bool> KillAndWait(TimeSpan atMost, params string[] processes)
     {
-        var uhr = System.Diagnostics.Stopwatch.StartNew();
+        var clock = System.Diagnostics.Stopwatch.StartNew();
         while (true)
         {
-            foreach (var name in prozesse) KillProcess(name);
+            foreach (var name in processes) KillProcess(name);
             await Task.Delay(700);
-            if (!Laeuft(prozesse))
+            if (!IsRunning(processes))
             {
                 await Task.Delay(1000);
-                if (!Laeuft(prozesse)) return true;
+                if (!IsRunning(processes)) return true;
             }
-            if (uhr.Elapsed > hoechstens || _cancel.IsCancelled) return !Laeuft(prozesse);
+            if (clock.Elapsed > atMost || _cancel.IsCancelled) return !IsRunning(processes);
         }
     }
 
-    /// <returns>true, wenn winget das Programm gerade installiert hat.</returns>
+    /// <returns>true if winget installed the program just now.</returns>
     private async Task<bool> InstallViaWinget(string appName, string wingetId)
     {
         _log(Loc.Tr($"[INFO] Versuche, {appName} via Winget zu installieren...", $"[INFO] Trying to install {appName} via winget..."));
-        // Frueher immer "winget" aus dem Suchpfad - an der Pruefung und der
-        // Reparatur des Winget-Imports vorbei. Scheiterte winget an seiner
-        // Paketquelle, scheiterte die Installation hier stumm mit einer Zahl.
+        // This used to always run "winget" from the search path - bypassing the
+        // check and the repair of the winget import. If winget failed on its
+        // package source, the install failed here silently with a number.
         var r = Winget is not null
             ? await Winget.InstallAsync(wingetId)
             : await _runner.RunAsync("winget", $"install --id {wingetId} -e --accept-package-agreements --accept-source-agreements");
 
-        // Frueher stand hier immer "Installation abgeschlossen" - auch wenn
-        // winget gar nicht startete. Bewusst eine WARNUNG und kein FEHLER: Das
-        // Profil selbst wird trotzdem zurueckgeschrieben, und darum geht es
-        // bei dieser Aktion. Nur muss der Benutzer wissen, dass das Programm
-        // noch fehlt.
+        // This used to always say "installation finished" - even if winget did
+        // not start at all. Deliberately a WARNING, not an ERROR: the profile
+        // itself is restored anyway, and that is what this action is about. The
+        // user just needs to know that the program is still missing.
         if (!r.Started)
             _log(Loc.Tr($"[WARNUNG] winget konnte nicht gestartet werden ({r.StartError}). {appName} bitte von Hand installieren - das Profil wird trotzdem zurückgeschrieben.",
                         $"[WARNING] winget could not be started ({r.StartError}). Please install {appName} manually - the profile is restored anyway."));
-        else if (r.ExitCode is WingetFehler.SchonInstalliert or WingetFehler.SchonAktuell)
+        else if (r.ExitCode is WingetErrors.AlreadyInstalled or WingetErrors.AlreadyUpToDate)
             _log(Loc.Tr($"[INFO] {appName} ist bereits installiert.", $"[INFO] {appName} is already installed."));
         else if (r.ExitCode != 0)
-            _log(Loc.Tr($"[WARNUNG] {appName} ließ sich per winget nicht installieren ({WingetService.Beschreibung(r)}). Bitte von Hand installieren - das Profil wird trotzdem zurückgeschrieben.",
-                        $"[WARNING] {appName} could not be installed via winget ({WingetService.Beschreibung(r)}). Please install it manually - the profile is restored anyway."));
+            _log(Loc.Tr($"[WARNUNG] {appName} ließ sich per winget nicht installieren ({WingetService.DescribeResult(r)}). Bitte von Hand installieren - das Profil wird trotzdem zurückgeschrieben.",
+                        $"[WARNING] {appName} could not be installed via winget ({WingetService.DescribeResult(r)}). Please install it manually - the profile is restored anyway."));
         else
         {
             _log(Loc.Tr($"[INFO] {appName} wurde per winget installiert.", $"[INFO] {appName} was installed via winget."));

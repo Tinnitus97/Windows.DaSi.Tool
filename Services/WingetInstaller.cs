@@ -13,27 +13,26 @@ using System.Threading.Tasks;
 namespace WindowsDaSiTool.Services;
 
 /// <summary>
-/// Installiert winget nach, wenn es fehlt: den App-Installer als MSIX-Bundle
-/// und seine Abhaengigkeiten (VCLibs, Windows App Runtime) aus dem neuesten
-/// Release von github.com/microsoft/winget-cli - derselbe Weg, den Microsoft
-/// fuer Rechner ohne Store beschreibt.
+/// Installs winget when it is missing: App Installer as an MSIX bundle and
+/// its dependencies (VCLibs, Windows App Runtime) from the latest release of
+/// github.com/microsoft/winget-cli - the same way Microsoft describes for
+/// computers without the Store.
 ///
-/// Typische Faelle: frisch installiertes Windows, dessen App-Installer noch
-/// nicht da oder zu alt ist; LTSC- und Server-Ausgaben ohne Store; ein
-/// App-Installer, dessen winget mit den heutigen Paketquellen nicht mehr
-/// zurechtkommt.
+/// Typical cases: a freshly installed Windows whose App Installer is not
+/// there yet or too old; LTSC and Server editions without the Store; an App
+/// Installer whose winget no longer copes with today's package sources.
 /// </summary>
 public static class WingetInstaller
 {
-    /// <summary>"latest/download" leitet immer auf die neueste Fassung um.</summary>
+    /// <summary>"latest/download" always redirects to the latest version.</summary>
     public const string ReleaseBase = "https://github.com/microsoft/winget-cli/releases/latest/download/";
     public const string BundleFile = "Microsoft.DesktopAppInstaller_8wekyb3d8bbwe.msixbundle";
     public const string DependenciesFile = "DesktopAppInstaller_Dependencies.zip";
 
-    private static readonly TimeSpan DownloadZeitgrenze = TimeSpan.FromMinutes(20);
-    private static readonly TimeSpan InstallZeitgrenze = TimeSpan.FromMinutes(10);
+    private static readonly TimeSpan DownloadTimeout = TimeSpan.FromMinutes(20);
+    private static readonly TimeSpan InstallTimeout = TimeSpan.FromMinutes(10);
 
-    /// <summary>Ordner im Abhaengigkeits-Paket fuer diese Windows-Architektur.</summary>
+    /// <summary>Folder in the dependency package for this Windows architecture.</summary>
     public static string ArchFolder(Architecture arch) => arch switch
     {
         Architecture.Arm64 => "arm64",
@@ -42,19 +41,19 @@ public static class WingetInstaller
     };
 
     /// <summary>
-    /// Die Abhaengigkeiten fuer die Architektur aus dem entpackten Paket
-    /// ("x64\Microsoft.VCLibs...appx" ...), nach Namen sortiert - die VCLibs
-    /// vor der Windows App Runtime.
+    /// The dependencies for the architecture from the extracted package
+    /// ("x64\Microsoft.VCLibs...appx" ...), sorted by name - the VCLibs before
+    /// the Windows App Runtime.
     /// </summary>
-    public static List<string> Dependencies(string entpackt, string arch)
+    public static List<string> Dependencies(string extracted, string arch)
     {
         try
         {
-            var ordner = Directory.Exists(entpackt)
-                ? Directory.GetDirectories(entpackt).FirstOrDefault(d => string.Equals(Path.GetFileName(d), arch, StringComparison.OrdinalIgnoreCase))
+            var folder = Directory.Exists(extracted)
+                ? Directory.GetDirectories(extracted).FirstOrDefault(d => string.Equals(Path.GetFileName(d), arch, StringComparison.OrdinalIgnoreCase))
                 : null;
-            if (ordner is null) return new List<string>();
-            return Directory.GetFiles(ordner)
+            if (folder is null) return new List<string>();
+            return Directory.GetFiles(folder)
                 .Where(f => f.EndsWith(".appx", StringComparison.OrdinalIgnoreCase) || f.EndsWith(".msix", StringComparison.OrdinalIgnoreCase))
                 .OrderBy(f => Path.GetFileName(f), StringComparer.OrdinalIgnoreCase)
                 .ToList();
@@ -62,71 +61,71 @@ public static class WingetInstaller
         catch { return new List<string>(); }
     }
 
-    /// <summary>Text in einfachen Anfuehrungszeichen fuer PowerShell ("O'Brien" -> 'O''Brien').</summary>
+    /// <summary>Text in single quotes for PowerShell ("O'Brien" -> 'O''Brien').</summary>
     public static string PsQuote(string s) => "'" + s.Replace("'", "''") + "'";
 
     /// <summary>
-    /// Das PowerShell-Skript: erst jede Abhaengigkeit einzeln - ist eine schon
-    /// in neuerer Fassung da, ist das kein Fehler -, dann der App-Installer.
+    /// The PowerShell script: first each dependency on its own - if one is
+    /// already there in a newer version, that is not an error -, then App
+    /// Installer.
     /// </summary>
-    public static string InstallScript(string bundle, IReadOnlyList<string> abhaengigkeiten)
+    public static string InstallScript(string bundle, IReadOnlyList<string> dependencies)
     {
-        var liste = string.Join(", ", abhaengigkeiten.Select(PsQuote));
+        var list = string.Join(", ", dependencies.Select(PsQuote));
         return string.Join("\n",
             "$ErrorActionPreference = 'Stop'",
             "$ProgressPreference = 'SilentlyContinue'",
-            $"foreach ($d in @({liste})) {{ try {{ Add-AppxPackage -Path $d }} catch {{ Write-Output ('ABHAENGIGKEIT ' + (Split-Path $d -Leaf) + ': ' + $_.Exception.Message) }} }}",
-            $"try {{ Add-AppxPackage -Path {PsQuote(bundle)} -ForceApplicationShutdown; Write-Output 'INSTALLIERT' }} catch {{ Write-Output ('FEHLER: ' + $_.Exception.Message); exit 1 }}");
+            $"foreach ($d in @({list})) {{ try {{ Add-AppxPackage -Path $d }} catch {{ Write-Output ('DASI-DEPENDENCY ' + (Split-Path $d -Leaf) + ': ' + $_.Exception.Message) }} }}",
+            $"try {{ Add-AppxPackage -Path {PsQuote(bundle)} -ForceApplicationShutdown; Write-Output 'DASI-INSTALLED' }} catch {{ Write-Output ('DASI-ERROR: ' + $_.Exception.Message); exit 1 }}");
     }
 
-    /// <summary>Fuer "powershell -EncodedCommand": UTF-16LE, Base64 - ganz ohne Anfuehrungszeichen-Probleme.</summary>
-    public static string Encode(string skript) => Convert.ToBase64String(Encoding.Unicode.GetBytes(skript));
+    /// <summary>For "powershell -EncodedCommand": UTF-16LE, Base64 - no quoting problems at all.</summary>
+    public static string Encode(string script) => Convert.ToBase64String(Encoding.Unicode.GetBytes(script));
 
     /// <summary>
-    /// Laedt App-Installer und Abhaengigkeiten herunter und installiert sie
-    /// fuer den Benutzer, unter dem das Tool laeuft. true, wenn die
-    /// Installation geklappt hat.
+    /// Downloads App Installer and its dependencies and installs them for the
+    /// user the tool runs as. true if the installation worked.
     /// </summary>
-    /// <param name="quelle">Wo die Dateien liegen - Vorgabe ist <see cref="ReleaseBase"/>; die Pruefungen geben einen eigenen Server an.</param>
-    public static async Task<bool> InstallAsync(Action<string> log, Func<bool> abgebrochen, CancellationToken ct = default, string quelle = ReleaseBase)
+    /// <param name="source">Where the files are - default is <see cref="ReleaseBase"/>; the tests pass their own server.</param>
+    public static async Task<bool> InstallAsync(Action<string> log, Func<bool> cancelled, CancellationToken ct = default, string source = ReleaseBase)
     {
         if (!OperatingSystem.IsWindows()) return false;
-        var ordner = Path.Combine(Path.GetTempPath(), "DaSi-winget-" + Guid.NewGuid().ToString("N")[..8]);
+        var folder = Path.Combine(Path.GetTempPath(), "DaSi-winget-" + Guid.NewGuid().ToString("N")[..8]);
         try
         {
-            Directory.CreateDirectory(ordner);
+            Directory.CreateDirectory(folder);
             log(Loc.Tr("[INFO] Lade den App-Installer (winget) von GitHub herunter - neueste Fassung von github.com/microsoft/winget-cli ...",
                        "[INFO] Downloading the App Installer (winget) from GitHub - latest release of github.com/microsoft/winget-cli ..."));
 
-            var zip = Path.Combine(ordner, DependenciesFile);
-            var bundle = Path.Combine(ordner, BundleFile);
-            using (var client = new HttpClient { Timeout = DownloadZeitgrenze })
+            var zip = Path.Combine(folder, DependenciesFile);
+            var bundle = Path.Combine(folder, BundleFile);
+            using (var client = new HttpClient { Timeout = DownloadTimeout })
             {
                 client.DefaultRequestHeaders.UserAgent.ParseAdd("WindowsDaSiTool");
-                if (!await Laden(client, quelle + DependenciesFile, zip, Loc.Tr("Abhängigkeiten", "dependencies"), log, abgebrochen, ct)) return false;
-                if (!await Laden(client, quelle + BundleFile, bundle, "App-Installer", log, abgebrochen, ct)) return false;
+                if (!await Load(client, source + DependenciesFile, zip, Loc.Tr("Abhängigkeiten", "dependencies"), log, cancelled, ct)) return false;
+                if (!await Load(client, source + BundleFile, bundle, "App-Installer", log, cancelled, ct)) return false;
             }
 
-            var entpackt = Path.Combine(ordner, "abhaengigkeiten");
-            ZipFile.ExtractToDirectory(zip, entpackt);
+            var extracted = Path.Combine(folder, "dependencies");
+            ZipFile.ExtractToDirectory(zip, extracted);
             var arch = ArchFolder(RuntimeInformation.OSArchitecture);
-            var deps = Dependencies(entpackt, arch);
+            var deps = Dependencies(extracted, arch);
             log(Loc.Tr($"[INFO] Installiere den App-Installer samt {deps.Count} Abhängigkeiten ({arch}) ...",
                        $"[INFO] Installing the App Installer with {deps.Count} dependencies ({arch}) ..."));
 
-            var (code, ausgabe) = await PowerShell(InstallScript(bundle, deps), ct);
-            foreach (var zeile in ausgabe.Split('\n').Select(z => z.Trim()).Where(z => z.StartsWith("ABHAENGIGKEIT ")))
-                log(Loc.Tr($"[INFO] {zeile["ABHAENGIGKEIT ".Length..]} (meist schon in neuerer Fassung vorhanden)",
-                           $"[INFO] {zeile["ABHAENGIGKEIT ".Length..]} (usually already present in a newer version)"));
-            if (code == 0 && ausgabe.Contains("INSTALLIERT"))
+            var (code, output) = await PowerShell(InstallScript(bundle, deps), ct);
+            foreach (var line in output.Split('\n').Select(z => z.Trim()).Where(z => z.StartsWith("DASI-DEPENDENCY ")))
+                log(Loc.Tr($"[INFO] {line["DASI-DEPENDENCY ".Length..]} (meist schon in neuerer Fassung vorhanden)",
+                           $"[INFO] {line["DASI-DEPENDENCY ".Length..]} (usually already present in a newer version)"));
+            if (code == 0 && output.Contains("DASI-INSTALLED"))
             {
                 log(Loc.Tr("[ERFOLG] App-Installer (winget) installiert.", "[SUCCESS] App Installer (winget) installed."));
                 return true;
             }
-            var grund = ausgabe.Split('\n').Select(z => z.Trim()).LastOrDefault(z => z.StartsWith("FEHLER: "))?["FEHLER: ".Length..]
-                        ?? ausgabe.Trim();
-            log(Loc.Tr($"[WARNUNG] Der App-Installer ließ sich nicht installieren: {grund}",
-                       $"[WARNING] The App Installer could not be installed: {grund}"));
+            var reason = output.Split('\n').Select(z => z.Trim()).LastOrDefault(z => z.StartsWith("DASI-ERROR: "))?["DASI-ERROR: ".Length..]
+                        ?? output.Trim();
+            log(Loc.Tr($"[WARNUNG] Der App-Installer ließ sich nicht installieren: {reason}",
+                       $"[WARNING] The App Installer could not be installed: {reason}"));
             return false;
         }
         catch (Exception ex)
@@ -137,59 +136,59 @@ public static class WingetInstaller
         }
         finally
         {
-            try { Directory.Delete(ordner, true); } catch { /* Temp - egal */ }
+            try { Directory.Delete(folder, true); } catch { /* temp - does not matter */ }
         }
     }
 
-    private static async Task<bool> Laden(HttpClient client, string url, string ziel, string was,
-                                          Action<string> log, Func<bool> abgebrochen, CancellationToken ct)
+    private static async Task<bool> Load(HttpClient client, string url, string target, string what,
+                                          Action<string> log, Func<bool> cancelled, CancellationToken ct)
     {
-        using var antwort = await client.GetAsync(url, HttpCompletionOption.ResponseHeadersRead, ct);
-        antwort.EnsureSuccessStatusCode();
-        var gesamt = antwort.Content.Headers.ContentLength;
-        await using var quelle = await antwort.Content.ReadAsStreamAsync(ct);
-        await using var datei = File.Create(ziel);
-        var puffer = new byte[1 << 16];
-        long gelesen = 0;
-        int naechsteMarke = 25;
+        using var answer = await client.GetAsync(url, HttpCompletionOption.ResponseHeadersRead, ct);
+        answer.EnsureSuccessStatusCode();
+        var overall = answer.Content.Headers.ContentLength;
+        await using var source = await answer.Content.ReadAsStreamAsync(ct);
+        await using var file = File.Create(target);
+        var buffer = new byte[1 << 16];
+        long read = 0;
+        int nextMarker = 25;
         int n;
-        while ((n = await quelle.ReadAsync(puffer, ct)) > 0)
+        while ((n = await source.ReadAsync(buffer, ct)) > 0)
         {
-            if (abgebrochen()) return false;
-            await datei.WriteAsync(puffer.AsMemory(0, n), ct);
-            gelesen += n;
-            if (gesamt is > 0 && gelesen * 100 / gesamt.Value >= naechsteMarke && naechsteMarke < 100)
+            if (cancelled()) return false;
+            await file.WriteAsync(buffer.AsMemory(0, n), ct);
+            read += n;
+            if (overall is > 0 && read * 100 / overall.Value >= nextMarker && nextMarker < 100)
             {
-                log(Loc.Tr($"    {was}: {naechsteMarke} % von {gesamt.Value / 1048576} MB", $"    {was}: {naechsteMarke} % of {gesamt.Value / 1048576} MB"));
-                naechsteMarke += 25;
+                log(Loc.Tr($"    {what}: {nextMarker} % von {overall.Value / 1048576} MB", $"    {what}: {nextMarker} % of {overall.Value / 1048576} MB"));
+                nextMarker += 25;
             }
         }
-        log(Loc.Tr($"    {was}: geladen ({gelesen / 1048576} MB)", $"    {was}: downloaded ({gelesen / 1048576} MB)"));
+        log(Loc.Tr($"    {what}: geladen ({read / 1048576} MB)", $"    {what}: downloaded ({read / 1048576} MB)"));
         return true;
     }
 
-    /// <summary>Windows PowerShell 5.1 - dort ist Add-AppxPackage verlaesslich vorhanden (anders als in pwsh 7).</summary>
-    private static async Task<(int Code, string Ausgabe)> PowerShell(string skript, CancellationToken ct)
+    /// <summary>Windows PowerShell 5.1 - Add-AppxPackage is reliably available there (unlike in pwsh 7).</summary>
+    private static async Task<(int Code, string Output)> PowerShell(string script, CancellationToken ct)
     {
         var psi = new ProcessStartInfo("powershell.exe",
-            "-NoProfile -NonInteractive -ExecutionPolicy Bypass -EncodedCommand " + Encode(skript))
+            "-NoProfile -NonInteractive -ExecutionPolicy Bypass -EncodedCommand " + Encode(script))
         {
             UseShellExecute = false,
             RedirectStandardOutput = true,
             RedirectStandardError = true,
             CreateNoWindow = true,
         };
-        using var p = Process.Start(psi) ?? throw new InvalidOperationException("powershell.exe ließ sich nicht starten.");
-        var aus = p.StandardOutput.ReadToEndAsync(ct);
+        using var p = Process.Start(psi) ?? throw new InvalidOperationException(Loc.Tr("powershell.exe ließ sich nicht starten.", "powershell.exe could not be started."));
+        var output = p.StandardOutput.ReadToEndAsync(ct);
         var err = p.StandardError.ReadToEndAsync(ct);
-        using var zeit = CancellationTokenSource.CreateLinkedTokenSource(ct);
-        zeit.CancelAfter(InstallZeitgrenze);
-        try { await p.WaitForExitAsync(zeit.Token); }
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        timeout.CancelAfter(InstallTimeout);
+        try { await p.WaitForExitAsync(timeout.Token); }
         catch (OperationCanceledException)
         {
             try { p.Kill(true); } catch { }
-            return (-1, "Zeitlimit überschritten");
+            return (-1, Loc.Tr("Zeitlimit überschritten", "time limit exceeded"));
         }
-        return (p.ExitCode, (await aus) + "\n" + (await err));
+        return (p.ExitCode, (await output) + "\n" + (await err));
     }
 }

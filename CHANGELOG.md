@@ -7,6 +7,104 @@ die Versionierung folgt [Semantic Versioning](https://semver.org/lang/de/).
 
 ---
 
+## [1.3.0] - 2026-11-29
+
+Diese Version wertet echte Protokolle eines Umzugs von Windows 10 auf Windows 11 aus:
+Drucker, winget und Taskleiste sagen jetzt genau, was geklappt hat, was fehlt und was
+hilft – statt pauschal „fehlgeschlagen“ oder „wiederhergestellt“. Mit englischer
+Oberfläche sind Protokoll, Fehlermeldungen und Protokolldatei durchgehend englisch.
+Unter der Haube ist der Quelltext komplett englisch benannt und kommentiert.
+**Sicherungen bleiben dabei in beide Richtungen kompatibel:** Was 1.2.8 gesichert hat,
+stellt 1.3.0 wieder her, und umgekehrt.
+
+### Behoben
+
+- **Drucker: Teilerfolg statt „fehlgeschlagen“.** PrintBrm meldet einzelne Drucker
+  oder Treiber, die es nicht zurückschreiben kann, und endet trotzdem mit 0. Das Tool
+  meldete dann die ganze Wiederherstellung als „fehlgeschlagen“ – mit Fortschrittsbalken
+  in der Zeile und nach zwei Fehlern abgeschnitten, obwohl 8 von 12 Druckern zurück
+  waren. Jetzt steht da, wie viele Drucker, Treiber und Anschlüsse zurück sind, welche
+  fehlen und warum, und was hilft: Bei 0x80070bb8 (Druckmonitor unbekannt) gehört der
+  Treiber zu einem Programm mit eigenem Druckanschluss (Fax- oder Mail-Software), das
+  zuerst installiert sein muss. Der Drucker der alten App „OneNote for Windows 10“
+  lässt sich grundsätzlich nicht übertragen und erscheint nur noch als Hinweis. Die
+  PrintBrm-Ausgabe im Protokoll ist ohne Fortschrittsbalken.
+- **winget: ein Programm nicht gleich als Fehler, wenn winget kurz nicht startet.**
+  Mitten in einem Import ließ sich winget für ein Programm nicht starten („Das System
+  kann auf die Datei nicht zugreifen“), das nächste ging wieder – vermutlich
+  aktualisierte sich der App-Installer gerade im Hintergrund. Jetzt wartet das Tool
+  kurz und versucht es noch einmal.
+- **winget: Prüfsummenfehler erklärt.** Bei 0x8A150011 („Installer hash does not
+  match“, z. B. bei Microsoft.Office) steht jetzt dabei, was los ist: Der Hersteller hat
+  die Setup-Datei geändert, der winget-Katalog kennt noch die alte Prüfsumme. Später
+  noch einmal versuchen oder von der Seite des Herstellers installieren.
+- **Taskleiste: ehrlichere Meldungen.** Fehlende Programme wurden zweimal gewarnt (vor
+  und nach dem Neustart des Explorers), danach hieß es „8 Verknüpfungen
+  wiederhergestellt“, obwohl die Taskleiste 2 davon zeigte. Jetzt kommt die Warnung
+  einmal, und die Erfolgsmeldung nennt, wie viele sichtbar sind. Angeheftete
+  Windows-Programme, die es unter Windows 11 nicht mehr gibt – etwa das alte
+  `SnippingTool.exe` –, bekommen einen eigenen Hinweis: Eine Installation hilft da
+  nicht, die neue App muss von Hand angeheftet werden.
+- **Protokolldatei ohne Fortschrittszeilen.** Die Prozentzeilen von robocopy („0%“,
+  „100%“) waren fast die Hälfte der Protokolldatei. Im Fenster erscheinen sie weiter,
+  in der Datei nicht mehr.
+- „1 virtueller Desktop“ bzw. „3 virtuelle Desktops hatten“ statt „3 virtuelle(r)
+  Desktop(s) hatte(n)“.
+- **Englische Oberfläche: „[FEHLER]“ in der Protokolldatei.** In der Übersicht oben in
+  der Protokolldatei stand vor einer fehlgeschlagenen Aktion auch auf Englisch
+  „[FEHLER]“ – jetzt „[ERROR]“.
+- **Desktop-Symbole direkt nach einem Neustart des Explorers.** War die Taskleiste
+  schon wieder da, der Desktop aber noch nicht (nach der Anmeldung oder direkt nach
+  dem Neustart für die Taskleiste), brach das Lesen der Symbole sofort mit „Kein
+  Explorer-Desktop gefunden“ ab. Jetzt wartet das Tool bis zu 20 Sekunden auf den
+  Desktop.
+- **Englische Oberfläche: „[HINWEIS]“ im Protokoll.** Beim Einschalten des
+  detaillierten Logs stand die Zeile auch auf Englisch mit „[HINWEIS]“ davor – jetzt
+  „[NOTE]“.
+- **Englische Oberfläche: Fehlerdetails auf Deutsch.** Scheiterte etwas, stand der
+  Grund auch in einer englischen Protokollzeile auf Deutsch – etwa „Zeitüberschreitung“,
+  „Prüfsumme stimmt nicht“, „Kein Explorer-Desktop gefunden“ oder „Tool läuft unter
+  einem anderen Konto“. Alle diese Texte gibt es jetzt in beiden Sprachen, ebenso die
+  Feldnamen im Absturzbericht. Das Austauschskript der Selbstaktualisierung ist intern
+  englisch kommentiert.
+
+### Intern
+
+- Alle Funktionen tragen englische Namen, alle Kommentare im Quelltext sind englisch.
+  Am Verhalten ändert das nichts: Abgesehen von den Namen ist der Code Zeichen für
+  Zeichen derselbe, Texte der Oberfläche eingeschlossen.
+- Dateien mit deutschem Namen heißen jetzt englisch, samt dem Typ darin – etwa
+  `Services/Taskbar.cs`, `Views/FolderSelectionDialog.cs`, `tests/WingetFake/`,
+  `tools/coverage.py`, `docs/RELEASING.md`. Unverändert bleiben die Ordner- und
+  Dateinamen in einer Sicherung (`Benutzerprofil`, `C-Ordner`, `Design.json`,
+  `Taskleiste.json` …) – ältere Sicherungen lassen sich weiter wiederherstellen.
+- Auch die übrigen deutschen Bezeichner sind englisch: Typen wie `DesignEntry`,
+  `WallpaperSetting` oder `BackupItem`, Eigenschaften, Felder, Konstanten, Enum-Werte,
+  Tupel-Feldnamen, Parameter und lokale Variablen und der Namespace der Prüfhilfen
+  (`DaSiTesting`). Was eine Sicherung
+  als JSON speichert, behält per `[JsonPropertyName]` seine bisherigen Namen
+  (`Rechner`, `Erstellt`, `Symbole`, `Anzeige` …). Eine neue Prüfung liest dazu
+  Sicherungsdateien von 1.2.8 und verlangt, dass sie Zeichen für Zeichen gleich
+  zurückgeschrieben werden. Sicherungen bleiben so in beide Richtungen lesbar: alte
+  mit der neuen Version, neue mit älteren Versionen.
+- Die Entwicklerwerkzeuge melden sich auf Englisch: `build.ps1`, `tools/coverage.py`
+  (Schalter jetzt `--strict`), `tools/write-update-json.py` (`--file`, `--date`) und
+  die Workflows samt Job-Namen (`build`, `firefox-real` …). Der Workflow zum
+  Veröffentlichen heißt in GitHub jetzt *Release*, sein Eingabefeld *Version number*.
+  Die Umschalter der echten Tests heißen `DASI_ONLY` und `DASI_BACKUP`.
+- Die Prüfprogramme melden sich auf Englisch: alle Beschriftungen, Abschnitte und
+  Konsolenzeilen, am Ende `Result: … passed, 0 failed.` Erwartete Meldungen des
+  Programms prüfen sie weiterhin im Wortlaut, deutsch wie englisch.
+- Auch interne Namen, die niemand zu sehen bekommt, sind englisch: das Austauschskript
+  der Selbstaktualisierung (`swap.cmd`), die Kennwörter in den erzeugten
+  PowerShell-Skripten (`DASI-INSTALLED` …) und die Endungen von Zwischendateien.
+- **Ausführlichere Veröffentlichungen.** Auf der Seite einer Veröffentlichung steht
+  jetzt der ganze Abschnitt aus diesem CHANGELOG, dazu der Download mit Prüfsumme;
+  bisher war dort nur der Titel des Pull Requests zu sehen. `tools/release-notes.py`
+  baut den Text, der Release-Workflow bricht ab, wenn der Abschnitt fehlt.
+
+---
+
 ## [1.2.8] - 2026-11-27
 
 ### Neu
@@ -852,6 +950,7 @@ PowerShell/WPF-Skripts als native C#-Anwendung mit Avalonia.
 
 ---
 
+[1.3.0]: https://github.com/Tinnitus97/Windows.DaSi.Tool/releases/tag/1.3.0
 [1.2.8]: https://github.com/Tinnitus97/Windows.DaSi.Tool/releases/tag/1.2.8
 [1.2.7]: https://github.com/Tinnitus97/Windows.DaSi.Tool/releases/tag/1.2.7
 [1.2.6]: https://github.com/Tinnitus97/Windows.DaSi.Tool/releases/tag/1.2.6

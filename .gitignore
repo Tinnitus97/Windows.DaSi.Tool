@@ -1,4 +1,4 @@
-# Build-Ausgaben
+# Build output
 bin/
 obj/
 publish/
@@ -9,12 +9,17 @@ publish/
 .idea/
 *.suo
 
-# Signaturzertifikate niemals einchecken
+# Never commit signing certificates
 *.pfx
 *.snk
 
-# Sonstiges
+# Miscellaneous
 *.log
 
-# Abdeckungsberichte der Pruefungen (coverlet)
-abdeckung/
+# Coverage reports of the tests (coverlet)
+coverage/
+
+# Python bytecode
+__pycache__/
+# Written by tools/release-notes.py in the workflows
+release-notes.md

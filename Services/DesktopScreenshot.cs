@@ -10,8 +10,8 @@ using Microsoft.Win32;
 namespace WindowsDaSiTool.Services;
 
 /// <summary>
-/// Ein Bildschirmfoto als rohe Bildpunkte (B, G, R, A; Zeilen von oben) -
-/// der ganze virtuelle Bildschirm, dazu die Flaechen der einzelnen Monitore.
+/// A screenshot as raw pixels (B, G, R, A; rows top-down) - the whole
+/// virtual screen, plus the areas of the individual monitors.
 /// </summary>
 public sealed record ScreenCapture(int Left, int Top, int Width, int Height, IReadOnlyList<MonitorArea> Areas, byte[] Bgra)
 {
@@ -19,98 +19,98 @@ public sealed record ScreenCapture(int Left, int Top, int Width, int Height, IRe
 }
 
 /// <summary>
-/// Ein Monitor, in Bildpunkten des virtuellen Bildschirms (kann links oder
-/// oberhalb des Hauptbildschirms liegen, dann sind Left/Top negativ).
+/// A monitor, in pixels of the virtual screen (it can sit left of or above
+/// the primary screen; then Left/Top are negative).
 /// </summary>
-/// <param name="Device">Windows-Geraetename, z. B. "\\.\DISPLAY2".</param>
+/// <param name="Device">Windows device name, e.g. "\\.\DISPLAY2".</param>
 public sealed record MonitorArea(int Left, int Top, int Width, int Height, bool Primary, string Device);
 
-/// <summary>Ein Monitor und der Name seines Bildes.</summary>
+/// <summary>A monitor and the name of its image.</summary>
 public sealed record MonitorImage(MonitorArea Area, int Number, string FileName);
 
-/// <summary>Der an diesem Bildschirm angemeldete Benutzer.</summary>
-/// <param name="Sid">Seine Sicherheitskennung - fuer seinen Zweig der Registry (HKEY_USERS\&lt;SID&gt;).</param>
+/// <summary>The user signed in at this screen.</summary>
+/// <param name="Sid">The user's security ID - for the user's registry key (HKEY_USERS\&lt;SID&gt;).</param>
 public sealed record InteractiveUser(string Name, string? ProfilePath, string? Sid = null);
 
 /// <summary>
-/// Fotografiert den Desktop, damit sich nach einer Neuinstallation nachsehen
-/// laesst, wo welche Symbole lagen.
+/// Takes a picture of the desktop, so after a fresh install the user can
+/// look up which icons were where.
 ///
-/// Drei Dinge, an denen ein schlichtes "Bildschirm kopieren" scheitern wuerde:
+/// Three things a plain "copy the screen" would fail on:
 ///
-/// 1. MEHRERE MONITORE. Aufgenommen wird der ganze virtuelle Bildschirm in
-///    einem Zug - alle Monitore zeigen denselben Moment. Gespeichert wird
-///    daraus ein Bild PRO MONITOR, genau auf dessen Flaeche zugeschnitten.
-///    Ein Gesamtbild hatte bei unterschiedlich grossen Monitoren schwarze
-///    Flaechen, wo kein Monitor ist, und war zum Nachsehen unhandlich.
+/// 1. SEVERAL MONITORS. The whole virtual screen is captured in one go -
+///    all monitors show the same moment. From that, one image PER MONITOR
+///    is saved, cropped exactly to its area. A single combined image had
+///    black areas where there is no monitor when the monitors differed in
+///    size, and was awkward to look at.
 ///
-/// 2. SKALIERUNG. Ist ein Monitor auf 150 % gestellt, liefert Windows einem
-///    nicht DPI-bewussten Thread verkleinerte Masse: Das Foto waere unscharf
-///    oder abgeschnitten. Fuer die Aufnahme wird der Thread deshalb
-///    ausdruecklich auf "pro Monitor" gestellt und danach zurueckgesetzt.
+/// 2. SCALING. If a monitor is set to 150 %, Windows hands a thread that is
+///    not DPI-aware scaled-down measurements: the picture would be blurry or
+///    cropped. So for the capture, the thread is explicitly set to "per
+///    monitor" and reset afterwards.
 ///
-/// 3. FENSTER DAVOR. Ohne Weiteres zeigte das Foto vor allem das Tool selbst.
-///    Die Programmfenster werden kurz beiseitegelegt und danach genau so
-///    zurueckgeholt, wie sie waren - siehe HideWindows/RestoreWindows.
+/// 3. WINDOWS IN FRONT. Left alone, the picture would mostly show the tool
+///    itself. The program windows are moved out of the way briefly and
+///    brought back exactly as they were - see HideWindows/RestoreWindows.
 /// </summary>
 public static class DesktopScreenshot
 {
-    /// <summary>Unterordner im Backup-Ziel.</summary>
+    /// <summary>Subfolder in the backup target.</summary>
     public const string FolderName = "Desktop-Screenshot";
 
     /// <summary>
-    /// Fruehere Fassung: alle Monitore in einem Bild. Wird beim Wiederherstellen
-    /// noch gezeigt, wenn eine Sicherung nur dieses enthaelt.
+    /// Earlier version: all monitors in one image. Still shown on restore if a
+    /// backup contains only that one.
     /// </summary>
     public const string LegacyFileName = "Desktop.png";
 
-    /// <summary>Anfang der Bildnamen: "Bildschirm-1.png", "Bildschirm-2.png" ...</summary>
+    /// <summary>Start of the image names: "Bildschirm-1.png", "Bildschirm-2.png" ...</summary>
     public const string FilePrefix = "Bildschirm-";
 
-    // ------------------------------------------------------------ Ein Bild pro Monitor
+    // ------------------------------------------------------------ One image per monitor
 
     /// <summary>
-    /// Nummer und Dateiname je Monitor, nach Nummer sortiert.
+    /// Number and file name per monitor, sorted by number.
     ///
-    /// Die Nummer ist die von Windows ("\\.\DISPLAY2" -> 2) - meist dieselbe,
-    /// die "Identifizieren" in den Anzeigeeinstellungen zeigt. Fehlt sie oder
-    /// kommt sie doppelt vor, wird gezaehlt: Hauptbildschirm zuerst, dann von
-    /// links nach rechts. Bei mehreren Monitoren traegt das Bild des
-    /// Hauptbildschirms das im Namen.
+    /// The number is Windows' own ("\\.\DISPLAY2" -> 2) - usually the same one
+    /// "Identify" shows in the display settings. If it is missing or appears
+    /// twice, the monitors are counted: primary screen first, then left to
+    /// right. With several monitors, the primary screen's image says so in its
+    /// name.
     /// </summary>
     public static IReadOnlyList<MonitorImage> PlanImages(IReadOnlyList<MonitorArea> areas)
     {
-        var nummern = areas.Select(a => DisplayNumber(a.Device)).ToList();
-        bool windowsNummern = nummern.All(n => n > 0) && nummern.Distinct().Count() == nummern.Count;
+        var numbers = areas.Select(a => DisplayNumber(a.Device)).ToList();
+        bool windowsNumbers = numbers.All(n => n > 0) && numbers.Distinct().Count() == numbers.Count;
 
-        var reihe = windowsNummern
-            ? areas.Select((a, i) => (a, nr: nummern[i])).ToList()
+        var rowOrder = windowsNumbers
+            ? areas.Select((a, i) => (a, num: numbers[i])).ToList()
             : areas.OrderByDescending(a => a.Primary).ThenBy(a => a.Left).ThenBy(a => a.Top)
-                   .Select((a, i) => (a, nr: i + 1)).ToList();
+                   .Select((a, i) => (a, num: i + 1)).ToList();
 
-        bool mehrere = areas.Count > 1;
-        return reihe.OrderBy(x => x.nr)
-            .Select(x => new MonitorImage(x.a, x.nr,
-                FilePrefix + x.nr.ToString(System.Globalization.CultureInfo.InvariantCulture)
-                + (mehrere && x.a.Primary ? "-Hauptbildschirm" : "") + ".png"))
+        bool several = areas.Count > 1;
+        return rowOrder.OrderBy(x => x.num)
+            .Select(x => new MonitorImage(x.a, x.num,
+                FilePrefix + x.num.ToString(System.Globalization.CultureInfo.InvariantCulture)
+                + (several && x.a.Primary ? "-Hauptbildschirm" : "") + ".png"))
             .ToList();
     }
 
-    /// <summary>"\\.\DISPLAY2" -> 2; 0, wenn keine Nummer darin steht.</summary>
+    /// <summary>"\\.\DISPLAY2" -> 2; 0 if it contains no number.</summary>
     public static int DisplayNumber(string? device)
     {
         if (string.IsNullOrEmpty(device)) return 0;
-        int ende = device.Length;
-        while (ende > 0 && char.IsAsciiDigit(device[ende - 1])) ende--;
-        return ende < device.Length
-               && int.TryParse(device.AsSpan(ende), System.Globalization.NumberStyles.None,
+        int end = device.Length;
+        while (end > 0 && char.IsAsciiDigit(device[end - 1])) end--;
+        return end < device.Length
+               && int.TryParse(device.AsSpan(end), System.Globalization.NumberStyles.None,
                                System.Globalization.CultureInfo.InvariantCulture, out var n)
             ? n : 0;
     }
 
     /// <summary>
-    /// Schneidet ein Rechteck aus einem BGRA-Bild. Was ueber den Rand ragt,
-    /// faellt weg; liegt nichts im Bild, ist das Ergebnis leer (0 x 0).
+    /// Crops a rectangle out of a BGRA image. Whatever sticks out over the edge
+    /// is dropped; if nothing lies inside the image, the result is empty (0 x 0).
     /// </summary>
     public static byte[] Crop(ReadOnlySpan<byte> bgra, int width, int height,
                               int x, int y, int w, int h, out int outWidth, out int outHeight)
@@ -119,28 +119,28 @@ public static class DesktopScreenshot
         int x1 = Math.Min(width, x + w), y1 = Math.Min(height, y + h);
         outWidth = Math.Max(0, x1 - x0);
         outHeight = Math.Max(0, y1 - y0);
-        var ziel = new byte[(long)outWidth * outHeight * 4];
-        int zeile = outWidth * 4;
+        var target = new byte[(long)outWidth * outHeight * 4];
+        int line = outWidth * 4;
         for (int r = 0; r < outHeight; r++)
-            bgra.Slice(((y0 + r) * width + x0) * 4, zeile).CopyTo(ziel.AsSpan(r * zeile, zeile));
-        return ziel;
+            bgra.Slice(((y0 + r) * width + x0) * 4, line).CopyTo(target.AsSpan(r * line, line));
+        return target;
     }
 
     /// <summary>
-    /// Die Bilder eines gesicherten Desktop-Screenshots, in Nummernfolge.
-    /// Enthaelt der Ordner nur das fruehere Gesamtbild, ist es das.
+    /// The images of a backed-up desktop screenshot, in number order. If the
+    /// folder holds only the earlier combined image, it is that one.
     /// </summary>
     public static IReadOnlyList<string> FindImages(string folder)
     {
         if (!System.IO.Directory.Exists(folder)) return Array.Empty<string>();
-        var bilder = System.IO.Directory.GetFiles(folder, FilePrefix + "*.png")
-            .Select(p => (p, nr: LeadingNumber(System.IO.Path.GetFileName(p)[FilePrefix.Length..])))
-            .Where(x => x.nr > 0)
-            .OrderBy(x => x.nr).ThenBy(x => x.p, StringComparer.OrdinalIgnoreCase)
+        var images = System.IO.Directory.GetFiles(folder, FilePrefix + "*.png")
+            .Select(p => (p, num: LeadingNumber(System.IO.Path.GetFileName(p)[FilePrefix.Length..])))
+            .Where(x => x.num > 0)
+            .OrderBy(x => x.num).ThenBy(x => x.p, StringComparer.OrdinalIgnoreCase)
             .Select(x => x.p).ToList();
-        if (bilder.Count > 0) return bilder;
-        var alt = System.IO.Path.Combine(folder, LegacyFileName);
-        return System.IO.File.Exists(alt) ? new[] { alt } : Array.Empty<string>();
+        if (images.Count > 0) return images;
+        var old = System.IO.Path.Combine(folder, LegacyFileName);
+        return System.IO.File.Exists(old) ? new[] { old } : Array.Empty<string>();
     }
 
     private static int LeadingNumber(string s)
@@ -151,32 +151,32 @@ public static class DesktopScreenshot
                                      System.Globalization.CultureInfo.InvariantCulture, out var n) ? n : 0;
     }
 
-    // ------------------------------------------------------------ Aufnahme
+    // ------------------------------------------------------------ Capture
 
-    /// <summary>Nimmt alle Monitore in einem Zug auf und merkt sich ihre Flaechen.</summary>
+    /// <summary>Captures all monitors in one go and remembers their areas.</summary>
     [SupportedOSPlatform("windows")]
     public static ScreenCapture CaptureVirtualScreen()
     {
-        var vorher = IntPtr.Zero;
-        try { vorher = SetThreadDpiAwarenessContext(DpiAwarenessPerMonitorV2); }
-        catch (EntryPointNotFoundException) { /* aelteres Windows: Manifest muss reichen */ }
+        var before = IntPtr.Zero;
+        try { before = SetThreadDpiAwarenessContext(DpiAwarenessPerMonitorV2); }
+        catch (EntryPointNotFoundException) { /* older Windows: the manifest has to do */ }
 
         try
         {
             int left = GetSystemMetrics(SM_XVIRTUALSCREEN), top = GetSystemMetrics(SM_YVIRTUALSCREEN);
             int width = GetSystemMetrics(SM_CXVIRTUALSCREEN), height = GetSystemMetrics(SM_CYVIRTUALSCREEN);
             if (width <= 0 || height <= 0)
-                throw new InvalidOperationException("Windows meldet keinen Bildschirm (kein angemeldeter Desktop?).");
+                throw new InvalidOperationException(Loc.Tr("Windows meldet keinen Bildschirm (kein angemeldeter Desktop?).", "Windows reports no screen (no signed-in desktop?)."));
 
-            // Im selben DPI-Zustand wie die Aufnahme - sonst passten die
-            // Flaechen bei skalierten Monitoren nicht zu den Bildpunkten.
-            var monitore = EnumMonitors();
-            if (monitore.Count == 0)
-                monitore.Add(new MonitorArea(left, top, width, height, true, ""));
+            // In the same DPI state as the capture - otherwise the areas would not
+            // match the pixels on scaled monitors.
+            var monitors = EnumMonitors();
+            if (monitors.Count == 0)
+                monitors.Add(new MonitorArea(left, top, width, height, true, ""));
 
             var screenDc = GetDC(IntPtr.Zero);
-            if (screenDc == IntPtr.Zero) throw new InvalidOperationException("Kein Zugriff auf den Bildschirm.");
-            var memDc = IntPtr.Zero; var bitmap = IntPtr.Zero; var alt = IntPtr.Zero;
+            if (screenDc == IntPtr.Zero) throw new InvalidOperationException(Loc.Tr("Kein Zugriff auf den Bildschirm.", "No access to the screen."));
+            var memDc = IntPtr.Zero; var bitmap = IntPtr.Zero; var old = IntPtr.Zero;
             try
             {
                 memDc = CreateCompatibleDC(screenDc);
@@ -186,7 +186,7 @@ public static class DesktopScreenshot
                     {
                         biSize = (uint)Marshal.SizeOf<BITMAPINFOHEADER>(),
                         biWidth = width,
-                        biHeight = -height,        // negativ = Zeilen von oben nach unten
+                        biHeight = -height,        // negative = rows top-down
                         biPlanes = 1,
                         biBitCount = 32,
                         biCompression = 0          // BI_RGB
@@ -194,20 +194,20 @@ public static class DesktopScreenshot
                 };
                 bitmap = CreateDIBSection(memDc, ref info, 0, out var bits, IntPtr.Zero, 0);
                 if (bitmap == IntPtr.Zero || bits == IntPtr.Zero)
-                    throw new InvalidOperationException($"Speicher fuer {width} x {height} Bildpunkte nicht verfuegbar.");
-                alt = SelectObject(memDc, bitmap);
+                    throw new InvalidOperationException(Loc.Tr($"Speicher für {width} x {height} Bildpunkte nicht verfügbar.", $"Memory for {width} x {height} pixels not available."));
+                old = SelectObject(memDc, bitmap);
 
-                // CAPTUREBLT nimmt auch halbdurchsichtige Fenster mit (Taskleiste).
+                // CAPTUREBLT includes semi-transparent windows as well (taskbar).
                 if (!BitBlt(memDc, 0, 0, width, height, screenDc, left, top, SRCCOPY | CAPTUREBLT))
-                    throw new InvalidOperationException($"Bildschirm konnte nicht gelesen werden (Win32-Fehler {Marshal.GetLastWin32Error()}).");
+                    throw new InvalidOperationException(Loc.Tr($"Bildschirm konnte nicht gelesen werden (Win32-Fehler {Marshal.GetLastWin32Error()}).", $"The screen could not be read (Win32 error {Marshal.GetLastWin32Error()})."));
 
                 var pixel = new byte[(long)width * height * 4];
                 Marshal.Copy(bits, pixel, 0, pixel.Length);
-                return new ScreenCapture(left, top, width, height, monitore, pixel);
+                return new ScreenCapture(left, top, width, height, monitors, pixel);
             }
             finally
             {
-                if (alt != IntPtr.Zero) SelectObject(memDc, alt);
+                if (old != IntPtr.Zero) SelectObject(memDc, old);
                 if (bitmap != IntPtr.Zero) DeleteObject(bitmap);
                 if (memDc != IntPtr.Zero) DeleteDC(memDc);
                 ReleaseDC(IntPtr.Zero, screenDc);
@@ -215,28 +215,28 @@ public static class DesktopScreenshot
         }
         finally
         {
-            if (vorher != IntPtr.Zero)
+            if (before != IntPtr.Zero)
             {
-                try { SetThreadDpiAwarenessContext(vorher); } catch { /* egal */ }
+                try { SetThreadDpiAwarenessContext(before); } catch { /* does not matter */ }
             }
         }
     }
 
     /// <summary>
-    /// Das Desktop-Fenster selbst (Progman, mit Hintergrund) - per
-    /// PrintWindow, also auch dann, wenn Fenster darueber liegen. null, wenn
-    /// es das Fenster nicht gibt oder es sich nicht abbilden laesst.
+    /// The desktop window itself (Progman, with the wallpaper) - via
+    /// PrintWindow, so even when windows lie on top of it. null if the window
+    /// does not exist or cannot be captured.
     /// </summary>
     [SupportedOSPlatform("windows")]
     public static byte[]? CaptureDesktopWindow()
     {
         var h = FindWindowW("Progman", null);
         if (h == IntPtr.Zero || !GetWindowRect(h, out var r)) return null;
-        int w = r.Right - r.Left, hoehe = r.Bottom - r.Top;
-        if (w <= 0 || hoehe <= 0) return null;
+        int w = r.Right - r.Left, height = r.Bottom - r.Top;
+        if (w <= 0 || height <= 0) return null;
         var screenDc = GetDC(IntPtr.Zero);
         if (screenDc == IntPtr.Zero) return null;
-        var memDc = IntPtr.Zero; var bitmap = IntPtr.Zero; var alt = IntPtr.Zero;
+        var memDc = IntPtr.Zero; var bitmap = IntPtr.Zero; var old = IntPtr.Zero;
         try
         {
             memDc = CreateCompatibleDC(screenDc);
@@ -245,63 +245,63 @@ public static class DesktopScreenshot
                 bmiHeader = new BITMAPINFOHEADER
                 {
                     biSize = (uint)Marshal.SizeOf<BITMAPINFOHEADER>(),
-                    biWidth = w, biHeight = -hoehe, biPlanes = 1, biBitCount = 32, biCompression = 0
+                    biWidth = w, biHeight = -height, biPlanes = 1, biBitCount = 32, biCompression = 0
                 }
             };
             bitmap = CreateDIBSection(memDc, ref info, 0, out var bits, IntPtr.Zero, 0);
             if (bitmap == IntPtr.Zero || bits == IntPtr.Zero) return null;
-            alt = SelectObject(memDc, bitmap);
+            old = SelectObject(memDc, bitmap);
             if (!PrintWindow(h, memDc, 2 /* PW_RENDERFULLCONTENT */)) return null;
-            var pixel = new byte[(long)w * hoehe * 4];
+            var pixel = new byte[(long)w * height * 4];
             Marshal.Copy(bits, pixel, 0, pixel.Length);
             return pixel;
         }
         catch { return null; }
         finally
         {
-            if (alt != IntPtr.Zero) SelectObject(memDc, alt);
+            if (old != IntPtr.Zero) SelectObject(memDc, old);
             if (bitmap != IntPtr.Zero) DeleteObject(bitmap);
             if (memDc != IntPtr.Zero) DeleteDC(memDc);
             ReleaseDC(IntPtr.Zero, screenDc);
         }
     }
 
-    /// <summary>Anteil der Bildpunkte (Stichprobe), die ungefaehr diese Farbe haben.</summary>
-    public static double ColorShare(ReadOnlySpan<byte> bgra, (byte R, byte G, byte B) f, int toleranz = 24)
+    /// <summary>Share of the pixels (sampled) that have roughly this color.</summary>
+    public static double ColorShare(ReadOnlySpan<byte> bgra, (byte R, byte G, byte B) f, int tolerance = 24)
     {
-        int pixel = bgra.Length / 4, schritt = Math.Max(1, pixel / 20000), treffer = 0, gesamt = 0;
-        for (int i = 0; i < pixel; i += schritt)
+        int pixel = bgra.Length / 4, step = Math.Max(1, pixel / 20000), matches = 0, overall = 0;
+        for (int i = 0; i < pixel; i += step)
         {
             int o = i * 4;
-            gesamt++;
-            if (Math.Abs(bgra[o] - f.B) <= toleranz && Math.Abs(bgra[o + 1] - f.G) <= toleranz && Math.Abs(bgra[o + 2] - f.R) <= toleranz)
-                treffer++;
+            overall++;
+            if (Math.Abs(bgra[o] - f.B) <= tolerance && Math.Abs(bgra[o + 1] - f.G) <= tolerance && Math.Abs(bgra[o + 2] - f.R) <= tolerance)
+                matches++;
         }
-        return gesamt == 0 ? 0 : (double)treffer / gesamt;
+        return overall == 0 ? 0 : (double)matches / overall;
     }
 
-    /// <summary>Die haeufigste Farbe (auf 16 Stufen je Kanal gerundet) und ihr Anteil, z. B. ("#6666DD", 0.98).</summary>
-    public static (string Farbe, double Anteil) MostCommonColor(ReadOnlySpan<byte> bgra)
+    /// <summary>The most common color (rounded to 16 levels per channel) and its share, e.g. ("#6666DD", 0.98).</summary>
+    public static (string Color, double Share) MostCommonColor(ReadOnlySpan<byte> bgra)
     {
-        int pixel = bgra.Length / 4, schritt = Math.Max(1, pixel / 20000), gesamt = 0;
-        var zaehler = new Dictionary<int, int>();
-        for (int i = 0; i < pixel; i += schritt)
+        int pixel = bgra.Length / 4, step = Math.Max(1, pixel / 20000), overall = 0;
+        var counter = new Dictionary<int, int>();
+        for (int i = 0; i < pixel; i += step)
         {
             int o = i * 4;
             int k = ((bgra[o + 2] >> 4) << 8) | ((bgra[o + 1] >> 4) << 4) | (bgra[o] >> 4);
-            zaehler[k] = zaehler.GetValueOrDefault(k) + 1;
-            gesamt++;
+            counter[k] = counter.GetValueOrDefault(k) + 1;
+            overall++;
         }
-        if (gesamt == 0) return ("-", 0);
-        var top = zaehler.OrderByDescending(x => x.Value).First();
-        return ($"#{((top.Key >> 8) & 0xF) * 17:X2}{((top.Key >> 4) & 0xF) * 17:X2}{(top.Key & 0xF) * 17:X2}", (double)top.Value / gesamt);
+        if (overall == 0) return ("-", 0);
+        var top = counter.OrderByDescending(x => x.Value).First();
+        return ($"#{((top.Key >> 8) & 0xF) * 17:X2}{((top.Key >> 4) & 0xF) * 17:X2}{(top.Key & 0xF) * 17:X2}", (double)top.Value / overall);
     }
 
-    /// <summary>Alle Monitore mit Flaeche, Hauptbildschirm-Kennung und Geraetenamen.</summary>
+    /// <summary>All monitors with area, primary-screen flag and device name.</summary>
     [SupportedOSPlatform("windows")]
     private static List<MonitorArea> EnumMonitors()
     {
-        var liste = new List<MonitorArea>();
+        var list = new List<MonitorArea>();
         EnumDisplayMonitors(IntPtr.Zero, IntPtr.Zero, (IntPtr h, IntPtr _, ref RECT __, IntPtr ___) =>
         {
             var info = new MONITORINFOEX { cbSize = Marshal.SizeOf<MONITORINFOEX>() };
@@ -309,25 +309,25 @@ public static class DesktopScreenshot
             {
                 var r = info.rcMonitor;
                 if (r.Right > r.Left && r.Bottom > r.Top)
-                    liste.Add(new MonitorArea(r.Left, r.Top, r.Right - r.Left, r.Bottom - r.Top,
+                    list.Add(new MonitorArea(r.Left, r.Top, r.Right - r.Left, r.Bottom - r.Top,
                                               (info.dwFlags & MONITORINFOF_PRIMARY) != 0, info.szDevice ?? ""));
             }
             return true;
         }, IntPtr.Zero);
-        return liste;
+        return list;
     }
 
     /// <summary>
-    /// true, wenn das Bild durchgehend schwarz ist - so sieht es aus, wenn der
-    /// Bildschirm gesperrt ist oder gerade eine UAC-Abfrage den Desktop belegt.
-    /// Geprueft wird eine Stichprobe, nicht jeder Bildpunkt.
+    /// true if the image is black throughout - which is what it looks like when
+    /// the screen is locked or a UAC prompt holds the desktop. A sample is
+    /// checked, not every pixel.
     /// </summary>
     public static bool IsBlank(ReadOnlySpan<byte> bgra)
     {
         int pixel = bgra.Length / 4;
         if (pixel == 0) return true;
-        int schritt = Math.Max(1, pixel / 4000);
-        for (int i = 0; i < pixel; i += schritt)
+        int step = Math.Max(1, pixel / 4000);
+        for (int i = 0; i < pixel; i += step)
         {
             int o = i * 4;
             if (bgra[o] > 8 || bgra[o + 1] > 8 || bgra[o + 2] > 8) return false;
@@ -335,17 +335,17 @@ public static class DesktopScreenshot
         return true;
     }
 
-    // ------------------------------------------------------------ Fenster beiseite
+    // ------------------------------------------------------------ Windows out of the way
 
-    /// <summary>Was sich ueber ein Fenster sagen laesst, ohne es anzufassen.</summary>
+    /// <summary>What can be said about a window without touching it.</summary>
     public sealed record WindowInfo(
         string ClassName, bool Visible, bool Minimized, bool Cloaked,
         bool HasOwner, bool ToolWindow, bool AppWindow, int Width, int Height);
 
-    /// <summary>Die beiseitegelegten Fenster, von oben nach unten, und welches aktiv war.</summary>
+    /// <summary>The windows moved out of the way, top to bottom, and which one was active.</summary>
     public sealed record HiddenWindows(IReadOnlyList<IntPtr> TopToBottom, IntPtr Foreground);
 
-    /// <summary>Fenster der Windows-Oberflaeche selbst - die gehoeren zum Desktop.</summary>
+    /// <summary>Windows of the Windows shell itself - they belong to the desktop.</summary>
     private static readonly HashSet<string> ShellClasses = new(StringComparer.OrdinalIgnoreCase)
     {
         "Progman", "WorkerW", "Shell_TrayWnd", "Shell_SecondaryTrayWnd",
@@ -353,13 +353,13 @@ public static class DesktopScreenshot
     };
 
     /// <summary>
-    /// Soll dieses Fenster fuer das Foto beiseite? Dieselbe Auswahl, die Windows
-    /// fuer Alt+Tab trifft: sichtbare, nicht minimierte Programmfenster.
-    /// Bewusst NICHT dabei:
-    ///  - Fenster anderer virtueller Desktops (Windows "verhuellt" sie, cloaked),
-    ///  - untergeordnete Fenster (Dialoge, Paletten) - sie folgen ihrem Hauptfenster,
-    ///  - Werkzeugfenster ohne eigenen Taskleisten-Eintrag (Tray-Menues u. a.),
-    ///  - Desktop und Taskleiste selbst.
+    /// Should this window be moved out of the way for the picture? The same
+    /// selection Windows makes for Alt+Tab: visible program windows that are not
+    /// minimized. Deliberately NOT included:
+    ///  - windows of other virtual desktops (Windows "cloaks" them),
+    ///  - owned windows (dialogs, palettes) - they follow their main window,
+    ///  - tool windows without a taskbar entry of their own (tray menus etc.),
+    ///  - the desktop and the taskbar themselves.
     /// </summary>
     public static bool ShouldHide(WindowInfo w)
     {
@@ -372,67 +372,68 @@ public static class DesktopScreenshot
     }
 
     /// <summary>
-    /// Legt alle Programmfenster beiseite (minimiert) und merkt sich Reihenfolge
-    /// und aktives Fenster.
+    /// Moves all program windows out of the way (minimized) and remembers their
+    /// order and the active window.
     ///
-    /// Frueher: "Desktop anzeigen" (Win+D) und danach erneut. Das ist ein
-    /// Umschalter - aendert sich zwischendurch der Fokus, holt der zweite Aufruf
-    /// die Fenster nicht zurueck, sondern blendet erneut aus. Hier wird genau
-    /// das zurueckgeholt, was vorher beiseitegelegt wurde.
+    /// This used to be "Show desktop" (Win+D) and then once more. That is a
+    /// toggle - if the focus changes in between, the second call does not bring
+    /// the windows back but hides them again. Here exactly what was moved out of
+    /// the way is brought back.
     /// </summary>
     [SupportedOSPlatform("windows")]
     public static HiddenWindows HideWindows()
     {
-        var vordergrund = GetForegroundWindow();
-        var liste = new List<IntPtr>();
-        // EnumWindows liefert die Fenster von oben nach unten.
+        var foreground = GetForegroundWindow();
+        var list = new List<IntPtr>();
+        // EnumWindows returns the windows top to bottom.
         EnumWindows((h, _) =>
         {
-            try { if (ShouldHide(Describe(h)) && !IsHungAppWindow(h)) liste.Add(h); }
-            catch { /* ein seltsames Fenster darf die Aufnahme nicht verhindern */ }
+            try { if (ShouldHide(Describe(h)) && !IsHungAppWindow(h)) list.Add(h); }
+            catch { /* one odd window must not prevent the capture */ }
             return true;
         }, IntPtr.Zero);
 
-        // Asynchron: Ein haengendes Programm darf das Tool nicht mit anhalten.
-        foreach (var h in liste) ShowWindowAsync(h, SW_MINIMIZE);
-        return new HiddenWindows(liste, vordergrund);
+        // Asynchronous: a hung program must not stall the tool as well.
+        foreach (var h in list) ShowWindowAsync(h, SW_MINIMIZE);
+        return new HiddenWindows(list, foreground);
     }
 
     /// <summary>
-    /// Holt die Fenster zurueck: maximierte wieder maximiert, in der alten
-    /// Stapelreihenfolge, und das vorher aktive Fenster wieder im Vordergrund.
+    /// Brings the windows back: maximized ones maximized again, in the old
+    /// stacking order, and the previously active window in the foreground
+    /// again.
     /// </summary>
     [SupportedOSPlatform("windows")]
-    public static void RestoreWindows(HiddenWindows versteckt)
+    public static void RestoreWindows(HiddenWindows hidden)
     {
-        var fenster = versteckt.TopToBottom;
+        var window = hidden.TopToBottom;
 
-        // 1. Aufdecken, von unten nach oben. SW_RESTORE stellt ein Fenster so
-        //    wieder her, wie es vor dem Minimieren war - maximiert bleibt maximiert.
-        for (int i = fenster.Count - 1; i >= 0; i--)
-            if (IsWindow(fenster[i]) && IsIconic(fenster[i])) ShowWindowAsync(fenster[i], SW_RESTORE);
+        // 1. Uncover, bottom to top. SW_RESTORE restores a window to how it was
+        //    before minimizing - maximized stays maximized.
+        for (int i = window.Count - 1; i >= 0; i--)
+            if (IsWindow(window[i]) && IsIconic(window[i])) ShowWindowAsync(window[i], SW_RESTORE);
 
-        // Die Aufrufe oben laufen in den Programmen selbst, jedes in seinem
-        // Tempo. Kurz warten, sonst kaeme Schritt 2 dem Aufdecken zuvor.
-        var uhr = System.Diagnostics.Stopwatch.StartNew();
-        while (uhr.ElapsedMilliseconds < 3000 && fenster.Any(h => IsWindow(h) && IsIconic(h) && !IsHungAppWindow(h)))
+        // The calls above run inside the programs themselves, each at its own
+        // pace. Wait briefly, otherwise step 2 would come before the uncovering.
+        var clock = System.Diagnostics.Stopwatch.StartNew();
+        while (clock.ElapsedMilliseconds < 3000 && window.Any(h => IsWindow(h) && IsIconic(h) && !IsHungAppWindow(h)))
             Thread.Sleep(50);
 
-        // 2. Stapelreihenfolge wiederherstellen: von unten nach oben jeweils
-        //    nach oben legen - am Ende liegt das oberste wieder oben. Auf einem
-        //    eigenen Thread mit Zeitlimit, falls ein Programm nicht antwortet.
+        // 2. Restore the stacking order: bring each one to the top, bottom to
+        //    top - in the end the topmost one is on top again. On a thread of its
+        //    own with a time limit, in case a program does not respond.
         var t = new Thread(() =>
         {
-            for (int i = fenster.Count - 1; i >= 0; i--)
+            for (int i = window.Count - 1; i >= 0; i--)
             {
-                var h = fenster[i];
+                var h = window[i];
                 if (!IsWindow(h) || IsHungAppWindow(h)) continue;
                 SetWindowPos(h, HWND_TOP, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
             }
-            // 3. Das vorher aktive Fenster wieder aktiv.
-            if (versteckt.Foreground != IntPtr.Zero && IsWindow(versteckt.Foreground))
-                SetForegroundWindow(versteckt.Foreground);
-        }) { IsBackground = true, Name = "FensterZurueck" };
+            // 3. Make the previously active window active again.
+            if (hidden.Foreground != IntPtr.Zero && IsWindow(hidden.Foreground))
+                SetForegroundWindow(hidden.Foreground);
+        }) { IsBackground = true, Name = "RestoreWindows" };
         t.Start();
         t.Join(10_000);
     }
@@ -440,34 +441,33 @@ public static class DesktopScreenshot
     [SupportedOSPlatform("windows")]
     private static WindowInfo Describe(IntPtr h)
     {
-        var klasse = new System.Text.StringBuilder(256);
-        GetClassName(h, klasse, klasse.Capacity);
+        var className = new System.Text.StringBuilder(256);
+        GetClassName(h, className, className.Capacity);
         long ex = GetWindowLongPtr(h, GWL_EXSTYLE).ToInt64();
-        bool verhuellt = DwmGetWindowAttribute(h, DWMWA_CLOAKED, out int cloaked, sizeof(int)) == 0 && cloaked != 0;
+        bool isCloaked = DwmGetWindowAttribute(h, DWMWA_CLOAKED, out int cloaked, sizeof(int)) == 0 && cloaked != 0;
         GetWindowRect(h, out var r);
         return new WindowInfo(
-            klasse.ToString(), IsWindowVisible(h), IsIconic(h), verhuellt,
+            className.ToString(), IsWindowVisible(h), IsIconic(h), isCloaked,
             GetWindow(h, GW_OWNER) != IntPtr.Zero,
             (ex & WS_EX_TOOLWINDOW) != 0, (ex & WS_EX_APPWINDOW) != 0,
             r.Right - r.Left, r.Bottom - r.Top);
     }
 
-    /// <summary>Fuer die Pruefungen: Ist das Fenster gerade minimiert / maximiert?</summary>
+    /// <summary>For the tests: is the window currently minimized / maximized?</summary>
     [SupportedOSPlatform("windows")]
-    internal static (bool Minimiert, bool Maximiert) State(IntPtr h) => (IsIconic(h), IsZoomed(h));
+    internal static (bool Minimized, bool Maximized) State(IntPtr h) => (IsIconic(h), IsZoomed(h));
 
-    // ------------------------------------------------------------ Wessen Desktop?
+    // ------------------------------------------------------------ Whose desktop?
 
     /// <summary>
-    /// Der Benutzer, dessen Desktop gerade zu sehen ist, samt Profilordner.
+    /// The user whose desktop is visible right now, with the profile folder.
     ///
-    /// Bewusst NICHT Environment.UserName: Das Tool laeuft mit
-    /// Administratorrechten. Meldet sich ein Administrator per UAC-Abfrage an
-    /// einem fremden Konto an, liefe es unter dessen Namen - zu sehen ist aber
-    /// weiterhin der Desktop des angemeldeten Benutzers. Massgeblich ist
-    /// deshalb die Sitzung, nicht der Prozess.
+    /// Deliberately NOT Environment.UserName: the tool runs with administrator
+    /// rights. If an administrator enters another account in the UAC prompt, it
+    /// would run under that name - but the desktop on screen is still the
+    /// signed-in user's. So the session counts, not the process.
     /// </summary>
-    /// <returns>null, wenn sich das nicht ermitteln laesst.</returns>
+    /// <returns>null if it cannot be determined.</returns>
     [SupportedOSPlatform("windows")]
     public static InteractiveUser? GetInteractiveUser()
     {
@@ -477,19 +477,19 @@ public static class DesktopScreenshot
             if (string.IsNullOrWhiteSpace(name)) return null;
             var domain = QuerySession(WTSDomainName) ?? "";
 
-            string? profil = null;
+            string? profile = null;
             string? sid = null;
             try
             {
                 sid = new NTAccount(domain, name).Translate(typeof(SecurityIdentifier)).Value;
                 using var key = Registry.LocalMachine.OpenSubKey(
                     $@"SOFTWARE\Microsoft\Windows NT\CurrentVersion\ProfileList\{sid}");
-                if (key?.GetValue("ProfileImagePath") is string pfad)
-                    profil = Environment.ExpandEnvironmentVariables(pfad);
+                if (key?.GetValue("ProfileImagePath") is string path)
+                    profile = Environment.ExpandEnvironmentVariables(path);
             }
-            catch { /* Name bekannt, Profil nicht - das reicht fuer die Meldung */ }
+            catch { /* name known, profile not - enough for the message */ }
 
-            return new InteractiveUser(string.IsNullOrEmpty(domain) ? name : $@"{domain}\{name}", profil, sid);
+            return new InteractiveUser(string.IsNullOrEmpty(domain) ? name : $@"{domain}\{name}", profile, sid);
         }
         catch
         {
@@ -500,10 +500,10 @@ public static class DesktopScreenshot
     [SupportedOSPlatform("windows")]
     private static string? QuerySession(int infoClass)
     {
-        if (!WTSQuerySessionInformationW(IntPtr.Zero, WTS_CURRENT_SESSION, infoClass, out var puffer, out _))
+        if (!WTSQuerySessionInformationW(IntPtr.Zero, WTS_CURRENT_SESSION, infoClass, out var buffer, out _))
             return null;
-        try { return Marshal.PtrToStringUni(puffer); }
-        finally { WTSFreeMemory(puffer); }
+        try { return Marshal.PtrToStringUni(buffer); }
+        finally { WTSFreeMemory(buffer); }
     }
 
     // ------------------------------------------------------------ Win32

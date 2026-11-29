@@ -1,56 +1,66 @@
-name: Bauen und prüfen
+name: Build and test
 
-# Läuft bei jedem Push und jedem Pull Request.
-# Zweck: Übersetzt der Quelltext noch, und laufen die Prüfungen durch?
-# Veröffentlicht wird hier NICHTS - das macht release.yml beim Setzen eines
-# Etiketts oder per Knopfdruck.
+# Runs on every push and every pull request.
+# Purpose: does the source still compile, and do the tests pass?
+# NOTHING is published here - release.yml does that when a tag is pushed
+# or at the push of a button.
 
 on:
   push:
-    # update.json schreibt der Veröffentlichungs-Workflow selbst fort - dafür
-    # muss hier nicht erneut gebaut werden.
+    # The release workflow updates update.json itself - no need to build again
+    # for that.
     paths-ignore: [ 'update.json', 'docs/**', '**/*.md' ]
   pull_request:
   workflow_dispatch:
 
-# Zeitlimits: Ohne Angabe darf ein Job bis zu 6 Stunden laufen. Bleibt ein
-# Läufer hängen (schon vorgekommen: der Schritt stand, selbst der Abbruch kam
-# nicht an), blockiert er sonst einen halben Tag lang den Status des Zweigs.
-# Die Grenzen liegen weit über der üblichen Dauer, damit ein langsamer
-# Paketabruf nicht schon als Fehler gilt.
+# Time limits: without one, a job may run for up to 6 hours. If a runner
+# hangs (it has happened: the step stood still, not even the cancel got
+# through), it would otherwise block the branch status for half a day.
+# The limits are far above the usual duration, so a slow package download
+# does not count as an error yet.
 
-# Das Programm läuft nur unter Windows - deshalb wird auch nur dort geprüft.
+# The program only runs on Windows - so it is only tested there.
 jobs:
-  uebersetzen:
+  build:
     runs-on: windows-latest
     timeout-minutes: 40
     steps:
       - uses: actions/checkout@v7
 
+      # The release text comes from CHANGELOG.md (tools/release-notes.py). If
+      # <Version> in the project file was raised without a CHANGELOG section,
+      # this says so now - not only when publishing.
+      - name: Release notes for the current version
+        shell: pwsh
+        run: |
+          $version = ([xml](Get-Content WindowsDaSiTool.csproj)).Project.PropertyGroup.Version | Where-Object { $_ }
+          python tools/release-notes.py --version $version --repo '${{ github.repository }}' --tag $version --out release-notes.md
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+
       - uses: ./.github/actions/dotnet-lts
 
-      # coverlet misst, welche Zeilen die Pruefungen ausfuehren (dotnet-tools.json).
-      - name: Werkzeuge holen
+      # coverlet measures which lines the tests execute (dotnet-tools.json).
+      - name: Restore tools
         run: dotnet tool restore
 
-      # Alle Prüfungen der Dienste - auch die, die echtes Windows brauchen:
-      # Das Austauschskript der Selbstaktualisierung wird wirklich von cmd.exe
-      # ausgeführt (mit Umlauten im Pfad), robocopy, netsh, PrintBrm,
-      # Explorer-Desktop, Taskleiste und Hintergrund werden echt angesprochen,
-      # winget durch eine Attrappe ersetzt (tests/WingetAttrappe).
-      - name: Prüfungen der Dienste
+      # All service tests - including those that need real Windows: the
+      # self-update's swap script is really run by cmd.exe (with umlauts in the
+      # path), robocopy, netsh, PrintBrm, the Explorer desktop, the taskbar and
+      # the wallpaper are used for real, winget is replaced by a fake
+      # (tests/WingetFake).
+      - name: Service tests
         shell: pwsh
         run: |
           dotnet build tests/DaSiTests -c Release
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           $bin = 'tests/DaSiTests/bin/Release/net10.0-windows'
           dotnet coverlet "$bin/DaSiTests.dll" --target "$bin/DaSiTests.exe" `
-            --include-test-assembly --format cobertura --output abdeckung/dienste.xml
+            --include-test-assembly --format cobertura --output coverage/services.xml
 
-      # Die Oberflaeche: das echte Hauptfenster ohne Bildschirm (Avalonia.Headless),
-      # bedient mit Mausklicks. Mit Debug-Symbolen gebaut - nur fuer die Messung,
-      # die ausgelieferte EXE (release.yml) bleibt ohne.
-      - name: Prüfungen der Oberfläche
+      # The UI: the real main window without a screen (Avalonia.Headless),
+      # operated with mouse clicks. Built with debug symbols - only for the
+      # measurement; the shipped EXE (release.yml) stays without them.
+      - name: UI tests
         if: success() || failure()
         shell: pwsh
         run: |
@@ -58,34 +68,34 @@ jobs:
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           $bin = 'tests/DaSiGuiTests/bin/Release/net10.0-windows'
           dotnet coverlet "$bin/DaSiGuiTests.dll" --target "$bin/DaSiGuiTests.exe" `
-            --include "[WindowsDaSiTool]*" --format cobertura --output abdeckung/gui.xml
+            --include "[WindowsDaSiTool]*" --format cobertura --output coverage/gui.xml
 
-      # Jede Funktion des Programms muss von einer Pruefung ausgefuehrt werden -
-      # Ausnahmen nur mit Begruendung in tests/abdeckung-ausnahmen.txt.
-      - name: Jede Funktion geprüft?
+      # Every function of the program must be executed by a test - exceptions
+      # only with a reason in tests/coverage-exceptions.txt.
+      - name: Every function tested?
         if: always()
-        run: python tools/abdeckung.py abdeckung/dienste.xml abdeckung/gui.xml --pflicht
+        run: python tools/coverage.py coverage/services.xml coverage/gui.xml --strict
 
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: Abdeckung
-          path: abdeckung/
+          name: Coverage
+          path: coverage/
           retention-days: 7
 
-      # Bewusst OHNE --warnaserror: Eine neue Avalonia-Fassung bringt gelegentlich
-      # eine zusätzliche Warnung mit. Das soll auffallen, aber nicht den Zweig
-      # blockieren. Warnungen stehen im Protokoll dieses Schrittes.
-      - name: Kompilieren
+      # Deliberately WITHOUT --warnaserror: a new Avalonia version occasionally
+      # brings an extra warning. That should be noticed, but not block the
+      # branch. Warnings are in the log of this step.
+      - name: Compile
         shell: pwsh
         run: |
           $csproj = Get-ChildItem -Recurse -Filter 'WindowsDaSiTool.csproj' | Select-Object -First 1
-          if (-not $csproj) { throw 'WindowsDaSiTool.csproj nicht gefunden.' }
+          if (-not $csproj) { throw 'WindowsDaSiTool.csproj not found.' }
           dotnet build $csproj.FullName -c Release
 
-      # Nur zum Ausprobieren eines Zwischenstandes - die ausgelieferte EXE
-      # entsteht in release.yml.
-      - name: Probeweise veröffentlichen
+      # Only for trying out an interim state - the shipped EXE is built in
+      # release.yml.
+      - name: Trial publish
         shell: pwsh
         run: |
           $csproj = Get-ChildItem -Recurse -Filter 'WindowsDaSiTool.csproj' | Select-Object -First 1
@@ -98,17 +108,17 @@ jobs:
 
       - uses: actions/upload-artifact@v7
         with:
-          name: WindowsDaSiTool-Testbau
+          name: WindowsDaSiTool-TestBuild
           path: publish/WindowsDaSiTool.exe
           retention-days: 3
 
-  # Der Hintergrund verhaelt sich unter Windows 11 anders als unter Windows
-  # Server (windows-latest): Dort ueberlebt eine Volltonfarbe den Neustart des
-  # Explorers, bei einem Anwender unter Windows 11 nicht. Deshalb dieselbe
-  # echte Pruefung auf einem Windows-11-Laeufer (ARM64, fuer oeffentliche
-  # Repositories frei) - nur der Hintergrund-Teil (DASI_NUR=hintergrund).
-  # Vorerst zur Auskunft: Ein Fehlschlag hier haelt den Zweig nicht auf.
-  hintergrund-windows11:
+  # The wallpaper behaves differently on Windows 11 than on Windows Server
+  # (windows-latest): there a solid color survives the Explorer restart, for
+  # one user on Windows 11 it did not. So the same real test runs on a
+  # Windows 11 runner (ARM64, free for public repositories) - only the
+  # wallpaper part (DASI_ONLY=wallpaper).
+  # For information for now: a failure here does not block the branch.
+  wallpaper-windows11:
     runs-on: windows-11-arm
     timeout-minutes: 20
     continue-on-error: true
@@ -117,16 +127,16 @@ jobs:
 
       - uses: ./.github/actions/dotnet-lts
 
-      - name: Hintergrund unter Windows 11
+      - name: Wallpaper on Windows 11
         env:
-          DASI_NUR: hintergrund
+          DASI_ONLY: wallpaper
         run: dotnet run --project tests/DaSiTests -c Release
 
-  # Versuch: Was macht der Explorer mit zurueckgeschriebenen Taskleisten-
-  # Symbolen? Auf dem Server-Laeufer ist etwas angeheftet und die Taskleiste
-  # zu sehen (auf dem Windows-11-Laeufer liegt der Sperrbildschirm davor).
-  # Zur Auskunft, haelt den Zweig nicht auf.
-  taskleiste-server:
+  # Trial: what does Explorer do with restored taskbar icons? On the server
+  # runner something is pinned and the taskbar is visible (on the Windows 11
+  # runner the lock screen is in front of it).
+  # For information; does not block the branch.
+  taskbar-server:
     runs-on: windows-latest
     timeout-minutes: 20
     continue-on-error: true
@@ -135,16 +145,16 @@ jobs:
 
       - uses: ./.github/actions/dotnet-lts
 
-      - name: Taskleiste unter Windows Server
+      - name: Taskbar on Windows Server
         env:
-          DASI_NUR: taskleiste
+          DASI_ONLY: taskbar
         run: dotnet run --project tests/DaSiTests -c Release
 
-  # Umzug mit echtem Thunderbird: auf dem "alten PC" die 32-Bit-Fassung,
-  # dann deinstalliert und die 64-Bit-Fassung installiert ("neuer PC").
-  # Dazwischen sichert bzw. stellt das Tool wieder her - samt Konto mit
-  # Mailordner ausserhalb des Profils (tests/DaSiTests/ThunderbirdEcht.cs).
-  thunderbird-echt:
+  # Migration with a real Thunderbird: the 32-bit version on the "old PC",
+  # then uninstalled and the 64-bit version installed ("new PC"). In between
+  # the tool backs up and restores - including an account with a mail folder
+  # outside the profile (tests/DaSiTests/ThunderbirdReal.cs).
+  thunderbird-real:
     runs-on: windows-latest
     timeout-minutes: 30
     steps:
@@ -152,20 +162,20 @@ jobs:
 
       - uses: ./.github/actions/dotnet-lts
 
-      - name: Alter PC - Thunderbird 32 Bit installieren
+      - name: Old PC - install Thunderbird 32-bit
         shell: pwsh
         run: |
           Invoke-WebRequest 'https://download.mozilla.org/?product=thunderbird-latest-ssl&os=win&lang=de' -OutFile "$env:RUNNER_TEMP\tb32.exe"
           Start-Process "$env:RUNNER_TEMP\tb32.exe" -ArgumentList '/S' -Wait
           (Get-Item 'C:\Program Files (x86)\Mozilla Thunderbird\thunderbird.exe').VersionInfo | Format-List ProductVersion, FileName
 
-      - name: Alter PC - Profil anlegen und sichern
+      - name: Old PC - create the profile and back it up
         env:
-          DASI_NUR: thunderbird-alt
-          DASI_SICHERUNG: ${{ runner.temp }}\tb-sicherung
+          DASI_ONLY: thunderbird-old
+          DASI_BACKUP: ${{ runner.temp }}\tb-backup
         run: dotnet run --project tests/DaSiTests -c Release
 
-      - name: Neuer PC - 32 Bit entfernen, 64 Bit installieren
+      - name: New PC - remove 32-bit, install 64-bit
         shell: pwsh
         run: |
           Start-Process 'C:\Program Files (x86)\Mozilla Thunderbird\uninstall\helper.exe' -ArgumentList '/S' -Wait
@@ -175,16 +185,16 @@ jobs:
           (Get-Item 'C:\Program Files\Mozilla Thunderbird\thunderbird.exe').VersionInfo | Format-List ProductVersion, FileName
           Test-Path 'C:\Program Files (x86)\Mozilla Thunderbird\thunderbird.exe'
 
-      - name: Neuer PC - wiederherstellen und Thunderbird starten
+      - name: New PC - restore and start Thunderbird
         env:
-          DASI_NUR: thunderbird-neu
-          DASI_SICHERUNG: ${{ runner.temp }}\tb-sicherung
+          DASI_ONLY: thunderbird-new
+          DASI_BACKUP: ${{ runner.temp }}\tb-backup
         run: dotnet run --project tests/DaSiTests -c Release
 
-  # Umzug mit echtem Firefox: auf dem "alten PC" Firefox ESR 32 Bit, auf dem
-  # "neuen" die aktuelle 64-Bit-Fassung (auf dem Laeufer installiert). ESR wird
-  # dazwischen deinstalliert (tests/DaSiTests/FirefoxUmzugEcht.cs).
-  firefox-echt:
+  # Migration with a real Firefox: Firefox ESR 32 bit on the "old PC", the
+  # current 64-bit release on the "new" one (installed on the runner). ESR is
+  # uninstalled in between (tests/DaSiTests/FirefoxMigrationReal.cs).
+  firefox-real:
     runs-on: windows-latest
     timeout-minutes: 30
     steps:
@@ -192,43 +202,43 @@ jobs:
 
       - uses: ./.github/actions/dotnet-lts
 
-      - name: Alter PC - Firefox ESR 32 Bit installieren
+      - name: Old PC - install Firefox ESR 32-bit
         shell: pwsh
-        # Auf dem Laeufer ist Firefox 64 Bit schon installiert. Ohne Zielangabe legt
-        # der ESR-Installer sich nicht nach "Program Files (x86)" - daher die INI.
+        # Firefox 64 bit is already installed on the runner. Without a target, the
+        # ESR installer does not install into "Program Files (x86)" - hence the INI.
         run: |
-          $ziel = 'C:\Program Files (x86)\Mozilla Firefox'
+          $target = 'C:\Program Files (x86)\Mozilla Firefox'
           $exe = "$env:RUNNER_TEMP\fxesr32.exe"
           $ini = "$env:RUNNER_TEMP\fxesr32.ini"
           Invoke-WebRequest 'https://download.mozilla.org/?product=firefox-esr-latest-ssl&os=win&lang=de' -OutFile $exe
-          "Download: {0:N0} Bytes, Signatur {1}" -f (Get-Item $exe).Length, (Get-AuthenticodeSignature $exe).Status
-          Set-Content $ini "[Install]`r`nInstallDirectoryPath=$ziel`r`nMaintenanceService=false`r`nDesktopShortcut=false`r`nTaskbarShortcut=false`r`nStartMenuShortcuts=false"
+          "Download: {0:N0} bytes, signature {1}" -f (Get-Item $exe).Length, (Get-AuthenticodeSignature $exe).Status
+          Set-Content $ini "[Install]`r`nInstallDirectoryPath=$target`r`nMaintenanceService=false`r`nDesktopShortcut=false`r`nTaskbarShortcut=false`r`nStartMenuShortcuts=false"
           $p = Start-Process $exe -ArgumentList "/INI=$ini" -Wait -PassThru
-          "Installer beendet, Exitcode $($p.ExitCode)"
-          for ($i = 0; $i -lt 60 -and -not (Test-Path "$ziel\firefox.exe"); $i++) { Start-Sleep 2 }
-          foreach ($o in $ziel, 'C:\Program Files\Mozilla Firefox') {
-            if (Test-Path "$o\firefox.exe") { (Get-Item "$o\firefox.exe").VersionInfo | Format-List ProductVersion, FileName } else { "${o}: kein firefox.exe" }
+          "Installer finished, exit code $($p.ExitCode)"
+          for ($i = 0; $i -lt 60 -and -not (Test-Path "$target\firefox.exe"); $i++) { Start-Sleep 2 }
+          foreach ($o in $target, 'C:\Program Files\Mozilla Firefox') {
+            if (Test-Path "$o\firefox.exe") { (Get-Item "$o\firefox.exe").VersionInfo | Format-List ProductVersion, FileName } else { "${o}: no firefox.exe" }
           }
           Get-ChildItem 'HKLM:\SOFTWARE\Mozilla', 'HKLM:\SOFTWARE\WOW6432Node\Mozilla' -Recurse -ErrorAction SilentlyContinue |
             Where-Object { $_.PSChildName -eq 'Main' } | ForEach-Object { "$($_.Name): $($_.GetValue('Install Directory'))" }
-          if (-not (Test-Path "$ziel\firefox.exe")) { Write-Host '::error::Firefox ESR 32 Bit wurde nicht installiert.'; exit 1 }
+          if (-not (Test-Path "$target\firefox.exe")) { Write-Host '::error::Firefox ESR 32-bit was not installed.'; exit 1 }
 
-      - name: Alter PC - Profil anlegen und sichern
+      - name: Old PC - create the profile and back it up
         env:
-          DASI_NUR: firefox-alt
-          DASI_SICHERUNG: ${{ runner.temp }}\fx-sicherung
+          DASI_ONLY: firefox-old
+          DASI_BACKUP: ${{ runner.temp }}\fx-backup
         run: dotnet run --project tests/DaSiTests -c Release
 
-      - name: Neuer PC - Firefox ESR 32 Bit entfernen
+      - name: New PC - remove Firefox ESR 32-bit
         shell: pwsh
         run: |
           Start-Process 'C:\Program Files (x86)\Mozilla Firefox\uninstall\helper.exe' -ArgumentList '/S' -Wait
           for ($i = 0; $i -lt 60 -and (Test-Path 'C:\Program Files (x86)\Mozilla Firefox\firefox.exe'); $i++) { Start-Sleep 2 }
-          "ESR 32 Bit noch da: $(Test-Path 'C:\Program Files (x86)\Mozilla Firefox\firefox.exe')"
+          "ESR 32-bit still present: $(Test-Path 'C:\Program Files (x86)\Mozilla Firefox\firefox.exe')"
           (Get-Item 'C:\Program Files\Mozilla Firefox\firefox.exe').VersionInfo | Format-List ProductVersion, FileName
 
-      - name: Neuer PC - wiederherstellen und Firefox starten
+      - name: New PC - restore and start Firefox
         env:
-          DASI_NUR: firefox-neu
-          DASI_SICHERUNG: ${{ runner.temp }}\fx-sicherung
+          DASI_ONLY: firefox-new
+          DASI_BACKUP: ${{ runner.temp }}\fx-backup
         run: dotnet run --project tests/DaSiTests -c Release

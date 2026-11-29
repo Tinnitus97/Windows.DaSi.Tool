@@ -10,25 +10,25 @@ using Microsoft.Win32;
 namespace WindowsDaSiTool.Services;
 
 /// <summary>
-/// Liest und schreibt die Werte von <see cref="DesignEinstellungen"/> in der
-/// Registry - unter einem hereingereichten Wurzelschluessel, damit es der
-/// Zweig des angemeldeten Benutzers sein kann (HKEY_USERS\&lt;SID&gt;) statt
-/// des Kontos, unter dem das Tool laeuft.
+/// Reads and writes the values of <see cref="DesignSettings"/> in the
+/// registry - below a root key passed in, so it can be the key of the
+/// signed-in user (HKEY_USERS\&lt;SID&gt;) instead of the account the tool
+/// runs under.
 /// </summary>
 [SupportedOSPlatform("windows")]
 public static class DesignRegistry
 {
-    /// <summary>(Typ, Wert) oder null, wenn es den Wert nicht gibt oder sein Typ nicht vorgesehen ist.</summary>
-    public static (string Typ, string Wert)? Lesen(RegistryKey wurzel, string schluessel, string name)
+    /// <summary>(type, value) or null if the value does not exist or its type is not supported.</summary>
+    public static (string Kind, string Data)? Read(RegistryKey root, string key, string name)
     {
-        using var k = wurzel.OpenSubKey(schluessel);
+        using var k = root.OpenSubKey(key);
         if (k is null) return null;
-        RegistryValueKind art;
-        try { art = k.GetValueKind(name); }
+        RegistryValueKind kind;
+        try { kind = k.GetValueKind(name); }
         catch { return null; }
-        // %SystemRoot% & Co. bleiben stehen - aufgeloest wird erst beim Benutzen.
+        // %SystemRoot% etc. are kept as they are - they are expanded only when used.
         var v = k.GetValue(name, null, RegistryValueOptions.DoNotExpandEnvironmentNames);
-        return (art, v) switch
+        return (kind, v) switch
         {
             (RegistryValueKind.DWord, int i) => ("DWord", i.ToString(CultureInfo.InvariantCulture)),
             (RegistryValueKind.String, string s) => ("String", s),
@@ -38,35 +38,35 @@ public static class DesignRegistry
         };
     }
 
-    /// <summary>Was beim Uebernehmen herauskam.</summary>
-    public sealed record Ergebnis(List<DesignEintrag> Gesetzt, List<string> OhneDatei, List<string> NichtSchreibbar)
+    /// <summary>What applying the values resulted in.</summary>
+    public sealed record Result(List<DesignEntry> Applied, List<string> MissingFile, List<string> NotWritable)
     {
-        public bool Zeiger => Gesetzt.Any(e => e.Gruppe == "Mauszeiger");
+        public bool CursorsApplied => Applied.Any(e => e.Group == "Mauszeiger");
     }
 
     /// <summary>
-    /// Schreibt die gesicherten Werte und gibt Windows und den laufenden
-    /// Programmen Bescheid. Zeiger, deren Datei es hier nicht gibt, bleiben aus.
+    /// Writes the backed-up values and notifies Windows and the running
+    /// programs. Pointers whose file does not exist here are skipped.
     /// </summary>
-    /// <param name="eigenerBenutzer">Laeuft das Tool unter dem Benutzer von <paramref name="wurzel"/>?
-    /// Die Mauszeiger laedt Windows aus der Registry des PROZESSES - sonst erst ab der naechsten Anmeldung.</param>
-    public static Ergebnis Uebernehmen(RegistryKey wurzel, IEnumerable<DesignEintrag> werte, bool eigenerBenutzer)
+    /// <param name="isOwnUser">Does the tool run as the user of <paramref name="root"/>?
+    /// Windows loads the mouse pointers from the PROCESS's registry - otherwise only from the next sign-in on.</param>
+    public static Result Apply(RegistryKey root, IEnumerable<DesignEntry> values, bool isOwnUser)
     {
-        var r = new Ergebnis(new List<DesignEintrag>(), new List<string>(), new List<string>());
-        foreach (var e in werte)
+        var r = new Result(new List<DesignEntry>(), new List<string>(), new List<string>());
+        foreach (var e in values)
         {
-            if (DesignEinstellungen.ZeigerFehlt(e, p => File.Exists(Environment.ExpandEnvironmentVariables(p))))
+            if (DesignSettings.PointerMissing(e, p => File.Exists(Environment.ExpandEnvironmentVariables(p))))
             {
-                r.OhneDatei.Add(e.Name);
+                r.MissingFile.Add(e.Name);
                 continue;
             }
-            try { Schreiben(wurzel, e); r.Gesetzt.Add(e); }
-            catch { r.NichtSchreibbar.Add(e.Name.Length == 0 ? e.Schluessel : e.Name); }
+            try { Write(root, e); r.Applied.Add(e); }
+            catch { r.NotWritable.Add(e.Name.Length == 0 ? e.Key : e.Name); }
         }
-        if (r.Zeiger && eigenerBenutzer)
+        if (r.CursorsApplied && isOwnUser)
             SystemParametersInfo(SPI_SETCURSORS, 0, null, SPIF_UPDATEINIFILE | SPIF_SENDCHANGE);
-        foreach (var bereich in new[] { "ImmersiveColorSet", "WindowsThemeElement", "TraySettings" })
-            SendMessageTimeoutW(HWND_BROADCAST, WM_SETTINGCHANGE, UIntPtr.Zero, bereich, SMTO_ABORTIFHUNG, 2000, out _);
+        foreach (var area in new[] { "ImmersiveColorSet", "WindowsThemeElement", "TraySettings" })
+            SendMessageTimeoutW(HWND_BROADCAST, WM_SETTINGCHANGE, UIntPtr.Zero, area, SMTO_ABORTIFHUNG, 2000, out _);
         return r;
     }
 
@@ -82,27 +82,27 @@ public static class DesignRegistry
     private static extern IntPtr SendMessageTimeoutW(IntPtr hWnd, uint msg, UIntPtr wParam, string lParam,
                                                      uint fuFlags, uint uTimeout, out UIntPtr lpdwResult);
 
-    /// <summary>Schreibt einen gesicherten Wert zurueck. Wirft, wenn es nicht geht.</summary>
-    public static void Schreiben(RegistryKey wurzel, DesignEintrag e)
+    /// <summary>Writes one backed-up value back. Throws if that is not possible.</summary>
+    public static void Write(RegistryKey root, DesignEntry e)
     {
-        using var k = wurzel.CreateSubKey(e.Schluessel, writable: true)
-                      ?? throw new InvalidOperationException($"Schlüssel nicht anlegbar: {e.Schluessel}");
-        switch (e.Typ)
+        using var k = root.CreateSubKey(e.Key, writable: true)
+                      ?? throw new InvalidOperationException(Loc.Tr($"Schlüssel nicht anlegbar: {e.Key}", $"Key cannot be created: {e.Key}"));
+        switch (e.Kind)
         {
             case "DWord":
-                k.SetValue(e.Name, int.Parse(e.Wert, NumberStyles.Integer, CultureInfo.InvariantCulture), RegistryValueKind.DWord);
+                k.SetValue(e.Name, int.Parse(e.Value, NumberStyles.Integer, CultureInfo.InvariantCulture), RegistryValueKind.DWord);
                 break;
             case "String":
-                k.SetValue(e.Name, e.Wert, RegistryValueKind.String);
+                k.SetValue(e.Name, e.Value, RegistryValueKind.String);
                 break;
             case "ExpandString":
-                k.SetValue(e.Name, e.Wert, RegistryValueKind.ExpandString);
+                k.SetValue(e.Name, e.Value, RegistryValueKind.ExpandString);
                 break;
             case "Binary":
-                k.SetValue(e.Name, Convert.FromBase64String(e.Wert), RegistryValueKind.Binary);
+                k.SetValue(e.Name, Convert.FromBase64String(e.Value), RegistryValueKind.Binary);
                 break;
             default:
-                throw new InvalidOperationException($"Unbekannter Typ: {e.Typ}");
+                throw new InvalidOperationException(Loc.Tr($"Unbekannter Typ: {e.Kind}", $"Unknown type: {e.Kind}"));
         }
     }
 }

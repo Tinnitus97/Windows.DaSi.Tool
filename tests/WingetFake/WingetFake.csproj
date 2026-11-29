@@ -1,0 +1,20 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    A fake winget for the tests: answers like winget, as dictated by the file
+    scenario.txt in the folder from DASI_WINGET_FAKE, and writes every
+    call to calls.txt. That way every path of WingetService (export,
+    import, repair, reinstall) runs without installing anything on the test
+    machine.
+  -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <Nullable>enable</Nullable>
+    <AssemblyName>winget</AssemblyName>
+    <RootNamespace>WingetFake</RootNamespace>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <InvariantGlobalization>true</InvariantGlobalization>
+  </PropertyGroup>
+
+</Project>

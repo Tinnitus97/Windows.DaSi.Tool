@@ -1,29 +1,29 @@
-name: .NET-Version prüfen
+name: Check the .NET version
 
-# Wird mit der neuesten LTS-Version von .NET gebaut?
+# Is the build using the latest LTS version of .NET?
 #
-# LTS-Versionen (.NET 8, 10, 12 ...) werden drei Jahre unterstützt,
-# STS-Versionen (.NET 9, 11 ...) nur zwei. Gebaut wird deshalb immer mit der
-# neuesten LTS-Version - nie mit einer neueren STS-Version, auch wenn sie
-# schon erschienen ist.
+# LTS versions (.NET 8, 10, 12 ...) are supported for three years, STS
+# versions (.NET 9, 11 ...) for only two. So the build always uses the
+# latest LTS version - never a newer STS version, even if it is already
+# out.
 #
-# Maßstab ist die Liste von Microsoft, aus der auch die Download-Seite
-# gespeist wird (releases-index.json): die höchste LTS-Version, die
-# unterstützt wird - also weder Vorschau noch Release Candidate.
+# The yardstick is Microsoft's list that also feeds the download page
+# (releases-index.json): the highest LTS version that is supported - so
+# neither preview nor release candidate.
 #
-# Die Workflows holen sich ihr SDK über .github/actions/dotnet-lts selbst aus
-# dieser Liste; dort steht keine feste Nummer. Geprüft wird hier jede Stelle,
-# die die Version FEST nennt:
+# The workflows get their SDK from this list themselves through
+# .github/actions/dotnet-lts; no fixed number is written there. This check
+# covers every place that names the version EXPLICITLY:
 #
-#   <TargetFramework> in jeder .csproj / .props    net10.0, net10.0-windows
-#   sdk.version in global.json                     falls vorhanden
-#   die SDK-Prüfung in build.ps1                   falls vorhanden
-#   .NET-Einrichtung in den Workflows              nur über .github/actions/dotnet-lts
+#   <TargetFramework> in every .csproj / .props   net10.0, net10.0-windows
+#   sdk.version in global.json                    if present
+#   the SDK check in build.ps1                    if present
+#   .NET setup in the workflows                   only through .github/actions/dotnet-lts
 #
-# Steht irgendwo eine andere Version - oder richtet ein Workflow .NET an der
-# gemeinsamen Aktion vorbei ein -, schlägt die Prüfung fehl und nennt Datei
-# und Zeile. Zusätzlich läuft sie jeden Montag von selbst: Erscheint eine neue
-# LTS-Version, wird sie rot, bis die Projektdateien nachgezogen sind.
+# If a different version appears anywhere - or a workflow sets up .NET
+# bypassing the shared action -, the check fails and names file and line.
+# It also runs by itself every Monday: when a new LTS version comes out, it
+# turns red until the project files are updated.
 
 on:
   push:
@@ -38,133 +38,133 @@ permissions:
   contents: read
 
 jobs:
-  aktuell:
-    name: Neueste LTS-Version von .NET
+  latest-lts:
+    name: Latest LTS version of .NET
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@v7
 
-      - name: Gegen die Liste von Microsoft prüfen
+      - name: Check against Microsoft's list
         run: |
           python3 - <<'PY'
           import json, os, re, sys, time, urllib.request
           from pathlib import Path
 
-          QUELLEN = [
+          SOURCES = [
               'https://builds.dotnet.microsoft.com/dotnet/release-metadata/releases-index.json',
               'https://dotnetcli.blob.core.windows.net/dotnet/release-metadata/releases-index.json',
           ]
-          AKTION = './.github/actions/dotnet-lts'
+          ACTION = './.github/actions/dotnet-lts'
 
-          def lade_liste():
-              # Zum Ausprobieren ohne Netz: RELEASES_INDEX=pfad/zur/datei.json
+          def load_list():
+              # To try it without network access: RELEASES_INDEX=path/to/file.json
               if os.environ.get('RELEASES_INDEX'):
                   return json.loads(Path(os.environ['RELEASES_INDEX']).read_text(encoding='utf-8'))
-              fehler = ''
-              for versuch in range(3):
-                  for url in QUELLEN:
+              last_error = ''
+              for attempt in range(3):
+                  for url in SOURCES:
                       try:
-                          with urllib.request.urlopen(url, timeout=30) as antwort:
-                              return json.load(antwort)
+                          with urllib.request.urlopen(url, timeout=30) as response:
+                              return json.load(response)
                       except Exception as ex:
-                          fehler = f'{url}: {ex}'
-                  time.sleep(10 * (versuch + 1))
-              print(f'::error::Die Liste der .NET-Versionen war nicht abrufbar ({fehler}).')
+                          last_error = f'{url}: {ex}'
+                  time.sleep(10 * (attempt + 1))
+              print(f'::error::The list of .NET versions could not be retrieved ({last_error}).')
               sys.exit(1)
 
-          def zahlen(version):
-              return tuple(int(teil) for teil in version.split('.'))
+          def numbers(version):
+              return tuple(int(part) for part in version.split('.'))
 
-          liste = lade_liste()['releases-index']
-          # Unterstützt heißt: weder Vorschau (preview) noch Release Candidate
-          # (go-live) noch aus dem Support (eol).
-          unterstuetzt = [r for r in liste if r.get('support-phase') in ('active', 'maintenance')]
-          lts = [r for r in unterstuetzt if r.get('release-type') == 'lts']
+          releases = load_list()['releases-index']
+          # Supported means: neither preview nor release candidate (go-live) nor out
+          # of support (eol).
+          supported = [r for r in releases if r.get('support-phase') in ('active', 'maintenance')]
+          lts = [r for r in supported if r.get('release-type') == 'lts']
           if not lts:
-              print('::error::In der Liste von Microsoft steht keine unterstützte LTS-Version.')
+              print("::error::Microsoft's list contains no supported LTS version.")
               sys.exit(1)
-          neueste = max(lts, key=lambda r: zahlen(r['channel-version']))
-          soll = neueste['channel-version']
-          print(f".NET {soll} ist die neueste LTS-Version (Laufzeit {neueste.get('latest-runtime')}, "
-                f"SDK {neueste.get('latest-sdk')}, vom {neueste.get('latest-release-date')}, "
-                f"Support bis {neueste.get('eol-date') or '?'}).")
-          for r in sorted(unterstuetzt, key=lambda r: zahlen(r['channel-version'])):
-              if zahlen(r['channel-version']) > zahlen(soll):
-                  print(f".NET {r['channel-version']} ist neuer, aber {str(r.get('release-type', '?')).upper()} "
-                        f"(kurzer Support) - wird bewusst nicht verwendet.")
+          latest = max(lts, key=lambda r: numbers(r['channel-version']))
+          expected = latest['channel-version']
+          print(f".NET {expected} is the latest LTS version (runtime {latest.get('latest-runtime')}, "
+                f"SDK {latest.get('latest-sdk')}, from {latest.get('latest-release-date')}, "
+                f"supported until {latest.get('eol-date') or '?'}).")
+          for r in sorted(supported, key=lambda r: numbers(r['channel-version'])):
+              if numbers(r['channel-version']) > numbers(expected):
+                  print(f".NET {r['channel-version']} is newer, but {str(r.get('release-type', '?')).upper()} "
+                        f"(short support) - deliberately not used.")
           print()
-          art_von = {r['channel-version']: str(r.get('release-type', '')).upper() for r in liste}
+          kind_of = {r['channel-version']: str(r.get('release-type', '')).upper() for r in releases}
 
-          # (Datei, Zeile, was dort steht, die Version darin oder None, Art der Stelle)
-          stellen = []
+          # (file, line, what is written there, the version in it or None, kind of place)
+          places = []
 
-          def zeilen(pfad):
-              return enumerate(pfad.read_text(encoding='utf-8-sig', errors='replace').splitlines(), 1)
+          def lines(path):
+              return enumerate(path.read_text(encoding='utf-8-sig', errors='replace').splitlines(), 1)
 
-          for pfad in sorted(Path('.').rglob('*')):
-              teile = set(pfad.parts)
-              if not pfad.is_file() or teile & {'.git', 'bin', 'obj', 'publish', 'node_modules'}:
+          for path in sorted(Path('.').rglob('*')):
+              parts = set(path.parts)
+              if not path.is_file() or parts & {'.git', 'bin', 'obj', 'publish', 'node_modules'}:
                   continue
 
-              if pfad.suffix in ('.csproj', '.props', '.targets'):
-                  for nr, zeile in zeilen(pfad):
-                      for m in re.finditer(r'<TargetFrameworks?>([^<]+)</TargetFrameworks?>', zeile):
+              if path.suffix in ('.csproj', '.props', '.targets'):
+                  for nr, line in lines(path):
+                      for m in re.finditer(r'<TargetFrameworks?>([^<]+)</TargetFrameworks?>', line):
                           for tfm in m.group(1).split(';'):
                               tfm = tfm.strip()
                               v = re.fullmatch(r'net(\d+\.\d+)(-.+)?', tfm)
                               if v:
-                                  stellen.append((pfad, nr, tfm, v.group(1), 'Zielframework'))
+                                  places.append((path, nr, tfm, v.group(1), 'target framework'))
 
-              elif pfad.parent == Path('.github/workflows') and pfad.suffix in ('.yml', '.yaml'):
-                  for nr, zeile in zeilen(pfad):
-                      if zeile.lstrip().startswith('#'):
+              elif path.parent == Path('.github/workflows') and path.suffix in ('.yml', '.yaml'):
+                  for nr, line in lines(path):
+                      if line.lstrip().startswith('#'):
                           continue
-                      if re.search(r'uses:\s*' + re.escape(AKTION) + r'\s*$', zeile):
-                          stellen.append((pfad, nr, 'neueste LTS, automatisch', soll, 'SDK im Workflow'))
-                      elif re.search(r'uses:\s*actions/setup-dotnet', zeile):
-                          stellen.append((pfad, nr, 'actions/setup-dotnet direkt', None, 'SDK im Workflow'))
-                      v = re.search(r'''dotnet-version:\s*['"]?((\d+\.\d+)[^'"\s]*)''', zeile)
+                      if re.search(r'uses:\s*' + re.escape(ACTION) + r'\s*$', line):
+                          places.append((path, nr, 'latest LTS, automatic', expected, 'SDK in the workflow'))
+                      elif re.search(r'uses:\s*actions/setup-dotnet', line):
+                          places.append((path, nr, 'actions/setup-dotnet directly', None, 'SDK in the workflow'))
+                      v = re.search(r'''dotnet-version:\s*['"]?((\d+\.\d+)[^'"\s]*)''', line)
                       if v:
-                          stellen.append((pfad, nr, f'feste Nummer {v.group(1)}', None, 'SDK im Workflow'))
+                          places.append((path, nr, f'fixed number {v.group(1)}', None, 'SDK in the workflow'))
 
-              elif pfad.name == 'global.json':
-                  version = (json.loads(pfad.read_text(encoding='utf-8-sig')).get('sdk') or {}).get('version')
+              elif path.name == 'global.json':
+                  version = (json.loads(path.read_text(encoding='utf-8-sig')).get('sdk') or {}).get('version')
                   if version:
-                      nr = next((nr for nr, zeile in zeilen(pfad) if version in zeile), 1)
-                      stellen.append((pfad, nr, version, '.'.join(version.split('.')[:2]), 'SDK in global.json'))
+                      nr = next((nr for nr, line in lines(path) if version in line), 1)
+                      places.append((path, nr, version, '.'.join(version.split('.')[:2]), 'SDK in global.json'))
 
-              elif pfad.name == 'build.ps1':
-                  # Die SDK-Prüfung des Bauskripts:  $_ -match '^\s*10\.'
-                  for nr, zeile in zeilen(pfad):
-                      v = re.search(r"-match\s+'\^\\s\*(\d+)\\\.'", zeile)
+              elif path.name == 'build.ps1':
+                  # The build script's SDK check:  $_ -match '^\s*10\.'
+                  for nr, line in lines(path):
+                      v = re.search(r"-match\s+'\^\\s\*(\d+)\\\.'", line)
                       if v:
-                          stellen.append((pfad, nr, f'SDK {v.group(1)}', v.group(1) + '.0', 'SDK-Prüfung in build.ps1'))
+                          places.append((path, nr, f'SDK {v.group(1)}', v.group(1) + '.0', 'SDK check in build.ps1'))
 
-          if not stellen:
-              print('::error::Keine Stelle gefunden, an der die .NET-Version festgelegt wird. Hat sich der Aufbau geändert?')
+          if not places:
+              print('::error::No place found that sets the .NET version. Has the layout changed?')
               sys.exit(1)
 
-          falsch = 0
-          for pfad, nr, text, version, art in stellen:
-              ok = version == soll
-              print(f"  [{'OK' if ok else 'FALSCH'}]  {pfad.as_posix()}:{nr}  {art}: {text}")
+          wrong = 0
+          for path, nr, text, version, kind in places:
+              ok = version == expected
+              print(f"  [{'OK' if ok else 'WRONG'}]  {path.as_posix()}:{nr}  {kind}: {text}")
               if ok:
                   continue
-              falsch += 1
+              wrong += 1
               if version is None:
-                  grund = (f'keine feste Version und kein direktes setup-dotnet - bitte "uses: {AKTION}" '
-                           f'verwenden, die nimmt immer die neueste LTS-Version')
-              elif zahlen(version) > zahlen(soll):
-                  wie = 'eine STS-Version (kurzer Support)' if art_von.get(version) == 'STS' else 'eine Vorschau'
-                  grund = f'{text} ist {wie} - gebaut wird mit der neuesten LTS-Version, .NET {soll}'
+                  reason = (f'no fixed version and no direct setup-dotnet - please use "uses: {ACTION}", '
+                            f'it always takes the latest LTS version')
+              elif numbers(version) > numbers(expected):
+                  what = 'an STS version (short support)' if kind_of.get(version) == 'STS' else 'a preview'
+                  reason = f'{text} is {what} - the build uses the latest LTS version, .NET {expected}'
               else:
-                  grund = f'{text} ist veraltet - die neueste LTS-Version ist .NET {soll}'
-              print(f'::error file={pfad.as_posix()},line={nr}::{art}: {grund}.')
+                  reason = f'{text} is outdated - the latest LTS version is .NET {expected}'
+              print(f'::error file={path.as_posix()},line={nr}::{kind}: {reason}.')
 
           print()
-          if falsch:
-              print(f'{falsch} von {len(stellen)} Stellen bauen nicht mit der neuesten LTS-Version (.NET {soll}).')
+          if wrong:
+              print(f'{wrong} of {len(places)} places do not build with the latest LTS version (.NET {expected}).')
               sys.exit(1)
-          print(f'Alle {len(stellen)} Stellen bauen mit .NET {soll}, der neuesten LTS-Version.')
+          print(f'All {len(places)} places build with .NET {expected}, the latest LTS version.')
           PY

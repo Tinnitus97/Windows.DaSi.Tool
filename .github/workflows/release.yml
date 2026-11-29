@@ -1,23 +1,23 @@
-name: Veröffentlichen
+name: Release
 
-# Baut WindowsDaSiTool.exe, hängt sie samt Prüfsumme an eine Veröffentlichung
-# und schreibt danach update.json fort - die Datei, die das Programm abfragt.
+# Builds WindowsDaSiTool.exe, attaches it with its checksum to a release and
+# then updates update.json - the file the program checks.
 #
-# ZWEI WEGE, DAS AUSZULÖSEN:
+# TWO WAYS TO TRIGGER IT:
 #
-#   1. Etikett setzen und schieben (GitHub Desktop: Rechtsklick auf einen
-#      Commit im Verlauf -> "Create Tag…", danach "Push origin").
+#   1. Create and push a tag (GitHub Desktop: right-click a commit in the
+#      history -> "Create Tag…", then "Push origin").
 #
-#   2. Ohne Etikett, ohne Kommandozeile: im Reiter "Actions" links diesen
-#      Workflow wählen, rechts "Run workflow", Nummer eintragen.
-#      Das Etikett wird dabei selbst angelegt.
+#   2. Without a tag, without a command line: in the "Actions" tab pick
+#      this workflow on the left, "Run workflow" on the right, enter the
+#      number. The tag is created automatically.
 
 on:
   push:
-    # Bewusst großzügig: In diesem Repository heißen die Etiketten bisher
-    # schlicht "1.0.5" - ohne führendes v. Damit ein Etikett nicht wirkungslos
-    # verpufft, weil es anders geschrieben ist als erwartet, greifen mehrere
-    # Muster. Die Nummer wird anschließend aus dem Namen herausgelesen.
+    # Deliberately generous: in this repository the tags have so far been
+    # plain "1.0.5" - without a leading v. So that a tag does not fizzle out
+    # because it is spelled differently than expected, several patterns
+    # match. The number is then read from the name.
     tags:
       - '[0-9]*'          # 1.0.6
       - 'v*'              # v1.0.6
@@ -27,8 +27,8 @@ on:
 
   workflow_dispatch:
     inputs:
-      nummer:
-        description: 'Versionsnummer, z.B. 1.0.6'
+      version:
+        description: 'Version number, e.g. 1.0.6'
         type: string
         required: true
 
@@ -36,49 +36,56 @@ permissions:
   contents: write
 
 jobs:
-  programm:
+  program:
     runs-on: windows-latest
-    # Ein hängender Läufer soll eine Veröffentlichung nicht stundenlang offen
-    # halten. Üblich sind wenige Minuten.
+    # A hanging runner should not keep a release open for hours. A few minutes
+    # are usual.
     timeout-minutes: 30
     steps:
-      # Beim Etikett dessen Stand, beim Knopfdruck der Stand des Standardzweigs.
+      # For a tag its commit, for the button the default branch.
       - uses: actions/checkout@v7
         with:
           fetch-depth: 0
 
       - uses: ./.github/actions/dotnet-lts
 
-      - name: Version und Etikett bestimmen
+      - name: Determine version and tag
         id: version
         shell: pwsh
         run: |
-          $istKnopf = '${{ github.event_name }}' -eq 'workflow_dispatch'
-          $roh = if ($istKnopf) { '${{ inputs.nummer }}' } else { '${{ github.ref_name }}' }
+          $isButton = '${{ github.event_name }}' -eq 'workflow_dispatch'
+          $raw = if ($isButton) { '${{ inputs.version }}' } else { '${{ github.ref_name }}' }
 
-          # Die Nummer wird aus dem Namen HERAUSGELESEN statt nur ein "v"
-          # abgeschnitten. So funktionieren "1.0.6", "v1.0.6" und
-          # "Version-1.0.6" gleichermaßen.
-          $treffer = [regex]::Match($roh.Trim(), '\d+\.\d+\.\d+(\.\d+)?')
-          if (-not $treffer.Success) {
-            Write-Host "::error::Aus '$roh' lässt sich keine Versionsnummer der Form 1.2.3 lesen."
+          # The number is EXTRACTED from the name instead of just cutting off a "v".
+          # That way "1.0.6", "v1.0.6" and "Version-1.0.6" all work.
+          $match = [regex]::Match($raw.Trim(), '\d+\.\d+\.\d+(\.\d+)?')
+          if (-not $match.Success) {
+            Write-Host "::error::No version number of the form 1.2.3 can be read from '$raw'."
             exit 1
           }
-          $version = $treffer.Value
+          $version = $match.Value
 
-          # Beim Etikett dessen Namen unverändert weiterbenutzen - sonst
-          # entstünde neben dem gesetzten Etikett ein zweites mit anderem Namen.
-          # Beim Knopfdruck die hier übliche Schreibweise: blanke Nummer.
-          $tag = if ($istKnopf) { $version } else { '${{ github.ref_name }}' }
+          # For a tag keep using its name unchanged - otherwise a second tag with a
+          # different name would appear next to the one that was pushed.
+          # For the button the usual spelling here: the bare number.
+          $tag = if ($isButton) { $version } else { '${{ github.ref_name }}' }
 
-          # Gegenprobe: Steht in der Projektdatei dieselbe Nummer?
+          # Cross-check: does the project file carry the same number?
           $csproj = Get-ChildItem -Recurse -Filter 'WindowsDaSiTool.csproj' | Select-Object -First 1
-          if (-not $csproj) { throw 'WindowsDaSiTool.csproj nicht gefunden.' }
+          if (-not $csproj) { throw 'WindowsDaSiTool.csproj not found.' }
 
           $inFile = ([xml](Get-Content $csproj.FullName)).Project.PropertyGroup.Version |
                     Where-Object { $_ }
           if ($inFile -ne $version) {
-            Write-Host "::error::Nummer $version passt nicht zu <Version>$inFile</Version> in $($csproj.Name). Bitte erst die Projektdatei anpassen."
+            Write-Host "::error::Number $version does not match <Version>$inFile</Version> in $($csproj.Name). Please update the project file first."
+            exit 1
+          }
+
+          # The release text is the version's section of CHANGELOG.md - check
+          # it now, before minutes of compiling. The checksum is added later.
+          python tools/release-notes.py --version $version --repo '${{ github.repository }}' --tag $tag --out release-notes.md
+          if ($LASTEXITCODE -ne 0) {
+            Write-Host "::error::CHANGELOG.md needs a section '## [$version] - <date>' - it becomes the text of the release."
             exit 1
           }
 
@@ -86,7 +93,7 @@ jobs:
           "tag=$tag"                   >> $env:GITHUB_OUTPUT
           "csproj=$($csproj.FullName)" >> $env:GITHUB_OUTPUT
 
-      - name: Kompilieren
+      - name: Compile
         shell: pwsh
         run: |
           dotnet publish '${{ steps.version.outputs.csproj }}' `
@@ -96,9 +103,9 @@ jobs:
             -p:IncludeNativeLibrariesForSelfExtract=true `
             -p:EnableCompressionInSingleFile=true `
             -p:DebugType=none -p:DebugSymbols=false
-          if (-not (Test-Path 'publish/WindowsDaSiTool.exe')) { throw 'EXE wurde nicht erzeugt.' }
+          if (-not (Test-Path 'publish/WindowsDaSiTool.exe')) { throw 'The EXE was not created.' }
 
-      - name: Prüfsumme bilden
+      - name: Compute the checksum
         id: hash
         shell: pwsh
         run: |
@@ -106,50 +113,67 @@ jobs:
           "sha256=$hash" >> $env:GITHUB_OUTPUT
           "$hash *WindowsDaSiTool.exe" | Out-File publish/SHA256SUMS.txt -Encoding ascii
 
-      # Legt das Etikett mit an, falls es noch nicht existiert (Knopfdruck-Weg).
-      - name: Veröffentlichung anlegen
+      # The text of the release: the version's section of CHANGELOG.md, then
+      # the download with its checksum. Until 1.2.8 the page only showed
+      # GitHub's generated list - the title of the pull request.
+      - name: Write the release notes
+        shell: pwsh
+        run: |
+          python tools/release-notes.py `
+            --version '${{ steps.version.outputs.version }}' `
+            --repo    '${{ github.repository }}' `
+            --tag     '${{ steps.version.outputs.tag }}' `
+            --sha256  '${{ steps.hash.outputs.sha256 }}' `
+            --out     release-notes.md
+          if ($LASTEXITCODE -ne 0) { throw 'The release notes could not be written.' }
+
+      # Creates the tag as well if it does not exist yet (button path).
+      # generate_release_notes appends GitHub's list (pull requests,
+      # comparison with the previous version) below the text.
+      - name: Create the release
         uses: softprops/action-gh-release@v3
         with:
           tag_name: ${{ steps.version.outputs.tag }}
           name: Windows DaSi Tool ${{ steps.version.outputs.version }}
+          body_path: release-notes.md
           files: |
             publish/WindowsDaSiTool.exe
             publish/SHA256SUMS.txt
           generate_release_notes: true
 
-      # Gebaut wurde unter Umständen von einem Etikett aus - das ist ein loser
-      # Stand ohne Zweig. Zum Schreiben von update.json deshalb erst auf den
-      # Standardzweig wechseln. Der Name steht bewusst NICHT fest im Text,
-      # sondern kommt aus dem Repository selbst: Wird der Standardzweig einmal
-      # umbenannt, läuft der Workflow weiter, statt am Namen zu scheitern.
-      - name: update.json fortschreiben
+      # The build may have run from a tag - that is a detached state without a
+      # branch. So switch to the default branch before writing update.json. The
+      # name is deliberately NOT hard-coded but comes from the repository
+      # itself: if the default branch is ever renamed, the workflow keeps
+      # running instead of failing on the name.
+      - name: Update update.json
         shell: pwsh
         env:
-          ZWEIG: ${{ github.event.repository.default_branch }}
+          BRANCH: ${{ github.event.repository.default_branch }}
         run: |
           git config user.name  'github-actions[bot]'
           git config user.email 'github-actions[bot]@users.noreply.github.com'
-          git fetch origin $env:ZWEIG
-          git checkout -B $env:ZWEIG origin/$env:ZWEIG
+          git fetch origin $env:BRANCH
+          git checkout -B $env:BRANCH origin/$env:BRANCH
 
           python tools/write-update-json.py `
             --repo    '${{ github.repository }}' `
             --tag     '${{ steps.version.outputs.tag }}' `
             --version '${{ steps.version.outputs.version }}' `
             --sha256  '${{ steps.hash.outputs.sha256 }}' `
-            --datei   'WindowsDaSiTool.exe'
-          if ($LASTEXITCODE -ne 0) { throw 'update.json konnte nicht geschrieben werden.' }
+            --file    'WindowsDaSiTool.exe'
+          if ($LASTEXITCODE -ne 0) { throw 'update.json could not be written.' }
 
           git add update.json
 
-          # "git diff --quiet" meldet ueber den Rueckgabewert, nicht ueber
-          # Text. Ein "if (git diff …)" waere immer falsch, weil der Befehl
-          # gar nichts ausgibt - deshalb ausdruecklich $LASTEXITCODE pruefen.
+          # "git diff --quiet" reports through its exit code, not through text. An
+          # "if (git diff …)" would always be false because the command prints
+          # nothing - so check $LASTEXITCODE explicitly.
           git diff --cached --quiet
           if ($LASTEXITCODE -eq 0) {
-            Write-Host 'update.json war bereits aktuell.'
+            Write-Host 'update.json was already up to date.'
             exit 0
           }
 
           git commit -m "update.json: Version ${{ steps.version.outputs.version }} [skip ci]"
-          git push origin $env:ZWEIG
+          git push origin $env:BRANCH

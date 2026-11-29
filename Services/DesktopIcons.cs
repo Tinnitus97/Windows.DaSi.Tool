@@ -8,89 +8,95 @@ using System.Runtime.InteropServices;
 using System.Runtime.Versioning;
 using System.Text.Encodings.Web;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using System.Threading;
 
 namespace WindowsDaSiTool.Services;
 
-/// <summary>Ein Desktop-Symbol und seine Stelle.</summary>
-/// <param name="Name">Eindeutiger Name im Desktop-Ordner, z. B. "Rechnung.pdf" oder
-/// "::{645FF040-5081-101B-9F08-00AA002F954E}" (Papierkorb) - unabhaengig von der Sprache.</param>
-/// <param name="Anzeige">Was unter dem Symbol steht, z. B. "Papierkorb" - fuer das Protokoll
-/// und als Notbehelf beim Zuordnen.</param>
-/// <param name="X">Position in Bildpunkten des Desktops (linke obere Ecke = 0,0).</param>
-public sealed record DesktopIcon(string Name, string Anzeige, int X, int Y);
+/// <summary>A desktop icon and its position.</summary>
+/// <param name="Name">Unique name in the desktop folder, e.g. "Rechnung.pdf" or
+/// "::{645FF040-5081-101B-9F08-00AA002F954E}" (Recycle Bin) - independent of the language.</param>
+/// <param name="DisplayName">The label below the icon, e.g. "Papierkorb" - for the log and as a
+/// fallback when matching.</param>
+/// <param name="X">Position in desktop pixels (top left corner = 0,0).</param>
+/// <remarks>"Anzeige" is the JSON name of version 1.2.8 and older (see <see cref="DesktopLayout"/>).</remarks>
+public sealed record DesktopIcon(string Name, [property: JsonPropertyName("Anzeige")] string DisplayName, int X, int Y);
 
-/// <summary>Die gesicherte Anordnung des Desktops.</summary>
+/// <summary>The backed-up arrangement of the desktop.</summary>
+/// <remarks>
+/// The JSON names are the German names of version 1.2.8 and older - backups
+/// written by any version stay readable, and older versions read new ones.
+/// </remarks>
 public sealed class DesktopLayout
 {
     public int Version { get; set; } = 1;
-    public string Rechner { get; set; } = "";
-    public string Benutzer { get; set; } = "";
-    public DateTime Erstellt { get; set; }
-    /// <summary>Groesse der Desktop-Flaeche ueber alle Monitore, in Bildpunkten.</summary>
-    public int Breite { get; set; }
-    public int Hoehe { get; set; }
-    /// <summary>"Symbole automatisch anordnen" war an.</summary>
-    public bool AutomatischAnordnen { get; set; }
-    /// <summary>"Symbole am Raster ausrichten" war an.</summary>
-    public bool AmRasterAusrichten { get; set; }
-    public List<DesktopIcon> Symbole { get; set; } = new();
+    [JsonPropertyName("Rechner")] public string Computer { get; set; } = "";
+    [JsonPropertyName("Benutzer")] public string User { get; set; } = "";
+    [JsonPropertyName("Erstellt")] public DateTime Created { get; set; }
+    /// <summary>Size of the desktop area across all monitors, in pixels.</summary>
+    [JsonPropertyName("Breite")] public int Width { get; set; }
+    [JsonPropertyName("Hoehe")] public int Height { get; set; }
+    /// <summary>"Auto arrange icons" was on.</summary>
+    [JsonPropertyName("AutomatischAnordnen")] public bool AutoArrange { get; set; }
+    /// <summary>"Align icons to grid" was on.</summary>
+    [JsonPropertyName("AmRasterAusrichten")] public bool SnapToGrid { get; set; }
+    [JsonPropertyName("Symbole")] public List<DesktopIcon> Icons { get; set; } = new();
 }
 
-/// <summary>Ein Symbol der Sicherung und wohin es auf diesem Desktop kommt.</summary>
-/// <param name="Index">Stelle des Symbols in der Liste des aktuellen Desktops.</param>
-public sealed record IconZiel(DesktopIcon Gesichert, int Index, int X, int Y);
+/// <summary>An icon from the backup and where it goes on this desktop.</summary>
+/// <param name="Index">Position of the icon in the current desktop's list.</param>
+public sealed record IconTarget(DesktopIcon Saved, int Index, int X, int Y);
 
-/// <summary>Welches gesicherte Symbol wohin kommt - und welche es hier nicht gibt.</summary>
-public sealed record IconPlan(List<IconZiel> Zuordnung, List<DesktopIcon> Fehlend, bool Skaliert);
+/// <summary>Which backed-up icon goes where - and which ones do not exist here.</summary>
+public sealed record IconPlan(List<IconTarget> Targets, List<DesktopIcon> Missing, bool Scaled);
 
-/// <summary>Was beim Zurueckschreiben geschah.</summary>
-/// <param name="Eingeschaltet">Systemsymbole ("Dieser PC" ...), die dafuer erst eingeschaltet wurden.</param>
-public sealed record IconErgebnis(int Gesetzt, int Gesamt, List<DesktopIcon> Fehlend, bool Skaliert,
-                                  int BreiteJetzt, int HoeheJetzt, bool AnordnenAusgeschaltet,
-                                  bool RasterUmgestellt, bool AnordnenWiederAn,
-                                  IReadOnlyList<string>? Eingeschaltet = null);
+/// <summary>What happened while restoring.</summary>
+/// <param name="TurnedOn">System icons ("This PC" ...) that had to be turned on first.</param>
+public sealed record IconResult(int Placed, int Total, List<DesktopIcon> Missing, bool Scaled,
+                                  int WidthNow, int HeightNow, bool AutoArrangeTurnedOff,
+                                  bool GridChanged, bool AutoArrangeRestored,
+                                  IReadOnlyList<string>? TurnedOn = null);
 
 /// <summary>
-/// Der Desktop, wie ihn der Explorer gerade zeigt. Unter Windows
-/// <see cref="ExplorerDesktop"/>; austauschbar, damit sich der Ablauf ohne
-/// Explorer pruefen laesst.
+/// The desktop as Explorer currently shows it. On Windows
+/// <see cref="ExplorerDesktop"/>; replaceable, so the flow can be tested
+/// without Explorer.
 /// </summary>
 public interface IDesktopView : IDisposable
 {
-    (int Breite, int Hoehe) Groesse();
-    bool AutomatischAnordnen { get; set; }
-    bool AmRasterAusrichten { get; set; }
-    /// <summary>Alle Symbole mit ihrer Stelle. Die Reihenfolge gilt fuer <see cref="Setzen"/>.</summary>
-    IReadOnlyList<DesktopIcon> Symbole();
-    /// <summary>Setzt das Symbol mit diesem Index (aus dem letzten <see cref="Symbole"/>) an eine Stelle.</summary>
-    void Setzen(int index, int x, int y);
-    /// <summary>Laesst den Explorer den Desktop neu einlesen (wie F5).</summary>
-    void Aktualisieren();
+    (int Width, int Height) Size();
+    bool AutoArrange { get; set; }
+    bool SnapToGrid { get; set; }
+    /// <summary>All icons with their positions. The order is what <see cref="Set"/> refers to.</summary>
+    IReadOnlyList<DesktopIcon> Icons();
+    /// <summary>Moves the icon with this index (from the last <see cref="Icons"/>) to a position.</summary>
+    void Set(int index, int x, int y);
+    /// <summary>Makes Explorer reload the desktop (like F5).</summary>
+    void Refresh();
 }
 
 /// <summary>
-/// Sichert die Stellen der Desktop-Symbole und setzt sie spaeter zurueck -
-/// wie das Programm DesktopOK.
+/// Backs up the positions of the desktop icons and restores them later -
+/// like the program DesktopOK.
 ///
-/// Gelesen und gesetzt wird ueber die Schnittstelle, die der Explorer selbst
-/// fuer seinen Desktop anbietet (IFolderView), nicht durch Mitlesen in seinem
-/// Speicher. Zugeordnet wird ueber den Namen im Desktop-Ordner ("Rechnung.pdf",
-/// beim Papierkorb seine Kennung) - der ist unabhaengig von der Sprache und
-/// davon, ob Windows Dateiendungen anzeigt.
+/// Reading and setting go through the interface Explorer itself offers for
+/// its desktop (IFolderView), not by peeking into its memory. Icons are
+/// matched by their name in the desktop folder ("Rechnung.pdf", for the
+/// Recycle Bin its ID) - which does not depend on the language or on
+/// whether Windows shows file extensions.
 /// </summary>
 public static class DesktopIcons
 {
-    /// <summary>Unterordner im Backup-Ziel.</summary>
+    /// <summary>Subfolder in the backup target.</summary>
     public const string FolderName = "Desktop-Symbole";
 
     /// <summary>
-    /// Die Systemsymbole aus "Desktopsymboleinstellungen" mit ihrer Kennung -
-    /// so heissen sie im Desktop-Ordner ("::{...}"), unabhaengig von Sprache
-    /// und Benutzername. Der Benutzerordner etwa traegt den Namen des
-    /// Benutzers: "Anwender" auf dem alten, "Anwender123" auf dem neuen Rechner.
+    /// The system icons from "Desktop icon settings" with their IDs - that is
+    /// their name in the desktop folder ("::{...}"), independent of language
+    /// and user name. The user folder, for instance, carries the user's name:
+    /// "Anwender" on the old, "Anwender123" on the new computer.
     /// </summary>
-    public static readonly IReadOnlyDictionary<string, (string De, string En)> Systemsymbole =
+    public static readonly IReadOnlyDictionary<string, (string De, string En)> SystemIcons =
         new Dictionary<string, (string, string)>(StringComparer.OrdinalIgnoreCase)
         {
             ["{20D04FE0-3AEA-1069-A2D8-08002B30309D}"] = ("Dieser PC", "This PC"),
@@ -100,295 +106,320 @@ public static class DesktopIcons
             ["{645FF040-5081-101B-9F08-00AA002F954E}"] = ("Papierkorb", "Recycle Bin"),
         };
 
-    /// <summary>"::{20D04FE0-...}" -> "{20D04FE0-...}", wenn es ein Systemsymbol ist; sonst null.</summary>
-    public static string? SystemsymbolKennung(string name)
+    /// <summary>"::{20D04FE0-...}" -> "{20D04FE0-...}" if it is a system icon; otherwise null.</summary>
+    public static string? SystemIconId(string name)
     {
         if (string.IsNullOrEmpty(name) || !name.StartsWith("::", StringComparison.Ordinal)) return null;
-        var kennung = name[2..];
-        return Systemsymbole.ContainsKey(kennung) ? kennung.ToUpperInvariant() : null;
+        var identifier = name[2..];
+        return SystemIcons.ContainsKey(identifier) ? identifier.ToUpperInvariant() : null;
     }
 
     /// <summary>
-    /// Teilt fehlende Symbole danach, ob sie aus dem Benutzerprofil stammen:
-    /// Liegt ihre Datei im Desktop-Ordner der Sicherung (oder ist es ein
-    /// Systemsymbol), kommt sie mit dem Profil. Die uebrigen lagen woanders -
-    /// meist auf dem oeffentlichen Desktop fuer alle Benutzer, auf den
-    /// Programme bei ihrer Installation ihre Verknuepfung legen. Sie erscheinen
-    /// erst mit dem Programm.
+    /// Splits missing icons by whether they come from the user profile: if
+    /// their file is in the backup's desktop folder (or it is a system icon),
+    /// it comes back with the profile. The others lived elsewhere - usually on
+    /// the public desktop for all users, where programs put their shortcut when
+    /// they are installed. Those appear only together with the program.
     ///
-    /// Ohne Desktop-Ordner in der Sicherung (nur Symbolpositionen gesichert)
-    /// laesst sich das nicht sagen - dann zaehlen alle zum Profil.
+    /// Without a desktop folder in the backup (only icon positions backed up)
+    /// this cannot be told - then they all count as profile icons.
     /// </summary>
-    public static (List<DesktopIcon> ImProfil, List<DesktopIcon> Fremd) NachHerkunft(
-        IReadOnlyList<DesktopIcon> fehlend, string desktopDerSicherung)
+    public static (List<DesktopIcon> InProfile, List<DesktopIcon> Foreign) ByOrigin(
+        IReadOnlyList<DesktopIcon> missing, string backupDesktop)
     {
-        if (!Directory.Exists(desktopDerSicherung)) return (fehlend.ToList(), new List<DesktopIcon>());
-        var imProfil = new List<DesktopIcon>();
-        var fremd = new List<DesktopIcon>();
-        foreach (var f in fehlend)
+        if (!Directory.Exists(backupDesktop)) return (missing.ToList(), new List<DesktopIcon>());
+        var inProfile = new List<DesktopIcon>();
+        var foreign = new List<DesktopIcon>();
+        foreach (var f in missing)
         {
-            bool liegtDa = f.Name.StartsWith("::", StringComparison.Ordinal);
-            if (!liegtDa && f.Name.Length > 0 && f.Name.IndexOfAny(Path.GetInvalidFileNameChars()) < 0 && f.Name.IndexOf('\\') < 0)
+            bool isThere = f.Name.StartsWith("::", StringComparison.Ordinal);
+            if (!isThere && f.Name.Length > 0 && f.Name.IndexOfAny(Path.GetInvalidFileNameChars()) < 0 && f.Name.IndexOf('\\') < 0)
             {
-                var pfad = Path.Combine(desktopDerSicherung, f.Name);
-                liegtDa = File.Exists(pfad) || Directory.Exists(pfad);
+                var path = Path.Combine(backupDesktop, f.Name);
+                isThere = File.Exists(path) || Directory.Exists(path);
             }
-            (liegtDa ? imProfil : fremd).Add(f);
+            (isThere ? inProfile : foreign).Add(f);
         }
-        return (imProfil, fremd);
+        return (inProfile, foreign);
     }
 
     /// <summary>
-    /// Die Systemsymbole, die beim Sichern auf dem Desktop lagen, hier aber
-    /// fehlen - auf einem frisch eingerichteten Rechner sind "Dieser PC" und
-    /// der Benutzerordner meist ausgeschaltet.
+    /// The system icons that were on the desktop at backup time but are missing
+    /// here - on a freshly set up computer, "This PC" and the user folder are
+    /// usually turned off.
     /// </summary>
-    public static List<string> FehlendeSystemsymbole(DesktopLayout gesichert, IReadOnlyList<DesktopIcon> jetzt)
+    public static List<string> MissingSystemIcons(DesktopLayout saved, IReadOnlyList<DesktopIcon> now)
     {
-        var da = new HashSet<string>(jetzt.Select(j => SystemsymbolKennung(j.Name)).OfType<string>(), StringComparer.OrdinalIgnoreCase);
-        return gesichert.Symbole.Select(s => SystemsymbolKennung(s.Name)).OfType<string>()
-                        .Where(k => !da.Contains(k))
+        var present = new HashSet<string>(now.Select(j => SystemIconId(j.Name)).OfType<string>(), StringComparer.OrdinalIgnoreCase);
+        return saved.Icons.Select(s => SystemIconId(s.Name)).OfType<string>()
+                        .Where(k => !present.Contains(k))
                         .Distinct(StringComparer.OrdinalIgnoreCase)
                         .ToList();
     }
     public const string FileName = "Symbolpositionen.json";
 
-    /// <summary>Wie der Desktop geoeffnet wird - unter Windows der Explorer-Desktop.</summary>
-    public static Func<IDesktopView> OeffneDesktop { get; set; } = () =>
+    /// <summary>How the desktop is opened - on Windows, the Explorer desktop.</summary>
+    public static Func<IDesktopView> OpenDesktop { get; set; } = () =>
         OperatingSystem.IsWindows()
-            ? new ExplorerDesktop()
-            : throw new PlatformNotSupportedException("Desktop-Symbole gibt es nur unter Windows.");
+            ? ExplorerDesktop.Open()
+            : throw new PlatformNotSupportedException(Loc.Tr("Desktop-Symbole gibt es nur unter Windows.", "Desktop icons exist only on Windows."));
 
-    public static string Datei(string sicherung) => Path.Combine(sicherung, FolderName, FileName);
-
-    public static bool Vorhanden(string sicherung)
+    /// <summary>
+    /// Tries again as long as <paramref name="retryOn"/> considers the error
+    /// temporary - for at most <paramref name="atMost"/>.
+    /// </summary>
+    internal static T WithWaiting<T>(Func<T> attempt, TimeSpan atMost, Func<Exception, bool> retryOn, TimeSpan? pause = null)
     {
-        try { return File.Exists(Datei(sicherung)); } catch { return false; }
+        var clock = Stopwatch.StartNew();
+        while (true)
+        {
+            try { return attempt(); }
+            catch (Exception ex) when (retryOn(ex) && clock.Elapsed < atMost)
+            {
+                Thread.Sleep(pause ?? TimeSpan.FromMilliseconds(500));
+            }
+        }
     }
 
-    // ------------------------------------------------------------ Datei
+    public static string FilePath(string backup) => Path.Combine(backup, FolderName, FileName);
+
+    public static bool Exists(string backup)
+    {
+        try { return File.Exists(FilePath(backup)); } catch { return false; }
+    }
+
+    // ------------------------------------------------------------ File
 
     private static readonly JsonSerializerOptions Json = new()
     {
         WriteIndented = true,
-        // Umlaute lesbar lassen ("Präsentation.pptx" statt "Präsentation.pptx").
+        // Keep umlauts readable ("Präsentation.pptx" instead of "Präsentation.pptx").
         Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
     };
 
-    public static string Speichern(string ordner, DesktopLayout layout)
+    public static string Save(string folder, DesktopLayout layout)
     {
-        Directory.CreateDirectory(ordner);
-        var datei = Path.Combine(ordner, FileName);
-        File.WriteAllText(datei, JsonSerializer.Serialize(layout, Json));
-        return datei;
+        Directory.CreateDirectory(folder);
+        var file = Path.Combine(folder, FileName);
+        File.WriteAllText(file, JsonSerializer.Serialize(layout, Json));
+        return file;
     }
 
-    /// <summary>Liest eine gesicherte Anordnung - null, wenn es keine (lesbare) gibt.</summary>
-    public static DesktopLayout? Laden(string datei)
+    /// <summary>Reads a backed-up arrangement - null if there is no (readable) one.</summary>
+    public static DesktopLayout? Load(string file)
     {
         try
         {
-            if (!File.Exists(datei)) return null;
-            var layout = JsonSerializer.Deserialize<DesktopLayout>(File.ReadAllText(datei), Json);
-            return layout is { Symbole: not null } ? layout : null;
+            if (!File.Exists(file)) return null;
+            var layout = JsonSerializer.Deserialize<DesktopLayout>(File.ReadAllText(file), Json);
+            return layout is { Icons: not null } ? layout : null;
         }
         catch { return null; }
     }
 
-    // ------------------------------------------------------------ Zuordnen
+    // ------------------------------------------------------------ Matching
 
     /// <summary>
-    /// Ordnet jedem gesicherten Symbol eines auf diesem Desktop zu und rechnet
-    /// seine Stelle um.
+    /// Matches each backed-up icon to one on this desktop and converts its
+    /// position.
     ///
-    /// Zuerst ueber den Namen im Desktop-Ordner, dann - fuer Sicherungen von
-    /// Verknuepfungen, die hier anders heissen koennten - ueber den angezeigten
-    /// Namen. Jedes Symbol wird hoechstens einmal vergeben.
+    /// First by the name in the desktop folder, then - for shortcuts that may
+    /// have a different name here - by the displayed name. Each icon is
+    /// assigned at most once.
     ///
-    /// Ist der Desktop hier anders gross (anderer Monitor, andere Aufloesung),
-    /// werden die Stellen im selben Verhaeltnis umgerechnet: Was links oben lag,
-    /// liegt wieder links oben, was am rechten Rand lag, wieder am rechten Rand.
+    /// If the desktop has a different size here (another monitor, another
+    /// resolution), the positions are scaled in proportion: what was top left
+    /// is top left again, what was at the right edge is at the right edge
+    /// again.
     /// </summary>
-    public static IconPlan Plan(DesktopLayout gesichert, IReadOnlyList<DesktopIcon> jetzt, int breite, int hoehe)
+    public static IconPlan Plan(DesktopLayout saved, IReadOnlyList<DesktopIcon> now, int width, int height)
     {
-        bool skalieren = gesichert.Breite > 0 && gesichert.Hoehe > 0 && breite > 0 && hoehe > 0
-                         && (gesichert.Breite != breite || gesichert.Hoehe != hoehe);
-        var vergeben = new bool[jetzt.Count];
-        var zuordnung = new List<IconZiel>();
-        var fehlend = new List<DesktopIcon>();
+        bool scale = saved.Width > 0 && saved.Height > 0 && width > 0 && height > 0
+                         && (saved.Width != width || saved.Height != height);
+        var assigned = new bool[now.Count];
+        var assignment = new List<IconTarget>();
+        var missing = new List<DesktopIcon>();
 
-        int Finde(Func<DesktopIcon, bool> passt)
+        int Find(Func<DesktopIcon, bool> fits)
         {
-            for (int i = 0; i < jetzt.Count; i++)
-                if (!vergeben[i] && passt(jetzt[i])) return i;
+            for (int i = 0; i < now.Count; i++)
+                if (!assigned[i] && fits(now[i])) return i;
             return -1;
         }
 
-        // Erst alle ueber den eindeutigen Namen, dann den Rest ueber den
-        // angezeigten - sonst schnappte ein Anzeigename einem spaeteren
-        // Symbol seinen eigentlichen Partner weg.
-        var offen = new List<DesktopIcon>();
-        var treffer = new Dictionary<DesktopIcon, int>(ReferenceEqualityComparer.Instance);
-        foreach (var s in gesichert.Symbole)
+        // First all by the unique name, then the rest by the displayed one -
+        // otherwise a display name could snatch the real partner of a later icon.
+        var openCount = new List<DesktopIcon>();
+        var matches = new Dictionary<DesktopIcon, int>(ReferenceEqualityComparer.Instance);
+        foreach (var s in saved.Icons)
         {
-            int i = Finde(j => string.Equals(j.Name, s.Name, StringComparison.OrdinalIgnoreCase));
-            if (i >= 0) { vergeben[i] = true; treffer[s] = i; } else offen.Add(s);
+            int i = Find(j => string.Equals(j.Name, s.Name, StringComparison.OrdinalIgnoreCase));
+            if (i >= 0) { assigned[i] = true; matches[s] = i; } else openCount.Add(s);
         }
-        foreach (var s in offen)
+        foreach (var s in openCount)
         {
-            int i = string.IsNullOrWhiteSpace(s.Anzeige) ? -1
-                : Finde(j => string.Equals(j.Anzeige, s.Anzeige, StringComparison.OrdinalIgnoreCase));
-            if (i >= 0) { vergeben[i] = true; treffer[s] = i; }
+            int i = string.IsNullOrWhiteSpace(s.DisplayName) ? -1
+                : Find(j => string.Equals(j.DisplayName, s.DisplayName, StringComparison.OrdinalIgnoreCase));
+            if (i >= 0) { assigned[i] = true; matches[s] = i; }
         }
 
-        foreach (var s in gesichert.Symbole)
+        foreach (var s in saved.Icons)
         {
-            if (!treffer.TryGetValue(s, out var i)) { fehlend.Add(s); continue; }
+            if (!matches.TryGetValue(s, out var i)) { missing.Add(s); continue; }
             int x = s.X, y = s.Y;
-            if (skalieren)
+            if (scale)
             {
-                x = (int)Math.Round(s.X * (double)breite / gesichert.Breite);
-                y = (int)Math.Round(s.Y * (double)hoehe / gesichert.Hoehe);
+                x = (int)Math.Round(s.X * (double)width / saved.Width);
+                y = (int)Math.Round(s.Y * (double)height / saved.Height);
             }
-            if (breite > 0) x = Math.Clamp(x, 0, breite - 1);
-            if (hoehe > 0) y = Math.Clamp(y, 0, hoehe - 1);
-            zuordnung.Add(new IconZiel(s, i, x, y));
+            if (width > 0) x = Math.Clamp(x, 0, width - 1);
+            if (height > 0) y = Math.Clamp(y, 0, height - 1);
+            assignment.Add(new IconTarget(s, i, x, y));
         }
-        return new IconPlan(zuordnung, fehlend, skalieren);
+        return new IconPlan(assignment, missing, scale);
     }
 
-    // ------------------------------------------------------------ Ablauf
+    // ------------------------------------------------------------ Flow
 
-    /// <summary>Liest die aktuelle Anordnung des Desktops.</summary>
-    public static DesktopLayout Lesen(string rechner, string benutzer) => ImEigenenThread(() =>
+    /// <summary>Reads the current arrangement of the desktop.</summary>
+    public static DesktopLayout Read(string computer, string user) => OnOwnThread(() =>
     {
-        using var desktop = OeffneDesktop();
-        var (b, h) = desktop.Groesse();
+        using var desktop = OpenDesktop();
+        var (b, h) = desktop.Size();
         return new DesktopLayout
         {
-            Rechner = rechner,
-            Benutzer = benutzer,
-            Erstellt = DateTime.Now,
-            Breite = b,
-            Hoehe = h,
-            AutomatischAnordnen = desktop.AutomatischAnordnen,
-            AmRasterAusrichten = desktop.AmRasterAusrichten,
-            Symbole = desktop.Symbole().Where(s => s.Name.Length > 0).ToList(),
+            Computer = computer,
+            User = user,
+            Created = DateTime.Now,
+            Width = b,
+            Height = h,
+            AutoArrange = desktop.AutoArrange,
+            SnapToGrid = desktop.SnapToGrid,
+            Icons = desktop.Icons().Where(s => s.Name.Length > 0).ToList(),
         };
     });
 
     /// <summary>
-    /// Setzt die gesicherten Symbole an ihre Stelle.
+    /// Moves the backed-up icons to their positions.
     ///
-    /// Fehlen noch Symbole, wird bis <paramref name="warten"/> darauf gewartet:
-    /// Direkt nach dem Zurueckschreiben des Profils braucht der Explorer einen
-    /// Moment, bis die neuen Dateien auf dem Desktop erscheinen.
+    /// If icons are still missing, it waits up to <paramref name="waitTime"/> for
+    /// them: right after the profile is restored, Explorer needs a moment until
+    /// the new files show up on the desktop.
     /// </summary>
-    /// <param name="einschalten">
-    /// Schaltet Systemsymbole ein, die gesichert waren, hier aber fehlen
-    /// (Kennungen "{...}"); true, wenn es geklappt hat. null: nichts einschalten.
+    /// <param name="turnOn">
+    /// Turns on system icons that were backed up but are missing here (IDs
+    /// "{...}"); true if that worked. null: turn nothing on.
     /// </param>
-    public static IconErgebnis Wiederherstellen(DesktopLayout gesichert, TimeSpan warten,
-                                                Func<IReadOnlyList<string>, bool>? einschalten = null) => ImEigenenThread(() =>
+    public static IconResult Restore(DesktopLayout saved, TimeSpan waitTime,
+                                                Func<IReadOnlyList<string>, bool>? turnOn = null) => OnOwnThread(() =>
     {
-        using var desktop = OeffneDesktop();
-        var (b, h) = desktop.Groesse();
+        using var desktop = OpenDesktop();
+        var (b, h) = desktop.Size();
 
-        // Erst die Systemsymbole einschalten - der Explorer zeigt sie nach
-        // einem Moment, die Warteschleife unten nimmt sie dann mit.
-        IReadOnlyList<string>? eingeschaltet = null;
-        var fehlendeSystem = FehlendeSystemsymbole(gesichert, desktop.Symbole());
-        if (fehlendeSystem.Count > 0 && einschalten is not null)
+        // Turn on the system icons first - Explorer shows them after a moment, and
+        // the waiting loop below picks them up.
+        IReadOnlyList<string>? turnedOn = null;
+        var missingSystem = MissingSystemIcons(saved, desktop.Icons());
+        if (missingSystem.Count > 0 && turnOn is not null)
         {
             try
             {
-                if (einschalten(fehlendeSystem))
+                if (turnOn(missingSystem))
                 {
-                    eingeschaltet = fehlendeSystem;
-                    desktop.Aktualisieren();
+                    turnedOn = missingSystem;
+                    desktop.Refresh();
                 }
             }
-            catch { /* dann bleiben sie eben aus - gemeldet werden sie als fehlend */ }
+            catch { /* then they stay off - they are reported as missing */ }
         }
 
-        var plan = Plan(gesichert, desktop.Symbole(), b, h);
+        var plan = Plan(saved, desktop.Icons(), b, h);
 
-        var uhr = Stopwatch.StartNew();
-        int ohneFortschritt = 0;
-        while (plan.Fehlend.Count > 0 && uhr.Elapsed < warten && ohneFortschritt < 4)
+        var clock = Stopwatch.StartNew();
+        int withoutProgress = 0;
+        while (plan.Missing.Count > 0 && clock.Elapsed < waitTime && withoutProgress < 4)
         {
             Thread.Sleep(1000);
-            var neu = Plan(gesichert, desktop.Symbole(), b, h);
-            ohneFortschritt = neu.Fehlend.Count < plan.Fehlend.Count ? 0 : ohneFortschritt + 1;
-            plan = neu;
+            var fresh = Plan(saved, desktop.Icons(), b, h);
+            withoutProgress = fresh.Missing.Count < plan.Missing.Count ? 0 : withoutProgress + 1;
+            plan = fresh;
         }
 
-        // Mit "Automatisch anordnen" setzt Windows jedes Symbol sofort wieder
-        // an seinen Platz in der Reihe - Positionen haetten keine Wirkung.
-        bool anordnenAus = false;
-        if (desktop.AutomatischAnordnen) { desktop.AutomatischAnordnen = false; anordnenAus = true; }
-        // Raster wie beim Sichern: Sonst rueckten frei platzierte Symbole auf
-        // das Raster, oder ausgerichtete laegen leicht daneben.
-        bool raster = false;
-        if (desktop.AmRasterAusrichten != gesichert.AmRasterAusrichten)
+        // With "Auto arrange", Windows puts every icon straight back into its slot
+        // in the row - positions would have no effect.
+        bool autoArrangeOff = false;
+        if (desktop.AutoArrange) { desktop.AutoArrange = false; autoArrangeOff = true; }
+        // Grid as at backup time: otherwise freely placed icons would snap to the
+        // grid, or aligned ones would sit slightly off.
+        bool grid = false;
+        if (desktop.SnapToGrid != saved.SnapToGrid)
         {
-            desktop.AmRasterAusrichten = gesichert.AmRasterAusrichten;
-            raster = true;
+            desktop.SnapToGrid = saved.SnapToGrid;
+            grid = true;
         }
 
-        int gesetzt = 0;
-        foreach (var z in plan.Zuordnung)
+        int placed = 0;
+        foreach (var z in plan.Targets)
         {
-            try { desktop.Setzen(z.Index, z.X, z.Y); gesetzt++; }
-            catch { /* einzelnes Symbol - die anderen trotzdem */ }
+            try { desktop.Set(z.Index, z.X, z.Y); placed++; }
+            catch { /* a single icon - carry on with the others */ }
         }
 
-        // War beim Sichern "Automatisch anordnen" an, ordnet Windows selbst -
-        // dann auch hier wieder so.
-        bool wiederAn = false;
-        if (gesichert.AutomatischAnordnen) { desktop.AutomatischAnordnen = true; wiederAn = true; }
+        // If "Auto arrange" was on at backup time, Windows arranges the icons
+        // itself - so switch it back on here.
+        bool backOn = false;
+        if (saved.AutoArrange) { desktop.AutoArrange = true; backOn = true; }
 
-        return new IconErgebnis(gesetzt, gesichert.Symbole.Count, plan.Fehlend, plan.Skaliert, b, h,
-                                anordnenAus && !wiederAn, raster, wiederAn, eingeschaltet);
+        return new IconResult(placed, saved.Icons.Count, plan.Missing, plan.Scaled, b, h,
+                                autoArrangeOff && !backOn, grid, backOn, turnedOn);
     });
 
     /// <summary>
-    /// COM-Objekte des Explorers gehoeren in einen STA-Thread, und die Masse
-    /// sollen echte Bildpunkte sein (nicht auf 100 % umgerechnet).
+    /// Explorer's COM objects belong on an STA thread, and the measurements
+    /// should be real pixels (not scaled to 100 %).
     /// </summary>
-    private static T ImEigenenThread<T>(Func<T> arbeit)
+    private static T OnOwnThread<T>(Func<T> work)
     {
-        T? ergebnis = default;
-        ExceptionDispatchInfo? fehler = null;
+        T? outcome = default;
+        ExceptionDispatchInfo? error = null;
         var thread = new Thread(() =>
         {
             try
             {
                 if (OperatingSystem.IsWindows()) ExplorerDesktop.PerMonitorDpi();
-                ergebnis = arbeit();
+                outcome = work();
             }
-            catch (Exception ex) { fehler = ExceptionDispatchInfo.Capture(ex); }
+            catch (Exception ex) { error = ExceptionDispatchInfo.Capture(ex); }
         }) { IsBackground = true, Name = "Desktop-Symbole" };
         if (OperatingSystem.IsWindows()) thread.SetApartmentState(ApartmentState.STA);
         thread.Start();
         thread.Join();
-        fehler?.Throw();
-        return ergebnis!;
+        error?.Throw();
+        return outcome!;
     }
 }
 
 /// <summary>
-/// Der Desktop des Explorers, angesprochen wie in Raymond Chens Beispiel
-/// "Manipulating the positions of desktop icons": ShellWindows liefert das
-/// Desktop-Fenster, dessen Browser die aktive Ansicht, und die Ansicht ist
-/// ein IFolderView - mit GetItemPosition und SelectAndPositionItems.
+/// Explorer's desktop, accessed as in Raymond Chen's example "Manipulating
+/// the positions of desktop icons": ShellWindows returns the desktop window,
+/// its browser the active view, and the view is an IFolderView - with
+/// GetItemPosition and SelectAndPositionItems.
 /// </summary>
 [SupportedOSPlatform("windows")]
 public sealed class ExplorerDesktop : IDesktopView
 {
-    private readonly IFolderView2 _ansicht;
-    private readonly IShellFolder _ordner;
-    private readonly IntPtr _fenster;
+    /// <summary>
+    /// Opens Explorer's desktop. While Explorer is (re)starting - after sign-in
+    /// or right after the restart for the taskbar - the taskbar is often there
+    /// already, but the desktop only seconds later. Wait that long instead of
+    /// giving up with "no Explorer desktop".
+    /// </summary>
+    public static ExplorerDesktop Open(TimeSpan? atMost = null)
+        => DesktopIcons.WithWaiting(() => new ExplorerDesktop(), atMost ?? TimeSpan.FromSeconds(20), ex => ex is NoDesktopException);
+
+    private readonly IFolderView2 _view;
+    private readonly IShellFolder _folder;
+    private readonly IntPtr _window;
     private readonly List<IntPtr> _pidls = new();
 
     public ExplorerDesktop()
@@ -396,26 +427,29 @@ public sealed class ExplorerDesktop : IDesktopView
         object? shellWindows = null;
         try
         {
-            var typ = Type.GetTypeFromCLSID(new Guid("9BA05972-F6A8-11CF-A442-00A0C90A8F39"))
-                      ?? throw new InvalidOperationException("ShellWindows ist nicht registriert.");
-            shellWindows = Activator.CreateInstance(typ)
-                           ?? throw new InvalidOperationException("ShellWindows ließ sich nicht anlegen.");
-            object ort = 0;          // CSIDL_DESKTOP
-            object? wurzel = null;   // VT_EMPTY
-            int hr = ((IShellWindows)shellWindows).FindWindowSW(ref ort, ref wurzel, SWC_DESKTOP, out _, SWFO_NEEDDISPATCH, out var dispatch);
+            var valueType = Type.GetTypeFromCLSID(new Guid("9BA05972-F6A8-11CF-A442-00A0C90A8F39"))
+                      ?? throw new InvalidOperationException(Loc.Tr("ShellWindows ist nicht registriert.", "ShellWindows is not registered."));
+            shellWindows = Activator.CreateInstance(valueType)
+                           ?? throw new InvalidOperationException(Loc.Tr("ShellWindows ließ sich nicht anlegen.", "ShellWindows could not be created."));
+            object location = 0;          // CSIDL_DESKTOP
+            object? root = null;   // VT_EMPTY
+            int hr = ((IShellWindows)shellWindows).FindWindowSW(ref location, ref root, SWC_DESKTOP, out _, SWFO_NEEDDISPATCH, out var dispatch);
             if (hr != 0 || dispatch is null)
-                throw new InvalidOperationException($"Kein Explorer-Desktop gefunden (0x{hr:X8}) - läuft der Explorer?");
+                throw new NoDesktopException(Loc.Tr($"Kein Explorer-Desktop gefunden (0x{hr:X8}) - läuft der Explorer?", $"No Explorer desktop found (0x{hr:X8}) - is Explorer running?"));
 
             var sid = SID_STopLevelBrowser;
             var iidBrowser = typeof(IShellBrowser).GUID;
-            Pruefe(((IComServiceProvider)dispatch).QueryService(ref sid, ref iidBrowser, out var browser), "QueryService");
-            Pruefe(((IShellBrowser)browser).QueryActiveShellView(out var ansicht), "QueryActiveShellView");
+            // Registered, but without a view yet: "not there yet" as well.
+            int hrService = ((IComServiceProvider)dispatch).QueryService(ref sid, ref iidBrowser, out var browser);
+            if (hrService < 0) throw new NoDesktopException(Loc.Tr($"Der Explorer-Desktop ist noch nicht bereit (QueryService 0x{hrService:X8}).", $"The Explorer desktop is not ready yet (QueryService 0x{hrService:X8})."));
+            int hrView = ((IShellBrowser)browser).QueryActiveShellView(out var view);
+            if (hrView < 0 || view is null) throw new NoDesktopException(Loc.Tr($"Der Explorer-Desktop ist noch nicht bereit (QueryActiveShellView 0x{hrView:X8}).", $"The Explorer desktop is not ready yet (QueryActiveShellView 0x{hrView:X8})."));
 
-            _ansicht = (IFolderView2)ansicht;
-            Pruefe(((IShellView)ansicht).GetWindow(out _fenster), "GetWindow");
-            var iidOrdner = typeof(IShellFolder).GUID;
-            Pruefe(_ansicht.GetFolder(ref iidOrdner, out var ordner), "GetFolder");
-            _ordner = (IShellFolder)ordner;
+            _view = (IFolderView2)view;
+            ThrowIfFailed(((IShellView)view).GetWindow(out _window), "GetWindow");
+            var iidFolder = typeof(IShellFolder).GUID;
+            ThrowIfFailed(_view.GetFolder(ref iidFolder, out var folder), "GetFolder");
+            _folder = (IShellFolder)folder;
         }
         finally
         {
@@ -423,68 +457,67 @@ public sealed class ExplorerDesktop : IDesktopView
         }
     }
 
-    public (int Breite, int Hoehe) Groesse()
-        => GetClientRect(_fenster, out var r) ? (r.Right - r.Left, r.Bottom - r.Top) : (0, 0);
+    public (int Width, int Height) Size()
+        => GetClientRect(_window, out var r) ? (r.Right - r.Left, r.Bottom - r.Top) : (0, 0);
 
-    public bool AutomatischAnordnen
+    public bool AutoArrange
     {
         get => (Flags() & FWF_AUTOARRANGE) != 0;
-        set => Pruefe(_ansicht.SetCurrentFolderFlags(FWF_AUTOARRANGE, value ? FWF_AUTOARRANGE : 0), "SetCurrentFolderFlags");
+        set => ThrowIfFailed(_view.SetCurrentFolderFlags(FWF_AUTOARRANGE, value ? FWF_AUTOARRANGE : 0), "SetCurrentFolderFlags");
     }
 
-    public bool AmRasterAusrichten
+    public bool SnapToGrid
     {
         get => (Flags() & FWF_SNAPTOGRID) != 0;
-        set => Pruefe(_ansicht.SetCurrentFolderFlags(FWF_SNAPTOGRID, value ? FWF_SNAPTOGRID : 0), "SetCurrentFolderFlags");
+        set => ThrowIfFailed(_view.SetCurrentFolderFlags(FWF_SNAPTOGRID, value ? FWF_SNAPTOGRID : 0), "SetCurrentFolderFlags");
     }
 
     private uint Flags()
     {
-        Pruefe(_ansicht.GetCurrentFolderFlags(out var f), "GetCurrentFolderFlags");
+        ThrowIfFailed(_view.GetCurrentFolderFlags(out var f), "GetCurrentFolderFlags");
         return f;
     }
 
-    public IReadOnlyList<DesktopIcon> Symbole()
+    public IReadOnlyList<DesktopIcon> Icons()
     {
-        FreiePidls();
-        Pruefe(_ansicht.ItemCount(SVGIO_ALLVIEW, out var anzahl), "ItemCount");
-        var liste = new List<DesktopIcon>(anzahl);
-        for (int i = 0; i < anzahl; i++)
+        FreePidls();
+        ThrowIfFailed(_view.ItemCount(SVGIO_ALLVIEW, out var count), "ItemCount");
+        var list = new List<DesktopIcon>(count);
+        for (int i = 0; i < count; i++)
         {
-            if (_ansicht.Item(i, out var pidl) != 0 || pidl == IntPtr.Zero) { _pidls.Add(IntPtr.Zero); liste.Add(new DesktopIcon("", "", 0, 0)); continue; }
+            if (_view.Item(i, out var pidl) != 0 || pidl == IntPtr.Zero) { _pidls.Add(IntPtr.Zero); list.Add(new DesktopIcon("", "", 0, 0)); continue; }
             _pidls.Add(pidl);
-            _ansicht.GetItemPosition(pidl, out var pt);
-            liste.Add(new DesktopIcon(Name(pidl, SHGDN_INFOLDER | SHGDN_FORPARSING), Name(pidl, SHGDN_NORMAL), pt.X, pt.Y));
+            _view.GetItemPosition(pidl, out var pt);
+            list.Add(new DesktopIcon(Name(pidl, SHGDN_INFOLDER | SHGDN_FORPARSING), Name(pidl, SHGDN_NORMAL), pt.X, pt.Y));
         }
-        return liste;
+        return list;
     }
 
     /// <summary>
-    /// "Aktualisieren" aus dem Kontextmenue des Desktops: Befehl 0x7103 an die
-    /// Ansicht. Erst danach zeigt der Explorer frisch eingeschaltete
-    /// Systemsymbole.
+    /// "Refresh" from the desktop's context menu: command 0x7103 sent to the
+    /// view. Only then does Explorer show freshly enabled system icons.
     /// </summary>
-    public void Aktualisieren()
+    public void Refresh()
     {
         const uint WM_COMMAND = 0x0111;
-        PostMessageW(_fenster, WM_COMMAND, (IntPtr)0x7103, IntPtr.Zero);
+        PostMessageW(_window, WM_COMMAND, (IntPtr)0x7103, IntPtr.Zero);
     }
 
-    public void Setzen(int index, int x, int y)
+    public void Set(int index, int x, int y)
     {
         var pidl = _pidls[index];
-        if (pidl == IntPtr.Zero) throw new InvalidOperationException("Symbol ohne Kennung.");
-        Pruefe(_ansicht.SelectAndPositionItems(1, new[] { pidl }, new[] { new POINT { X = x, Y = y } }, SVSI_POSITIONITEM),
+        if (pidl == IntPtr.Zero) throw new InvalidOperationException(Loc.Tr("Symbol ohne Kennung.", "Icon without an identifier."));
+        ThrowIfFailed(_view.SelectAndPositionItems(1, new[] { pidl }, new[] { new POINT { X = x, Y = y } }, SVSI_POSITIONITEM),
                "SelectAndPositionItems");
     }
 
-    private string Name(IntPtr pidl, uint art)
+    private string Name(IntPtr pidl, uint kind)
     {
         var strret = Marshal.AllocCoTaskMem(1024);
         try
         {
             for (int i = 0; i < 1024; i += 8) Marshal.WriteInt64(strret, i, 0);
-            if (_ordner.GetDisplayNameOf(pidl, art, strret) != 0) return "";
+            if (_folder.GetDisplayNameOf(pidl, kind, strret) != 0) return "";
             if (StrRetToStrW(strret, pidl, out var text) != 0 || text == IntPtr.Zero) return "";
             try { return Marshal.PtrToStringUni(text) ?? ""; }
             finally { Marshal.FreeCoTaskMem(text); }
@@ -492,7 +525,7 @@ public sealed class ExplorerDesktop : IDesktopView
         finally { Marshal.FreeCoTaskMem(strret); }
     }
 
-    private void FreiePidls()
+    private void FreePidls()
     {
         foreach (var p in _pidls) if (p != IntPtr.Zero) Marshal.FreeCoTaskMem(p);
         _pidls.Clear();
@@ -500,23 +533,23 @@ public sealed class ExplorerDesktop : IDesktopView
 
     public void Dispose()
     {
-        FreiePidls();
-        try { Marshal.ReleaseComObject(_ordner); } catch { }
-        try { Marshal.ReleaseComObject(_ansicht); } catch { }
+        FreePidls();
+        try { Marshal.ReleaseComObject(_folder); } catch { }
+        try { Marshal.ReleaseComObject(_view); } catch { }
     }
 
-    private static void Pruefe(int hr, string was)
+    private static void ThrowIfFailed(int hr, string what)
     {
-        if (hr < 0) throw new COMException($"{was} fehlgeschlagen (0x{hr:X8}).", hr);
+        if (hr < 0) throw new COMException(Loc.Tr($"{what} fehlgeschlagen (0x{hr:X8}).", $"{what} failed (0x{hr:X8})."), hr);
     }
 
-    /// <summary>Der aufrufende Thread rechnet in echten Bildpunkten (pro Monitor).</summary>
+    /// <summary>The calling thread works in real pixels (per monitor).</summary>
     internal static void PerMonitorDpi()
     {
-        try { SetThreadDpiAwarenessContext(new IntPtr(-4)); } catch { /* aeltere Windows-Fassung */ }
+        try { SetThreadDpiAwarenessContext(new IntPtr(-4)); } catch { /* older Windows version */ }
     }
 
-    // ------------------------------------------------------------ Windows-Schnittstellen
+    // ------------------------------------------------------------ Windows interfaces
 
     private const int SWC_DESKTOP = 8;
     private const int SWFO_NEEDDISPATCH = 1;
@@ -537,10 +570,10 @@ public sealed class ExplorerDesktop : IDesktopView
     [DllImport("user32.dll")] private static extern IntPtr SetThreadDpiAwarenessContext(IntPtr context);
     [DllImport("shlwapi.dll")] private static extern int StrRetToStrW(IntPtr pstr, IntPtr pidl, out IntPtr ppsz);
 
-    // Platzhalter (_n) halten die Reihenfolge der Methoden ein; aufgerufen
-    // werden nur die ausgeschriebenen.
+    // Placeholders (_n) keep the order of the methods; only the spelled-out
+    // ones are called.
 
-    /// <summary>IShellWindows - ein duales Interface: nach IUnknown kommen die vier von IDispatch.</summary>
+    /// <summary>IShellWindows - a dual interface: the four IDispatch methods follow IUnknown.</summary>
     [ComImport, Guid("85CB6900-4D95-11CF-960C-0080C7F4EE85"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
     private interface IShellWindows
     {
@@ -582,7 +615,7 @@ public sealed class ExplorerDesktop : IDesktopView
         [PreserveSig] int GetDisplayNameOf(IntPtr pidl, uint uFlags, IntPtr pName);
     }
 
-    /// <summary>IFolderView2 - mit allen Methoden von IFolderView davor.</summary>
+    /// <summary>IFolderView2 - with all methods of IFolderView before it.</summary>
     [ComImport, Guid("1AF3A467-214F-4298-908E-06B03E0B39F9"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
     private interface IFolderView2
     {
@@ -609,3 +642,6 @@ public sealed class ExplorerDesktop : IDesktopView
         [PreserveSig] int GetCurrentFolderFlags(out uint pdwFlags);
     }
 }
+
+/// <summary>The Explorer desktop is not there (yet) - if Explorer is running, it will be soon.</summary>
+public sealed class NoDesktopException(string message) : InvalidOperationException(message);

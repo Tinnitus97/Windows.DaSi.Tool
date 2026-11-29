@@ -3,6 +3,7 @@ using System.IO;
 using System.Text;
 using System.Threading.Tasks;
 using Avalonia;
+using WindowsDaSiTool.Services;
 
 namespace WindowsDaSiTool;
 
@@ -14,13 +15,13 @@ internal static class Program
     [STAThread]
     public static void Main(string[] args)
     {
-        // Codepage 850 (u.a. von Robocopy genutzt) ist in modernem .NET nicht
-        // mehr standardmaessig verfuegbar. Provider einmalig registrieren,
-        // sonst wirft Encoding.GetEncoding(850) eine Exception.
+        // Code page 850 (used by robocopy, among others) is no longer available
+        // by default in modern .NET. Register the provider once, otherwise
+        // Encoding.GetEncoding(850) throws.
         Encoding.RegisterProvider(CodePagesEncodingProvider.Instance);
 
-        // Globale Absturz-Faenger: schreiben jede unbehandelte Exception in
-        // eine Logdatei auf dem Desktop, statt die App kommentarlos zu beenden.
+        // Global crash handlers: write every unhandled exception to a log file
+        // on the desktop instead of letting the app vanish without a word.
         AppDomain.CurrentDomain.UnhandledException += (_, e) =>
             WriteCrashLog("AppDomain.UnhandledException", e.ExceptionObject as Exception);
 
@@ -49,8 +50,8 @@ internal static class Program
             .LogToTrace();
 
     /// <summary>
-    /// Schreibt einen Absturzbericht nach %USERPROFILE%\Desktop\WindowsDaSiTool_Absturz.log
-    /// (mit Fallback ins TEMP-Verzeichnis).
+    /// Writes a crash report to %USERPROFILE%\Desktop\WindowsDaSiTool_Absturz.log
+    /// (falls back to the TEMP folder).
     /// </summary>
     public static void WriteCrashLog(string source, Exception? ex)
     {
@@ -58,17 +59,19 @@ internal static class Program
         {
             var sb = new StringBuilder();
             sb.AppendLine("========================================");
-            sb.AppendLine($"Zeit:    {DateTime.Now:yyyy-MM-dd HH:mm:ss}");
-            sb.AppendLine($"Quelle:  {source}");
-            sb.AppendLine($"Typ:     {ex?.GetType().FullName ?? "(unbekannt)"}");
-            sb.AppendLine($"Meldung: {ex?.Message}");
+            // Field names in the UI language; the crash can happen before the
+            // language is set - then German, like the program's default.
+            sb.AppendLine($"{Loc.Tr("Zeit:   ", "Time:   ")} {DateTime.Now:yyyy-MM-dd HH:mm:ss}");
+            sb.AppendLine($"{Loc.Tr("Quelle: ", "Source: ")} {source}");
+            sb.AppendLine($"{Loc.Tr("Typ:    ", "Type:   ")} {ex?.GetType().FullName ?? Loc.Tr("(unbekannt)", "(unknown)")}");
+            sb.AppendLine($"{Loc.Tr("Meldung:", "Message:")} {ex?.Message}");
             sb.AppendLine("StackTrace:");
-            sb.AppendLine(ex?.StackTrace ?? "(keiner)");
+            sb.AppendLine(ex?.StackTrace ?? Loc.Tr("(keiner)", "(none)"));
             if (ex?.InnerException is { } inner)
             {
                 sb.AppendLine("--- InnerException ---");
-                sb.AppendLine($"Typ:     {inner.GetType().FullName}");
-                sb.AppendLine($"Meldung: {inner.Message}");
+                sb.AppendLine($"{Loc.Tr("Typ:    ", "Type:   ")} {inner.GetType().FullName}");
+                sb.AppendLine($"{Loc.Tr("Meldung:", "Message:")} {inner.Message}");
                 sb.AppendLine(inner.StackTrace);
             }
             sb.AppendLine();
@@ -87,7 +90,7 @@ internal static class Program
         }
         catch
         {
-            // Wenn selbst das Schreiben scheitert, gibt es nichts mehr zu tun.
+            // If even writing fails, there is nothing left to do.
         }
     }
 }
