@@ -7,7 +7,15 @@ die Versionierung folgt [Semantic Versioning](https://semver.org/lang/de/).
 
 ---
 
-## [Unveröffentlicht]
+## [1.3.0] - 2026-11-29
+
+Diese Version wertet echte Protokolle eines Umzugs von Windows 10 auf Windows 11 aus:
+Drucker, winget und Taskleiste sagen jetzt genau, was geklappt hat, was fehlt und was
+hilft – statt pauschal „fehlgeschlagen“ oder „wiederhergestellt“. Mit englischer
+Oberfläche sind Protokoll, Fehlermeldungen und Protokolldatei durchgehend englisch.
+Unter der Haube ist der Quelltext komplett englisch benannt und kommentiert.
+**Sicherungen bleiben dabei in beide Richtungen kompatibel:** Was 1.2.8 gesichert hat,
+stellt 1.3.0 wieder her, und umgekehrt.
 
 ### Behoben
 
@@ -87,6 +95,13 @@ die Versionierung folgt [Semantic Versioning](https://semver.org/lang/de/).
 - Die Prüfprogramme melden sich auf Englisch: alle Beschriftungen, Abschnitte und
   Konsolenzeilen, am Ende `Result: … passed, 0 failed.` Erwartete Meldungen des
   Programms prüfen sie weiterhin im Wortlaut, deutsch wie englisch.
+- Auch interne Namen, die niemand zu sehen bekommt, sind englisch: das Austauschskript
+  der Selbstaktualisierung (`swap.cmd`), die Kennwörter in den erzeugten
+  PowerShell-Skripten (`DASI-INSTALLED` …) und die Endungen von Zwischendateien.
+- **Ausführlichere Veröffentlichungen.** Auf der Seite einer Veröffentlichung steht
+  jetzt der ganze Abschnitt aus diesem CHANGELOG, dazu der Download mit Prüfsumme;
+  bisher war dort nur der Titel des Pull Requests zu sehen. `tools/release-notes.py`
+  baut den Text, der Release-Workflow bricht ab, wenn der Abschnitt fehlt.
 
 ---
 
@@ -935,6 +950,7 @@ PowerShell/WPF-Skripts als native C#-Anwendung mit Avalonia.
 
 ---
 
+[1.3.0]: https://github.com/Tinnitus97/Windows.DaSi.Tool/releases/tag/1.3.0
 [1.2.8]: https://github.com/Tinnitus97/Windows.DaSi.Tool/releases/tag/1.2.8
 [1.2.7]: https://github.com/Tinnitus97/Windows.DaSi.Tool/releases/tag/1.2.7
 [1.2.6]: https://github.com/Tinnitus97/Windows.DaSi.Tool/releases/tag/1.2.6

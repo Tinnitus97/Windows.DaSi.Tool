@@ -81,6 +81,14 @@ jobs:
             exit 1
           }
 
+          # The release text is the version's section of CHANGELOG.md - check
+          # it now, before minutes of compiling. The checksum is added later.
+          python tools/release-notes.py --version $version --repo '${{ github.repository }}' --tag $tag --out release-notes.md
+          if ($LASTEXITCODE -ne 0) {
+            Write-Host "::error::CHANGELOG.md needs a section '## [$version] - <date>' - it becomes the text of the release."
+            exit 1
+          }
+
           "version=$version"           >> $env:GITHUB_OUTPUT
           "tag=$tag"                   >> $env:GITHUB_OUTPUT
           "csproj=$($csproj.FullName)" >> $env:GITHUB_OUTPUT
@@ -105,12 +113,29 @@ jobs:
           "sha256=$hash" >> $env:GITHUB_OUTPUT
           "$hash *WindowsDaSiTool.exe" | Out-File publish/SHA256SUMS.txt -Encoding ascii
 
+      # The text of the release: the version's section of CHANGELOG.md, then
+      # the download with its checksum. Until 1.2.8 the page only showed
+      # GitHub's generated list - the title of the pull request.
+      - name: Write the release notes
+        shell: pwsh
+        run: |
+          python tools/release-notes.py `
+            --version '${{ steps.version.outputs.version }}' `
+            --repo    '${{ github.repository }}' `
+            --tag     '${{ steps.version.outputs.tag }}' `
+            --sha256  '${{ steps.hash.outputs.sha256 }}' `
+            --out     release-notes.md
+          if ($LASTEXITCODE -ne 0) { throw 'The release notes could not be written.' }
+
       # Creates the tag as well if it does not exist yet (button path).
+      # generate_release_notes appends GitHub's list (pull requests,
+      # comparison with the previous version) below the text.
       - name: Create the release
         uses: softprops/action-gh-release@v3
         with:
           tag_name: ${{ steps.version.outputs.tag }}
           name: Windows DaSi Tool ${{ steps.version.outputs.version }}
+          body_path: release-notes.md
           files: |
             publish/WindowsDaSiTool.exe
             publish/SHA256SUMS.txt

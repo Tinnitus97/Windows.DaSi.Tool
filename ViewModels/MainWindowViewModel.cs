@@ -18,7 +18,7 @@ namespace WindowsDaSiTool.ViewModels;
 public partial class MainWindowViewModel : ObservableObject
 {
     // ---- Constants ----
-    private const string VersionString = "1.2.8";
+    private const string VersionString = "1.3.0";
 
     private readonly CancellationTokenState _cancel = new();
     private readonly ProcessRunner _runner;

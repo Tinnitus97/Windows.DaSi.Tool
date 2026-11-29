@@ -27,6 +27,16 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
+      # The release text comes from CHANGELOG.md (tools/release-notes.py). If
+      # <Version> in the project file was raised without a CHANGELOG section,
+      # this says so now - not only when publishing.
+      - name: Release notes for the current version
+        shell: pwsh
+        run: |
+          $version = ([xml](Get-Content WindowsDaSiTool.csproj)).Project.PropertyGroup.Version | Where-Object { $_ }
+          python tools/release-notes.py --version $version --repo '${{ github.repository }}' --tag $version --out release-notes.md
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+
       - uses: ./.github/actions/dotnet-lts
 
       # coverlet measures which lines the tests execute (dotnet-tools.json).

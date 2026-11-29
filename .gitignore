@@ -21,3 +21,5 @@ coverage/
 
 # Python bytecode
 __pycache__/
+# Written by tools/release-notes.py in the workflows
+release-notes.md

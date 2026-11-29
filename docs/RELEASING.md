@@ -16,7 +16,14 @@ Ein Stand, ein Etikett, ein `update.json`.
 1. `<Version>` in der `.csproj` und `VersionString` in
    `ViewModels/MainWindowViewModel.cs` auf dieselbe Nummer setzen
    (und `app.manifest`, wenn du es sauber halten willst).
-2. `CHANGELOG.md` ergänzen.
+2. `CHANGELOG.md` ergänzen: den Abschnitt `## [Unveröffentlicht]` in
+   `## [1.0.6] - JJJJ-MM-TT` umbenennen (gleiche Nummer wie in der `.csproj`).
+   **Dieser Abschnitt wird der Text der Veröffentlichung** – samt Download und
+   Prüfsumme, darunter die Liste, die GitHub selbst erzeugt (Pull Requests,
+   Vergleich mit der Vorversion). `tools/release-notes.py` baut ihn; fehlt der
+   Abschnitt, bricht der Workflow gleich am Anfang ab, und schon der normale
+   Build (`build.yml`) meldet es. Ausprobieren:
+   `python tools/release-notes.py --version 1.0.6 --repo Tinnitus97/Windows.DaSi.Tool --tag 1.0.6`
 3. Committen und pushen (GitHub Desktop: *Commit* → *Push origin*).
 4. Veröffentlichen — **einer** der drei Wege:
 
@@ -100,6 +107,7 @@ Services/  ViewModels/  Views/
 Assets/app.ico
 
 tools/write-update-json.py    schreibt update.json fort
+tools/release-notes.py        Text der Veröffentlichung aus CHANGELOG.md
 tools/coverage.py             meldet Funktionen ohne Prüfung (CI)
 tests/DaSiTests/              Prüfungen der Dienste
 tests/DaSiGuiTests/           Prüfungen der Oberfläche (ohne Bildschirm)
