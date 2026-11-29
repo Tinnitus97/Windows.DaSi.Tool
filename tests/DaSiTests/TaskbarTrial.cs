@@ -28,12 +28,12 @@ internal static partial class Program
     [SupportedOSPlatform("windows")]
     private static void TaskbarTrial(string root)
     {
-        Console.WriteLine("\n== Taskleiste: Versuch am echten Windows ==");
+        Console.WriteLine("\n== Taskbar: trial on real Windows ==");
         using (var nt = Registry.LocalMachine.OpenSubKey(@"SOFTWARE\Microsoft\Windows NT\CurrentVersion"))
             Console.WriteLine($"         Windows: {nt?.GetValue("ProductName")} {nt?.GetValue("DisplayVersion")}, Build {nt?.GetValue("CurrentBuild")}.{nt?.GetValue("UBR")}");
         if (!ExplorerRestart.TaskbarPresent())
         {
-            Console.WriteLine("         (keine Taskleiste auf diesem Laeufer - uebersprungen)");
+            Console.WriteLine("         (no taskbar on this runner - skipped)");
             return;
         }
 
@@ -54,7 +54,7 @@ internal static partial class Program
             var log = new CapturedLog();
             var sicherung = Path.Combine(root, "tl-sicherung");
             new BackupService(new ProcessRunner(c), c, log.Write) { SourcePath = profil, BackupPath = sicherung }.BackupDesktopIcons().Wait();
-            foreach (var z in log.Lines.Where(z => z.Contains("Taskleiste", StringComparison.OrdinalIgnoreCase))) Console.WriteLine("         Dienst: " + z.Trim());
+            foreach (var z in log.Lines.Where(z => z.Contains("Taskleiste", StringComparison.OrdinalIgnoreCase))) Console.WriteLine("         service: " + z.Trim());
             // Keep it for another runner: restore on another PC.
             if (Environment.GetEnvironmentVariable("DASI_TASKBAR_KEEP") is { Length: > 0 } ablage && Directory.Exists(sicherung))
             {
@@ -64,7 +64,7 @@ internal static partial class Program
                     Directory.CreateDirectory(Path.GetDirectoryName(ziel)!);
                     File.Copy(datei, ziel, true);
                 }
-                Console.WriteLine($"         Sicherung abgelegt: {ablage}");
+                Console.WriteLine($"         backup kept: {ablage}");
             }
 
             // 2. Clear and restart Explorer.
@@ -74,14 +74,14 @@ internal static partial class Program
             // 3. Restore through the service.
             log.Clear();
             new BackupService(new ProcessRunner(c), c, log.Write) { SourcePath = profil, BackupPath = sicherung }.RestoreDesktopIcons().Wait();
-            foreach (var z in log.Lines.Where(z => z.Contains("Taskleiste", StringComparison.OrdinalIgnoreCase) || z.Contains("Explorer"))) Console.WriteLine("         Dienst: " + z.Trim());
+            foreach (var z in log.Lines.Where(z => z.Contains("Taskleiste", StringComparison.OrdinalIgnoreCase) || z.Contains("Explorer"))) Console.WriteLine("         service: " + z.Trim());
             var geschrieben = ReadTaskband();
             var knoepfeDanach = DumpTaskbar("wiederhergestellt", pinOrdner, mitInhalt: false);
             System.Threading.Thread.Sleep(10000);
             var spaeter = ReadTaskband();
-            Console.WriteLine($"         Favorites 10 s spaeter: {(SameValue(geschrieben, spaeter, "Favorites") ? "unveraendert" : "VOM EXPLORER GEAENDERT")}");
+            Console.WriteLine($"         Favorites 10 s later: {(SameValue(geschrieben, spaeter, "Favorites") ? "unchanged" : "CHANGED BY EXPLORER")}");
             DumpTaskbar("10 s spaeter", pinOrdner, mitInhalt: false);
-            Console.WriteLine($"         Knoepfe wie vorher: {(knoepfeVorher.SequenceEqual(knoepfeDanach) ? "ja" : "NEIN")}");
+            Console.WriteLine($"         buttons as before: {(knoepfeVorher.SequenceEqual(knoepfeDanach) ? "yes" : "NO")}");
 
             // 4. A shortcut whose target does not exist here (like Firefox from
             //    "Program Files (x86)" on a PC with 64-bit Firefox).
@@ -96,7 +96,7 @@ internal static partial class Program
                     if (string.IsNullOrEmpty(ziel) || !File.Exists(ziel)) continue;
                     SetLinkTarget(lnk, Path.Combine(@"C:\Program Files (x86)\DaSi-gibt-es-nicht", Path.GetFileName(ziel)));
                     umgebogen = Path.GetFileName(lnk);
-                    Console.WriteLine($"         {umgebogen}: Ziel umgebogen auf {LinkTarget(lnk)}");
+                    Console.WriteLine($"         {umgebogen}: target redirected to {LinkTarget(lnk)}");
                     break;
                 }
                 ClearTaskbar(pinOrdner);
@@ -105,7 +105,7 @@ internal static partial class Program
                 var geschrieben2 = ReadTaskband();
                 DumpTaskbar("mit fehlendem Ziel", pinOrdner, mitInhalt: false);
                 System.Threading.Thread.Sleep(10000);
-                Console.WriteLine($"         Favorites 10 s spaeter: {(SameValue(geschrieben2, ReadTaskband(), "Favorites") ? "unveraendert" : "VOM EXPLORER GEAENDERT")}");
+                Console.WriteLine($"         Favorites 10 s later: {(SameValue(geschrieben2, ReadTaskband(), "Favorites") ? "unchanged" : "CHANGED BY EXPLORER")}");
                 DumpTaskbar("mit fehlendem Ziel, 10 s spaeter", pinOrdner, mitInhalt: false);
 
                 // 4b. The shortcut itself is missing (Taskband points to nothing).
@@ -115,12 +115,12 @@ internal static partial class Program
                     ClearTaskbar(pinOrdner);
                     log.Clear();
                     new BackupService(new ProcessRunner(c), c, log.Write) { SourcePath = profil, BackupPath = sicherung }.RestoreDesktopIcons().Wait();
-                    foreach (var z in log.Lines.Where(z => z.Contains("Taskleiste", StringComparison.OrdinalIgnoreCase) || z.Contains("fehlen"))) Console.WriteLine("         Dienst: " + z.Trim());
+                    foreach (var z in log.Lines.Where(z => z.Contains("Taskleiste", StringComparison.OrdinalIgnoreCase) || z.Contains("fehlen"))) Console.WriteLine("         service: " + z.Trim());
                     var geschrieben3 = ReadTaskband();
                     DumpTaskbar("Verknuepfung fehlt", pinOrdner, mitInhalt: false);
                     System.Threading.Thread.Sleep(10000);
                     var danach3 = ReadTaskband();
-                    Console.WriteLine($"         Favorites 10 s spaeter: {(SameValue(geschrieben3, danach3, "Favorites") ? "unveraendert" : "VOM EXPLORER GEAENDERT")}");
+                    Console.WriteLine($"         Favorites 10 s later: {(SameValue(geschrieben3, danach3, "Favorites") ? "unchanged" : "CHANGED BY EXPLORER")}");
                     DumpTaskbar("Verknuepfung fehlt, 10 s spaeter", pinOrdner, mitInhalt: true);
                 }
             }
@@ -155,14 +155,14 @@ internal static partial class Program
                 ClearTaskbar(pinOrdner);
                 log.Clear();
                 new BackupService(new ProcessRunner(c), c, log.Write) { SourcePath = profil, BackupPath = unbekannt }.RestoreDesktopIcons().Wait();
-                foreach (var z in log.Lines.Where(z => z.Contains("Taskleiste", StringComparison.OrdinalIgnoreCase))) Console.WriteLine("         Dienst: " + z.Trim());
+                foreach (var z in log.Lines.Where(z => z.Contains("Taskleiste", StringComparison.OrdinalIgnoreCase))) Console.WriteLine("         service: " + z.Trim());
                 var geschrieben6 = ReadTaskband();
                 DumpTaskbar("App-Kennung unbekannt", pinOrdner, mitInhalt: false);
                 System.Threading.Thread.Sleep(10000);
                 var danach6 = ReadTaskband();
                 var fav6 = danach6.FirstOrDefault(e => e.Name == "Favorites");
-                Console.WriteLine($"         Favorites 10 s spaeter: {(SameValue(geschrieben6, danach6, "Favorites") ? "unveraendert" : "VOM EXPLORER GEAENDERT")}, "
-                    + $"nennt DaSiXY: {(fav6 is not null && System.Text.Encoding.Unicode.GetString(Convert.FromBase64String(fav6.Value)).Contains("DaSiXY"))}");
+                Console.WriteLine($"         Favorites 10 s later: {(SameValue(geschrieben6, danach6, "Favorites") ? "unchanged" : "CHANGED BY EXPLORER")}, "
+                    + $"names DaSiXY: {(fav6 is not null && System.Text.Encoding.Unicode.GetString(Convert.FromBase64String(fav6.Value)).Contains("DaSiXY"))}");
                 DumpTaskbar("App-Kennung unbekannt, 10 s spaeter", pinOrdner, mitInhalt: true);
 
                 // A program with that ID in the Start menu.
@@ -171,7 +171,7 @@ internal static partial class Program
                 if (edge is not null)
                 {
                     Shortcut.Create(start, edge, "DaSiXY");
-                    Console.WriteLine($"         Startmenue: {start} -> {edge}, Kennung {Shortcut.Read(start)?.AppId}");
+                    Console.WriteLine($"         Start menu: {start} -> {edge}, ID {Shortcut.Read(start)?.AppId}");
                     System.Threading.Thread.Sleep(5000);
                     DumpTaskbar("Programm mit der Kennung nachgereicht (ohne Neustart)", pinOrdner, mitInhalt: false);
                     ExplorerRestart.Restart(TimeSpan.FromSeconds(20)).GetAwaiter().GetResult();
@@ -214,28 +214,28 @@ internal static partial class Program
                 }
                 tl7.Taskband.First(e => e.Name == "Favorites").Value = Convert.ToBase64String(alt7.ToArray());
                 Taskbar.Save(ordner7, tl7);
-                Console.WriteLine($"   == altes Format: {umgebaut7} Eintraege umgebaut, {fav7.Length} -> {alt7.Count} Bytes ==");
+                Console.WriteLine($"   == old format: {umgebaut7} entries rebuilt, {fav7.Length} -> {alt7.Count} bytes ==");
                 ClearTaskbar(pinOrdner);
                 log.Clear();
                 new BackupService(new ProcessRunner(c), c, log.Write) { SourcePath = profil, BackupPath = ordner7 }.RestoreDesktopIcons().Wait();
-                foreach (var z in log.Lines.Where(z => z.Contains("Taskleiste", StringComparison.OrdinalIgnoreCase))) Console.WriteLine("         Dienst: " + z.Trim());
+                foreach (var z in log.Lines.Where(z => z.Contains("Taskleiste", StringComparison.OrdinalIgnoreCase))) Console.WriteLine("         service: " + z.Trim());
                 DumpTaskbar("altes Format", pinOrdner, mitInhalt: false);
             }
 
             // 5. The backup of another PC (another runner, another Windows).
             if (Environment.GetEnvironmentVariable("DASI_TASKBAR_FOREIGN") is { Length: > 0 } fremd && Directory.Exists(fremd))
             {
-                Console.WriteLine($"   == Sicherung eines anderen PCs: {fremd} ==");
+                Console.WriteLine($"   == backup of another PC: {fremd} ==");
                 var tl = Taskbar.Load(fremd);
-                Console.WriteLine($"         gesichert auf {tl?.Computer}: {string.Join(", ", tl?.Shortcuts ?? new List<string>())}, Taskband: {string.Join(", ", tl?.Taskband.Select(e => e.Name) ?? Array.Empty<string>())}");
+                Console.WriteLine($"         backed up on {tl?.Computer}: {string.Join(", ", tl?.Shortcuts ?? new List<string>())}, Taskband: {string.Join(", ", tl?.Taskband.Select(e => e.Name) ?? Array.Empty<string>())}");
                 ClearTaskbar(pinOrdner);
                 log.Clear();
                 new BackupService(new ProcessRunner(c), c, log.Write) { SourcePath = profil, BackupPath = fremd }.RestoreDesktopIcons().Wait();
-                foreach (var z in log.Lines.Where(z => z.Contains("Taskleiste", StringComparison.OrdinalIgnoreCase) || z.Contains("Explorer"))) Console.WriteLine("         Dienst: " + z.Trim());
+                foreach (var z in log.Lines.Where(z => z.Contains("Taskleiste", StringComparison.OrdinalIgnoreCase) || z.Contains("Explorer"))) Console.WriteLine("         service: " + z.Trim());
                 var geschriebenFremd = ReadTaskband();
                 DumpTaskbar("fremde Sicherung wiederhergestellt", pinOrdner, mitInhalt: true);
                 System.Threading.Thread.Sleep(10000);
-                Console.WriteLine($"         Favorites 10 s spaeter: {(SameValue(geschriebenFremd, ReadTaskband(), "Favorites") ? "unveraendert" : "VOM EXPLORER GEAENDERT")}");
+                Console.WriteLine($"         Favorites 10 s later: {(SameValue(geschriebenFremd, ReadTaskband(), "Favorites") ? "unchanged" : "CHANGED BY EXPLORER")}");
                 DumpTaskbar("fremde Sicherung, 10 s spaeter", pinOrdner, mitInhalt: true);
                 ExplorerRestart.Restart(TimeSpan.FromSeconds(20)).GetAwaiter().GetResult();
                 System.Threading.Thread.Sleep(5000);
@@ -244,7 +244,7 @@ internal static partial class Program
         }
         catch (Exception ex)
         {
-            Console.WriteLine("         Versuch abgebrochen: " + ex);
+            Console.WriteLine("         trial cancelled: " + ex);
         }
         finally
         {
@@ -259,7 +259,7 @@ internal static partial class Program
                 ExplorerRestart.Restart(TimeSpan.FromSeconds(20)).GetAwaiter().GetResult();
                 DumpTaskbar("Ausgangslage zurueck", pinOrdner, mitInhalt: false);
             }
-            catch (Exception ex) { Console.WriteLine("         Ausgangslage NICHT zurueck: " + ex.Message); }
+            catch (Exception ex) { Console.WriteLine("         starting state NOT restored: " + ex.Message); }
         }
     }
 
@@ -284,7 +284,7 @@ internal static partial class Program
         using (var k = Registry.CurrentUser.CreateSubKey(Taskbar.TaskbandKey))
             foreach (var n in k.GetValueNames()) k.DeleteValue(n, false);
         var (ok, _) = ExplorerRestart.Restart(TimeSpan.FromSeconds(20)).GetAwaiter().GetResult();
-        Console.WriteLine($"         geleert, Explorer neu gestartet: {ok}");
+        Console.WriteLine($"         cleared, Explorer restarted: {ok}");
         System.Threading.Thread.Sleep(3000);
     }
 
@@ -300,20 +300,20 @@ internal static partial class Program
             if (mitInhalt && e.Kind == "Binary")
             {
                 var b = Convert.FromBase64String(e.Value);
-                Console.WriteLine($"           Texte (UTF-16): {string.Join(" | ", ExtractStrings(b, unicode: true))}");
-                Console.WriteLine($"           Texte (ASCII):  {string.Join(" | ", ExtractStrings(b, unicode: false))}");
+                Console.WriteLine($"           texts (UTF-16): {string.Join(" | ", ExtractStrings(b, unicode: true))}");
+                Console.WriteLine($"           texts (ASCII):  {string.Join(" | ", ExtractStrings(b, unicode: false))}");
                 for (int i = 0; i < Math.Min(b.Length, 1024); i += 32)
                     Console.WriteLine($"           {i:X4}: {Convert.ToHexString(b, i, Math.Min(32, b.Length - i))}");
             }
         }
         foreach (var n in Taskbar.Shortcuts(pinOrdner))
-            Console.WriteLine($"         Verknuepfung {n} -> {LinkTarget(Path.Combine(pinOrdner, n))}");
+            Console.WriteLine($"         shortcut {n} -> {LinkTarget(Path.Combine(pinOrdner, n))}");
         var knoepfe = new List<string>();
         try
         {
             var tray = AutomationElement.FromHandle(FindWindowW("Shell_TrayWnd", null));
             var alle = tray.FindAll(TreeScope.Descendants, Condition.TrueCondition);
-            Console.WriteLine($"         UIA: {alle.Count} Elemente in der Taskleiste");
+            Console.WriteLine($"         UIA: {alle.Count} elements in the taskbar");
             foreach (AutomationElement el in alle)
             {
                 var info = el.Current;
@@ -327,9 +327,9 @@ internal static partial class Program
         catch (Exception ex) { Console.WriteLine("         UIA: " + ex.Message); }
         TaskbarScreenshot(wann);
         knoepfe.Sort(StringComparer.OrdinalIgnoreCase);
-        Console.WriteLine($"         App-Knoepfe: {(knoepfe.Count == 0 ? "keine" : string.Join(", ", knoepfe))}");
+        Console.WriteLine($"         app buttons: {(knoepfe.Count == 0 ? "none" : string.Join(", ", knoepfe))}");
         var com = TaskbarView.AppIds();
-        Console.WriteLine($"         Kennungen (TaskbarView): {(com is null ? "nicht lesbar" : string.Join(", ", com.OrderBy(k => k, StringComparer.OrdinalIgnoreCase)))}");
+        Console.WriteLine($"         IDs (TaskbarView): {(com is null ? "not readable" : string.Join(", ", com.OrderBy(k => k, StringComparer.OrdinalIgnoreCase)))}");
         return knoepfe;
     }
 
@@ -340,14 +340,14 @@ internal static partial class Program
         try
         {
             var tray = FindWindowW("Shell_TrayWnd", null);
-            if (tray == IntPtr.Zero || !GetWindowRect(tray, out var r)) { Console.WriteLine("         (keine Taskleiste fuers Foto)"); return; }
+            if (tray == IntPtr.Zero || !GetWindowRect(tray, out var r)) { Console.WriteLine("         (no taskbar for the screenshot)"); return; }
             var bild = DesktopScreenshot.CaptureVirtualScreen();
             var teil = DesktopScreenshot.Crop(bild.Bgra, bild.Width, bild.Height, r.Left - bild.Left, r.Top - bild.Top,
                                               r.Right - r.Left, r.Bottom - r.Top, out var w, out var h);
-            if (w == 0 || h == 0) { Console.WriteLine("         (Taskleiste ausserhalb des Bildschirms)"); return; }
-            Console.WriteLine($"DASI-FOTO {name.Replace(' ', '_')} {Convert.ToBase64String(PngWriter.EncodeBgra(w, h, teil))}");
+            if (w == 0 || h == 0) { Console.WriteLine("         (taskbar outside the screen)"); return; }
+            Console.WriteLine($"DASI-PHOTO {name.Replace(' ', '_')} {Convert.ToBase64String(PngWriter.EncodeBgra(w, h, teil))}");
         }
-        catch (Exception ex) { Console.WriteLine("         Foto: " + ex.Message); }
+        catch (Exception ex) { Console.WriteLine("         screenshot: " + ex.Message); }
     }
 
     [StructLayout(LayoutKind.Sequential)]

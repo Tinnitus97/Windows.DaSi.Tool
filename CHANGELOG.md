@@ -49,6 +49,9 @@ die Versionierung folgt [Semantic Versioning](https://semver.org/lang/de/).
   die Workflows samt Job-Namen (`build`, `firefox-real` …). Der Workflow zum
   Veröffentlichen heißt in GitHub jetzt *Release*, sein Eingabefeld *Version number*.
   Die Umschalter der echten Tests heißen `DASI_ONLY` und `DASI_BACKUP`.
+- Die Prüfprogramme melden sich auf Englisch: alle Beschriftungen, Abschnitte und
+  Konsolenzeilen, am Ende `Result: 566 passed, 0 failed.` Erwartete Meldungen des
+  Programms prüfen sie weiterhin im Wortlaut, deutsch wie englisch.
 
 ---
 

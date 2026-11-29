@@ -65,10 +65,10 @@ internal static partial class Program
     [SupportedOSPlatform("windows")]
     private static void FirefoxOldPc()
     {
-        Console.WriteLine("\n== Firefox echt, alter PC: ESR 32 Bit, Profil anlegen, sichern ==");
+        Console.WriteLine("\n== Firefox real, old PC: ESR 32-bit, create the profile, back it up ==");
         var sicherung = Environment.GetEnvironmentVariable("DASI_BACKUP") ?? throw new InvalidOperationException("DASI_BACKUP is not set");
         var esr = MozillaProfile.InstalledVersion(FxEsr32);
-        Check("alter PC: Firefox ESR 32 Bit installiert", File.Exists(Path.Combine(FxEsr32, "firefox.exe")), $"{FxEsr32}: {esr?.Version}");
+        Check("old PC: Firefox ESR 32-bit installed", File.Exists(Path.Combine(FxEsr32, "firefox.exe")), $"{FxEsr32}: {esr?.Version}");
         if (!File.Exists(Path.Combine(FxEsr32, "firefox.exe"))) return;
         DeleteFolder(FxData);
 
@@ -76,8 +76,8 @@ internal static partial class Program
         StartFirefoxForMigration(FxEsr32, () => TbProfileOf(FxData, FxEsr32) is { } p && FxCompat(p, "LastVersion").Length > 0);
         Dump("profiles.ini (ESR 32 Bit)", Path.Combine(FxData, "profiles.ini"));
         var benutzt = TbProfileOf(FxData, FxEsr32);
-        Check("alter PC: Firefox ESR hat sein Profil angelegt, der 32-Bit-Installation zugeordnet",
-            benutzt is not null && Directory.Exists(Path.Combine(FxData, "Profiles", benutzt)), $"Profile: {string.Join(", ", FxProfiles())}");
+        Check("old PC: Firefox ESR created its profile, assigned to the 32-bit installation",
+            benutzt is not null && Directory.Exists(Path.Combine(FxData, "Profiles", benutzt)), $"profiles: {string.Join(", ", FxProfiles())}");
         if (benutzt is null) return;
         Dump("compatibility.ini (ESR 32 Bit)", Path.Combine(FxData, "Profiles", benutzt, "compatibility.ini"));
         File.AppendAllText(Path.Combine(FxData, "Profiles", benutzt, "prefs.js"), "\n" + FxMarker + "\n");
@@ -89,8 +89,8 @@ internal static partial class Program
             SourcePath = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),
             BackupPath = sicherung,
         }.BackupAppProfile(AppCatalog.Firefox).Wait();
-        foreach (var z in log.Lines.Where(z => z.Contains("[") && !z.Contains("Beende"))) Console.WriteLine("         Dienst: " + z.Trim());
-        Check("alter PC: Profil gesichert", log.Has("[ERFOLG] Firefox Profil gesichert"), log.Text);
+        foreach (var z in log.Lines.Where(z => z.Contains("[") && !z.Contains("Beende"))) Console.WriteLine("         service: " + z.Trim());
+        Check("old PC: profile backed up", log.Has("[ERFOLG] Firefox Profil gesichert"), log.Text);
     }
 
     // ------------------------------------------------------------ new PC
@@ -98,18 +98,18 @@ internal static partial class Program
     [SupportedOSPlatform("windows")]
     private static void FirefoxNewPc()
     {
-        Console.WriteLine("\n== Firefox echt, neuer PC: aktuelle Fassung 64 Bit, wiederherstellen ==");
+        Console.WriteLine("\n== Firefox real, new PC: current release 64-bit, restore ==");
         var sicherung = Environment.GetEnvironmentVariable("DASI_BACKUP") ?? throw new InvalidOperationException("DASI_BACKUP is not set");
         var aktuell = MozillaProfile.InstalledVersion(FxCurrent64);
-        Check("neuer PC: aktuelles Firefox 64 Bit da, ESR 32 Bit nicht mehr",
+        Check("new PC: current Firefox 64-bit present, ESR 32-bit no longer",
             File.Exists(Path.Combine(FxCurrent64, "firefox.exe")) && !File.Exists(Path.Combine(FxEsr32, "firefox.exe")), $"{FxCurrent64}: {aktuell?.Version}");
         if (!File.Exists(Path.Combine(FxCurrent64, "firefox.exe"))) return;
         var gesichert = Path.Combine(sicherung, AppCatalog.Firefox.BackupFolder);
         var altesProfil = TbProfileOf(gesichert, FxEsr32);
         var anzahl = MozillaProfile.ProfileFolders(gesichert).Count;
-        Check("neuer PC: Sicherung vom alten PC da", altesProfil is not null, gesichert);
+        Check("new PC: backup of the old PC present", altesProfil is not null, gesichert);
         if (altesProfil is null) return;
-        Console.WriteLine($"         Profil vom alten PC: {altesProfil} (von {anzahl} Profilen), zuletzt mit {FxCompatSummary(gesichert, altesProfil)}");
+        Console.WriteLine($"         profile of the old PC: {altesProfil} (of {anzahl} profiles), last run with {FxCompatSummary(gesichert, altesProfil)}");
 
         void NewPc()
         {
@@ -126,10 +126,10 @@ internal static partial class Program
         Dump("profiles.ini nach dem Start (Gegenprobe)", Path.Combine(FxData, "profiles.ini"));
         var gegenprobe = Fx64Used();
         Console.WriteLine(gegenprobe.Contains(altesProfil)
-            ? "         Gegenprobe: Firefox 64 Bit oeffnet das Profil der ESR-Installation auch ohne Anpassung."
-            : $"         Gegenprobe: ohne Anpassung oeffnet Firefox 64 Bit {(gegenprobe.Count > 0 ? string.Join(", ", gegenprobe) : "ein neues Profil")} - das Profil vom alten PC bliebe ungenutzt, Firefox erschiene leer.");
-        Check("Gegenprobe: ohne Anpassung nimmt Firefox nicht das Profil vom alten PC (der Fehler beim Kunden)",
-            !gegenprobe.Contains(altesProfil), $"geoeffnet: {string.Join(", ", gegenprobe)}; Profile: {string.Join(", ", FxProfiles())}");
+            ? "         cross-check: Firefox 64-bit opens the profile of the ESR installation even without the adjustment."
+            : $"         cross-check: without the adjustment Firefox 64-bit opens {(gegenprobe.Count > 0 ? string.Join(", ", gegenprobe) : "a new profile")} - the profile of the old PC would stay unused, Firefox would appear empty.");
+        Check("cross-check: without the adjustment Firefox does not take the profile of the old PC (the customer's bug)",
+            !gegenprobe.Contains(altesProfil), $"opened: {string.Join(", ", gegenprobe)}; profiles: {string.Join(", ", FxProfiles())}");
 
         // 2. With the tool.
         NewPc();
@@ -140,21 +140,21 @@ internal static partial class Program
             SourcePath = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),
             BackupPath = sicherung,
         }.RestoreAppProfile(AppCatalog.Firefox).Wait();
-        foreach (var z in log.Lines.Where(z => z.Contains("[") && !z.Contains("Beende"))) Console.WriteLine("         Dienst: " + z.Trim());
-        Check("Tool: Profil zurueck, Standard fuer Firefox 64 Bit, alter Ort erkannt",
+        foreach (var z in log.Lines.Where(z => z.Contains("[") && !z.Contains("Beende"))) Console.WriteLine("         service: " + z.Trim());
+        Check("tool: profile restored, default for Firefox 64-bit, old location detected",
             log.Has("[ERFOLG] Firefox Profil wiederhergestellt") && log.Has($"ist jetzt Standard für {FxCurrent64}") && log.Has($"lief Firefox aus {FxEsr32}"), log.Text);
-        Check("Tool: keine Meldung zur Fassung (ESR ist aelter als die aktuelle)", !log.Has("lief zuletzt mit"), log.Text);
+        Check("tool: no message about the version (ESR is older than the current one)", !log.Has("lief zuletzt mit"), log.Text);
         // Uninstalling ESR removes the shared "App Paths" entry.
-        Check("Tool: Firefox 64 Bit als installiert erkannt - kein winget", log.Has("[INFO] Firefox ist bereits installiert.") && !log.Has("via Winget"), log.Text);
+        Check("tool: Firefox 64-bit detected as installed - no winget", log.Has("[INFO] Firefox ist bereits installiert.") && !log.Has("via Winget"), log.Text);
         Dump("profiles.ini nach dem Zurueckschreiben", Path.Combine(FxData, "profiles.ini"));
 
         StartFirefoxForMigration(FxCurrent64, () => Fx64Used().Count > 0 || FxProfiles().Count > anzahl);
         Dump("compatibility.ini nach dem Start", Path.Combine(FxData, "Profiles", altesProfil, "compatibility.ini"));
         var geoeffnet = Fx64Used();
-        Check($"Firefox {aktuell?.Version} (64 Bit) oeffnet das Profil vom alten PC (ESR 32 Bit) - und nur dieses",
-            geoeffnet.Count == 1 && geoeffnet[0] == altesProfil, $"geoeffnet: {string.Join(", ", geoeffnet)}, erwartet {altesProfil}");
-        Check("kein neues, leeres Profil", FxProfiles().Count == anzahl, string.Join(", ", FxProfiles()));
-        Check("Erkennungszeichen vom alten PC im geoeffneten Profil",
+        Check($"Firefox {aktuell?.Version} (64-bit) opens the profile of the old PC (ESR 32-bit) - and only that one",
+            geoeffnet.Count == 1 && geoeffnet[0] == altesProfil, $"opened: {string.Join(", ", geoeffnet)}, expected {altesProfil}");
+        Check("no new, empty profile", FxProfiles().Count == anzahl, string.Join(", ", FxProfiles()));
+        Check("marker of the old PC in the opened profile",
             File.ReadAllText(Path.Combine(FxData, "Profiles", altesProfil, "prefs.js")).Contains(FxMarker));
     }
 

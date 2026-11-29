@@ -18,7 +18,7 @@ internal static partial class Program
 {
     private static void NewTargetCheck()
     {
-        Console.WriteLine("\n== Taskleiste: Programme, die hier woanders liegen ==");
+        Console.WriteLine("\n== Taskbar: programs that live somewhere else here ==");
         var da = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
         {
             @"C:\Program Files\Mozilla Firefox\firefox.exe",
@@ -31,14 +31,14 @@ internal static partial class Program
         string? NewTarget(string ziel, string p = @"C:\Program Files", string p86 = @"C:\Program Files (x86)")
             => Taskbar.NewTarget(ziel, da.Contains, AppPath, p, p86);
 
-        Check("32-Bit-Ziel, hier 64 Bit (Firefox)", NewTarget(@"C:\Program Files (x86)\Mozilla Firefox\firefox.exe") == @"C:\Program Files\Mozilla Firefox\firefox.exe");
-        Check("64-Bit-Ziel, hier 32 Bit", NewTarget(@"C:\Program Files\Alt\alt.exe") == @"C:\Program Files (x86)\Alt\alt.exe");
-        Check("anderer Ort laut App Paths (Excel 2013 -> Office 16)",
+        Check("32-bit target, 64 bit here (Firefox)", NewTarget(@"C:\Program Files (x86)\Mozilla Firefox\firefox.exe") == @"C:\Program Files\Mozilla Firefox\firefox.exe");
+        Check("64-bit target, 32 bit here", NewTarget(@"C:\Program Files\Alt\alt.exe") == @"C:\Program Files (x86)\Alt\alt.exe");
+        Check("different location according to App Paths (Excel 2013 -> Office 16)",
             NewTarget(@"C:\Program Files (x86)\Microsoft Office\Office15\EXCEL.EXE") == @"C:\Program Files\Microsoft Office\root\Office16\EXCEL.EXE");
-        Check("eigener Programme-Ordner dieses PCs", NewTarget(@"C:\Program Files (x86)\Eigen\eigen.exe", @"D:\Programme", @"D:\Programme (x86)") == @"D:\Programme\Eigen\eigen.exe");
-        Check("Ziel ist da: nichts zu tun", NewTarget(@"C:\Program Files\Mozilla Firefox\firefox.exe") is null);
-        Check("Programm fehlt ganz", NewTarget(@"C:\Program Files (x86)\Telefonie\client.exe") is null && NewTarget(@"C:\Tools\gibtsnicht.exe") is null);
-        Check("leeres Ziel (Shell-Objekt)", NewTarget("") is null);
+        Check("this PC's own program folder", NewTarget(@"C:\Program Files (x86)\Eigen\eigen.exe", @"D:\Programme", @"D:\Programme (x86)") == @"D:\Programme\Eigen\eigen.exe");
+        Check("target exists: nothing to do", NewTarget(@"C:\Program Files\Mozilla Firefox\firefox.exe") is null);
+        Check("program missing entirely", NewTarget(@"C:\Program Files (x86)\Telefonie\client.exe") is null && NewTarget(@"C:\Tools\gibtsnicht.exe") is null);
+        Check("empty target (shell object)", NewTarget("") is null);
     }
 
     /// <summary>Taskband\Favorites of a Windows Server 2025 (CI runner): File Explorer and Edge pinned.</summary>
@@ -47,26 +47,26 @@ internal static partial class Program
 
     private static void TaskbandNamesCheck()
     {
-        Console.WriteLine("\n== Taskleiste: angeheftete Verknuepfungen in Taskband\\Favorites ==");
+        Console.WriteLine("\n== Taskbar: pinned shortcuts in Taskband\\Favorites ==");
         var fav = Convert.FromBase64String(FavoritesServer);
         var namen = new[] { "File Explorer.lnk", "microsoft edge.LNK", "Firefox.lnk", "" };
-        Check("Favorites: welche Verknuepfungen angeheftet sind (auch an ungerader Stelle, Gross/klein egal)",
+        Check("Favorites: which shortcuts are pinned (also at an odd position, case does not matter)",
             Taskbar.PinnedNames(fav, namen).SequenceEqual(new[] { "File Explorer.lnk", "microsoft edge.LNK" }), string.Join(", ", Taskbar.PinnedNames(fav, namen)));
-        Check("Favorites: nichts gespeichert - keine Namen", Taskbar.PinnedNames(null, namen).Count == 0 && Taskbar.PinnedNames(new byte[] { 0 }, namen).Count == 0);
+        Check("Favorites: nothing saved - no names", Taskbar.PinnedNames(null, namen).Count == 0 && Taskbar.PinnedNames(new byte[] { 0 }, namen).Count == 0);
         var band = new List<DesignEntry>
         {
             new() { Group = "Taskleiste", Key = Taskbar.TaskbandKey, Name = "FavoritesVersion", Kind = "DWord", Value = "3" },
             new() { Group = "Taskleiste", Key = Taskbar.TaskbandKey, Name = "Favorites", Kind = "Binary", Value = FavoritesServer },
         };
-        Check("Favorites aus der Sicherung gelesen", Taskbar.Favorites(band)?.Length == fav.Length);
+        Check("Favorites read from the backup", Taskbar.Favorites(band)?.Length == fav.Length);
         var eintraege = Taskbar.Entries(fav, new[] { "File Explorer.lnk", "Microsoft Edge.lnk" });
-        Check("Favorites: Eintraege mit Verknuepfung und App-Kennung",
+        Check("Favorites: entries with shortcut and app ID",
             eintraege.SequenceEqual(new[] { new Taskbar.Entry("File Explorer.lnk", "Microsoft.Windows.Explorer"), new Taskbar.Entry("Microsoft Edge.lnk", "MSEdge") }),
             string.Join(", ", eintraege));
-        Check("Favorites: Eintraege ohne bekannte Verknuepfung, abgeschnitten, leer",
+        Check("Favorites: entries without a known shortcut, truncated, empty",
             Taskbar.Entries(fav, Array.Empty<string>()).Select(e => e.ShortcutFile).All(v => v is null)
             && Taskbar.Entries(fav[..300], Array.Empty<string>()).Count == 0 && Taskbar.Entries(null, Array.Empty<string>()).Count == 0);
-        Check("Favorites fehlt oder ist kaputt", Taskbar.Favorites(band.Take(1)) is null
+        Check("Favorites missing or broken", Taskbar.Favorites(band.Take(1)) is null
             && Taskbar.Favorites(new[] { new DesignEntry { Name = "Favorites", Kind = "Binary", Value = "kein base64!" } }) is null);
     }
 
@@ -89,18 +89,18 @@ internal static partial class Program
 
     private static void AppIdsCheck()
     {
-        Console.WriteLine("\n== Taskleiste: App-Kennungen in Taskband\\Favorites ==");
-        Check("Kennungen eines Windows Server 2025", Taskbar.AppIds(Convert.FromBase64String(FavoritesServer))
+        Console.WriteLine("\n== Taskbar: app IDs in Taskband\\Favorites ==");
+        Check("IDs of a Windows Server 2025", Taskbar.AppIds(Convert.FromBase64String(FavoritesServer))
             .SequenceEqual(new[] { "Microsoft.Windows.Explorer", "MSEdge" }), string.Join(", ", Taskbar.AppIds(Convert.FromBase64String(FavoritesServer))));
         var fav = FavoritesWith("E7CF176E110C211B", Taskbar.KnownFolderProgramFilesX86 + @"\Hersteller\app.exe");
-        Check("Kennungen eines Windows-10-PCs (Firefox 32 Bit, Programm in x86)",
+        Check("IDs of a Windows 10 PC (Firefox 32 bit, program in x86)",
             Taskbar.AppIds(fav).SequenceEqual(new[] { "E7CF176E110C211B", Taskbar.KnownFolderProgramFilesX86 + @"\Hersteller\app.exe" }));
-        Check("Kennungen: nichts gespeichert", Taskbar.AppIds(null).Count == 0 && Taskbar.AppIds(new byte[] { 0x20, 0, 0x1D, 0, 0xEF, 0xBE, 0, 0, 0, 0, 0, 0 }).Count == 0);
+        Check("IDs: nothing saved", Taskbar.AppIds(null).Count == 0 && Taskbar.AppIds(new byte[] { 0x20, 0, 0x1D, 0, 0xEF, 0xBE, 0, 0, 0, 0, 0, 0 }).Count == 0);
         var ersetzt = Taskbar.ReplaceAppId(fav, "E7CF176E110C211B", "308046B0AF4A39CB");
-        Check("Kennung ersetzt, Laenge gleich", ersetzt.Length == fav.Length && Taskbar.AppIds(ersetzt)[0] == "308046B0AF4A39CB" && Taskbar.AppIds(fav)[0] == "E7CF176E110C211B");
+        Check("ID replaced, same length", ersetzt.Length == fav.Length && Taskbar.AppIds(ersetzt)[0] == "308046B0AF4A39CB" && Taskbar.AppIds(fav)[0] == "E7CF176E110C211B");
         bool abgelehnt = false;
         try { Taskbar.ReplaceAppId(fav, "MSEdge", "Firefox"); } catch (ArgumentException) { abgelehnt = true; }
-        Check("Kennung anderer Laenge: abgelehnt", abgelehnt);
+        Check("ID of a different length: rejected", abgelehnt);
 
         var mozilla = new Dictionary<string, string> { ["E7CF176E110C211B"] = "308046B0AF4A39CB", ["ABC"] = "308046B0AF4A39CB", ["308046B0AF4A39CB"] = "308046B0AF4A39CB" };
         var ordner = new Dictionary<string, string>
@@ -110,12 +110,12 @@ internal static partial class Program
         };
         var da = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { @"C:\Program Files\Neu64\app.exe", @"C:\Program Files (x86)\Alt86\app.exe" };
         string? NewId(string k) => Taskbar.NewAppId(k, mozilla, ordner, p => da.Contains(p.Replace('/', '\\')));
-        Check("Firefox 32 -> 64 Bit", NewId("E7CF176E110C211B") == "308046B0AF4A39CB");
-        Check("Firefox: gleiche Installation oder andere Laenge - bleibt", NewId("308046B0AF4A39CB") is null && NewId("ABC") is null);
-        Check("Programm aus x86, hier 64 Bit", NewId(Taskbar.KnownFolderProgramFilesX86 + @"\Neu64\app.exe") == Taskbar.KnownFolderProgramFilesX64 + @"\Neu64\app.exe");
-        Check("Programm liegt hier wie dort - bleibt", NewId(Taskbar.KnownFolderProgramFilesX86 + @"\Alt86\app.exe") is null);
-        Check("Programm gibt es hier nicht - bleibt", NewId(Taskbar.KnownFolderProgramFilesX86 + @"\Fehlt\app.exe") is null);
-        Check("eigene Kennung, unbekannter Ordner - bleibt", NewId("Hersteller.Programm.Client.1") is null
+        Check("Firefox 32 -> 64 bit", NewId("E7CF176E110C211B") == "308046B0AF4A39CB");
+        Check("Firefox: same installation or different length - stays", NewId("308046B0AF4A39CB") is null && NewId("ABC") is null);
+        Check("program from x86, 64 bit here", NewId(Taskbar.KnownFolderProgramFilesX86 + @"\Neu64\app.exe") == Taskbar.KnownFolderProgramFilesX64 + @"\Neu64\app.exe");
+        Check("program lives here as there - stays", NewId(Taskbar.KnownFolderProgramFilesX86 + @"\Alt86\app.exe") is null);
+        Check("program does not exist here - stays", NewId(Taskbar.KnownFolderProgramFilesX86 + @"\Fehlt\app.exe") is null);
+        Check("own ID, unknown folder - stays", NewId("Hersteller.Programm.Client.1") is null
             && NewId("{1AC14E77-02E7-4E5D-B744-2EB1AE5198B7}\\SnippingTool.exe") is null && NewId("{kurz}\\x.exe") is null);
     }
 
@@ -123,7 +123,7 @@ internal static partial class Program
     [SupportedOSPlatform("windows")]
     private static void ShortcutsRealCheck(string root)
     {
-        Console.WriteLine("\n== Taskleiste: Verknuepfungen umstellen (echt) ==");
+        Console.WriteLine("\n== Taskbar: adjust shortcuts (real) ==");
         var programme = Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles);
         var programme86 = Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86);
         var neuOrdner = Path.Combine(programme, "DaSiTest-Fuchs");
@@ -144,27 +144,27 @@ internal static partial class Program
             Shortcut.Create(Path.Combine(ordner, "Da.lnk"), Path.Combine(Environment.SystemDirectory, "cmd.exe"), "DaSi.Test.Da");
 
             var gelesen = Shortcut.Read(Path.Combine(ordner, "Fuchs.lnk"));
-            Check("Verknuepfung lesen: Ziel, Ordner, Symbol, App-Kennung",
+            Check("read shortcut: target, folder, icon, app ID",
                 gelesen is not null && gelesen.Target.Equals(altesZiel, StringComparison.OrdinalIgnoreCase)
                 && gelesen.WorkingDirectory.Equals(altOrdner, StringComparison.OrdinalIgnoreCase)
                 && gelesen.AppId == MozillaProfile.InstallHash(altOrdner), $"{gelesen}");
-            Check("keine Verknuepfung: nichts zu lesen", Shortcut.Read(Path.Combine(ordner, "gibtsnicht.lnk")) is null);
-            Check("keine Verknuepfung: nichts umzustellen", !Shortcut.SetTarget(Path.Combine(ordner, "gibtsnicht.lnk"), exe));
+            Check("no shortcut: nothing to read", Shortcut.Read(Path.Combine(ordner, "gibtsnicht.lnk")) is null);
+            Check("no shortcut: nothing to adjust", !Shortcut.SetTarget(Path.Combine(ordner, "gibtsnicht.lnk"), exe));
 
             var c = new CancellationTokenState();
             var log = new CapturedLog();
             var d = new BackupService(new ProcessRunner(c), c, log.Write) { SourcePath = root, BackupPath = root };
             var ohneProgramm = d.CheckTaskbarTargets(ordner, new[] { "Da.lnk", "Fuchs.lnk", "Weg.lnk" });
-            Check("fehlendes Programm zurueckgemeldet", ohneProgramm.SequenceEqual(new[] { "Weg.lnk" }), string.Join(", ", ohneProgramm));
+            Check("missing program reported back", ohneProgramm.SequenceEqual(new[] { "Weg.lnk" }), string.Join(", ", ohneProgramm));
 
             var fuchs = Shortcut.Read(Path.Combine(ordner, "Fuchs.lnk"));
-            Check("Fuchs: auf den 64-Bit-Ordner umgestellt, samt Arbeitsordner und Symbol",
+            Check("fox: switched to the 64-bit folder, including working folder and icon",
                 fuchs is not null && fuchs.Target.Equals(exe, StringComparison.OrdinalIgnoreCase)
                 && fuchs.WorkingDirectory.Equals(neuOrdner, StringComparison.OrdinalIgnoreCase)
                 && fuchs.IconPath.Equals(exe, StringComparison.OrdinalIgnoreCase), $"{fuchs}");
-            Check("Fuchs: App-Kennung der neuen Installation", fuchs?.AppId == MozillaProfile.InstallHash(MozillaProfile.RealPath(neuOrdner)), fuchs?.AppId);
-            Check("Da: unveraendert", Shortcut.Read(Path.Combine(ordner, "Da.lnk"))?.AppId == "DaSi.Test.Da");
-            Check("Protokoll: umgestellt und fehlend",
+            Check("fox: app ID of the new installation", fuchs?.AppId == MozillaProfile.InstallHash(MozillaProfile.RealPath(neuOrdner)), fuchs?.AppId);
+            Check("present: unchanged", Shortcut.Read(Path.Combine(ordner, "Da.lnk"))?.AppId == "DaSi.Test.Da");
+            Check("log: adjusted and missing",
                 log.Has("[INFO] Taskleiste: Fuchs zeigte auf") && log.Has("die Verknüpfung ist umgestellt")
                 && log.Has("[WARNUNG] Taskleiste: Diese angehefteten Programme gibt es auf diesem PC (noch) nicht: Weg (C:\\DaSiTest-gibt-es-nicht\\weg.exe)")
                 && !log.Has("Da ("), log.Text);
@@ -183,18 +183,18 @@ internal static partial class Program
             log.Clear();
             var angepasst = d.AdjustAppIds(band);
             var kennungen = Taskbar.AppIds(Taskbar.Favorites(angepasst));
-            Check("Kennungen: Firefox und Programm an diesen PC angepasst, die anderen bleiben",
+            Check("IDs: Firefox and program adjusted to this PC, the others stay",
                 kennungen.SequenceEqual(new[] { "308046B0AF4A39CB", Taskbar.KnownFolderProgramFilesX64 + @"\DaSiTest-Fuchs\fuchs.exe", "Microsoft.Windows.Explorer", "Hersteller.Programm.Client.1" }),
                 string.Join(", ", kennungen));
-            Check("Kennungen: auch in FavoritesResolve, die Sicherung selbst unveraendert",
+            Check("IDs: also in FavoritesResolve, the backup itself unchanged",
                 System.Text.Encoding.Unicode.GetString(Convert.FromBase64String(angepasst[1].Value)).Contains("308046B0AF4A39CB")
                 && Taskbar.AppIds(Taskbar.Favorites(band))[0] == "E7CF176E110C211B" && angepasst[2].Value == "3");
-            Check("Kennungen: im Protokoll", log.Has("[INFO] Taskleiste: Kennungen an die Programme dieses PCs angepasst") && log.Has("E7CF176E110C211B -> 308046B0AF4A39CB"), log.Text);
+            Check("IDs: in the log", log.Has("[INFO] Taskleiste: Kennungen an die Programme dieses PCs angepasst") && log.Has("E7CF176E110C211B -> 308046B0AF4A39CB"), log.Text);
             log.Clear();
             var ohne = d.AdjustAppIds(band.Skip(2).ToList());
-            Check("Kennungen: ohne Favorites nichts zu tun", ohne.Count == 1 && !log.Has("Kennungen"), log.Text);
+            Check("IDs: without Favorites nothing to do", ohne.Count == 1 && !log.Has("Kennungen"), log.Text);
             d.TestInstallations = new List<string>();
-            Check("Kennungen: kein Firefox hier - Firefox-Kennung bleibt",
+            Check("IDs: no Firefox here - the Firefox ID stays",
                 Taskbar.AppIds(Taskbar.Favorites(d.AdjustAppIds(band)))[0] == "E7CF176E110C211B");
         }
         finally

@@ -13,7 +13,7 @@ internal static class Fakes
     {
         var d = new DirectoryInfo(AppContext.BaseDirectory);
         while (d is not null && !File.Exists(Path.Combine(d.FullName, "WindowsDaSiTool.csproj"))) d = d.Parent;
-        return d?.FullName ?? throw new InvalidOperationException("Repository nicht gefunden.");
+        return d?.FullName ?? throw new InvalidOperationException("Repository not found.");
     }
 
     /// <summary>The built winget fake (tests/WingetFake) - null if it is not built.</summary>

@@ -65,7 +65,7 @@ internal static partial class Program
                     0 => wert,
                     1 => (byte)(wert + links),
                     2 => (byte)(wert + oben),
-                    _ => throw new InvalidDataException($"Filter {filter} wird hier nicht erwartet")
+                    _ => throw new InvalidDataException($"filter {filter} is not expected here")
                 };
             }
         }
@@ -87,7 +87,7 @@ internal static partial class Program
         if (Environment.GetEnvironmentVariable("DASI_ONLY") == "taskbar")
         {
             TaskbarTrial(root);
-            Console.WriteLine($"\nErgebnis: {_passed} bestanden, {_failed} fehlgeschlagen.");
+            Console.WriteLine($"\nResult: {_passed} passed, {_failed} failed.");
             try { Directory.Delete(root, true); } catch { }
             return _failed == 0 ? 0 : 1;
         }
@@ -102,19 +102,19 @@ internal static partial class Program
                 case "firefox-old": FirefoxOldPc(); break;
                 default: FirefoxNewPc(); break;
             }
-            Console.WriteLine($"\nErgebnis: {_passed} bestanden, {_failed} fehlgeschlagen.");
+            Console.WriteLine($"\nResult: {_passed} passed, {_failed} failed.");
             try { Directory.Delete(root, true); } catch { }
             return _failed == 0 ? 0 : 1;
         }
         if (Environment.GetEnvironmentVariable("DASI_ONLY") == "wallpaper")
         {
             if (OperatingSystem.IsWindows()) WallpaperRealCheck(root);
-            Console.WriteLine($"\nErgebnis: {_passed} bestanden, {_failed} fehlgeschlagen.");
+            Console.WriteLine($"\nResult: {_passed} passed, {_failed} failed.");
             try { Directory.Delete(root, true); } catch { }
             return _failed == 0 ? 0 : 1;
         }
 
-        Console.WriteLine("== update.json auswerten ==");
+        Console.WriteLine("== Evaluating update.json ==");
         var json = """
             {
               "schema": 1,
@@ -130,56 +130,56 @@ internal static partial class Program
             """;
 
         var m = UpdateService.Parse(json);
-        Check("Datei wird gelesen", m.Success, m.Error);
-        Check("Version wird erkannt", m.Program.Version == "1.2.0", m.Program.Version);
-        Check("Adresse zeigt auf die EXE",
+        Check("file is read", m.Success, m.Error);
+        Check("version is detected", m.Program.Version == "1.2.0", m.Program.Version);
+        Check("address points to the EXE",
             m.Program.Url.EndsWith("/WindowsDaSiTool.exe", StringComparison.Ordinal), m.Program.Url);
-        Check("Pruefsumme wird kleingeschrieben", m.Program.Sha256 == "aa11bb", m.Program.Sha256);
-        Check("Eintrag ist brauchbar", m.Program.IsUsable);
-        Check("ein unbekannter Abschnitt stoert nicht", m.Success);
+        Check("checksum is written in lower case", m.Program.Sha256 == "aa11bb", m.Program.Sha256);
+        Check("entry is usable", m.Program.IsUsable);
+        Check("an unknown section does not get in the way", m.Success);
 
-        Check("unbrauchbare Datei meldet Misserfolg", !UpdateService.Parse("{kein json").Success);
-        Check("fehlende Angaben ergeben einen leeren Eintrag",
+        Check("unusable file reports failure", !UpdateService.Parse("{kein json").Success);
+        Check("missing values give an empty entry",
             UpdateService.Parse("{}") is { Success: true } leer && !leer.Program.IsUsable);
 
-        Console.WriteLine("\n== Versionsvergleich ==");
-        Check("neuere Version wird erkannt", UpdateService.IsProgramNewer("1.0.5", "1.1.0"));
-        Check("gleiche Version ist kein Update", !UpdateService.IsProgramNewer("1.1.0", "1.1.0"));
-        Check("aeltere Version ist kein Update", !UpdateService.IsProgramNewer("1.2.0", "1.1.0"));
-        Check("vierstellige Nummer wird verglichen", UpdateService.IsProgramNewer("1.0.5.0", "1.0.5.1"));
-        Check("unlesbare Angabe ist kein Update", !UpdateService.IsProgramNewer("1.0.5", "neu"));
+        Console.WriteLine("\n== Version comparison ==");
+        Check("newer version is recognized", UpdateService.IsProgramNewer("1.0.5", "1.1.0"));
+        Check("the same version is no update", !UpdateService.IsProgramNewer("1.1.0", "1.1.0"));
+        Check("an older version is no update", !UpdateService.IsProgramNewer("1.2.0", "1.1.0"));
+        Check("four-part number is compared", UpdateService.IsProgramNewer("1.0.5.0", "1.0.5.1"));
+        Check("an unreadable value is no update", !UpdateService.IsProgramNewer("1.0.5", "neu"));
 
-        Console.WriteLine("\n== Adressen ==");
-        Check("Standardadresse zeigt auf das richtige Repository",
+        Console.WriteLine("\n== Addresses ==");
+        Check("default address points to the right repository",
             UpdateService.DefaultManifestUrl.Contains("Tinnitus97/Windows.DaSi.Tool", StringComparison.Ordinal),
             UpdateService.DefaultManifestUrl);
-        Check("Standardadresse folgt dem Standardzweig (HEAD)",
+        Check("default address follows the default branch (HEAD)",
             UpdateService.DefaultManifestUrl.Contains("/HEAD/", StringComparison.Ordinal),
             UpdateService.DefaultManifestUrl);
-        Check("Veroeffentlichungsseite stimmt",
+        Check("release page is right",
             UpdateService.ReleasesPageUrl.EndsWith("/releases", StringComparison.Ordinal));
-        Check("ohne Hinterlegung gilt die Vorgabe",
+        Check("without an override the default applies",
             UpdateService.ResolveManifestUrl(root) == UpdateService.DefaultManifestUrl);
 
         File.WriteAllText(Path.Combine(root, "Update-Url.txt"),
             "# eigener Spiegel\nhttps://intern.example.test/dasi/update.json\n");
-        Check("hinterlegte Adresse wird benutzt",
+        Check("the stored address is used",
             UpdateService.ResolveManifestUrl(root) == "https://intern.example.test/dasi/update.json",
             UpdateService.ResolveManifestUrl(root));
 
-        Console.WriteLine("\n== Arbeitsordner und Pruefsumme ==");
-        Check("eigener Arbeitsordner unter TEMP",
+        Console.WriteLine("\n== Working folder and checksum ==");
+        Check("own working folder under TEMP",
             UpdateService.WorkFolder == Path.Combine(Path.GetTempPath(), "WindowsDaSiTool-Update"),
             UpdateService.WorkFolder);
 
         var datei = Path.Combine(root, "summe.txt");
         File.WriteAllText(datei, "abc");
-        Check("SHA256 wird richtig gebildet",
+        Check("SHA256 is computed correctly",
             UpdateService.ComputeSha256(datei)
                 == "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
             UpdateService.ComputeSha256(datei));
 
-        Console.WriteLine("\n== Austauschskript ==");
+        Console.WriteLine("\n== Swap script ==");
         var neu = Path.Combine(root, "neu", "WindowsDaSiTool.exe");
         Directory.CreateDirectory(Path.GetDirectoryName(neu)!);
         File.WriteAllText(neu, "x");
@@ -187,30 +187,30 @@ internal static partial class Program
 
         var skript = UpdateService.WriteUpdateScript(neu, ziel);
         var inhalt = File.ReadAllText(skript);
-        Check("Skript wurde geschrieben", File.Exists(skript));
-        Check("Skript liegt im eigenen Arbeitsordner",
+        Check("script was written", File.Exists(skript));
+        Check("script lives in its own working folder",
             skript.StartsWith(UpdateService.WorkFolder, StringComparison.OrdinalIgnoreCase), skript);
         // The wait uses the file lock: move is repeated until it works.
-        Check("Skript wiederholt den Austausch, solange die Datei gesperrt ist",
+        Check("script repeats the swap as long as the file is locked",
             inhalt.Contains("goto replace", StringComparison.Ordinal)
             && inhalt.Contains("ping -n 2", StringComparison.Ordinal));
-        Check("Skript loescht sich und endet in derselben Zeile",
+        Check("script deletes itself and ends in the same line",
             inhalt.Contains("(goto) 2>nul & del \"%~f0\" >nul 2>&1 & exit /b 0", StringComparison.Ordinal));
-        Check("Skript kommt ohne for-Schleife und tasklist aus (lief frueher immer 60 s)",
+        Check("script needs neither a for loop nor tasklist (used to always run 60 s)",
             !inhalt.Contains("for /l", StringComparison.OrdinalIgnoreCase)
             && !inhalt.Contains("tasklist", StringComparison.OrdinalIgnoreCase));
-        Check("Skript ersetzt die Datei", inhalt.Contains("move /y", StringComparison.Ordinal));
-        Check("Skript startet danach neu", inhalt.Contains("start \"\"", StringComparison.Ordinal));
+        Check("script replaces the file", inhalt.Contains("move /y", StringComparison.Ordinal));
+        Check("script restarts afterwards", inhalt.Contains("start \"\"", StringComparison.Ordinal));
         // The error branch used to end with "pause" - in a window that never
         // appeared because of CreateNoWindow. cmd then waited invisibly forever.
-        Check("Skript meldet einen Fehlschlag sichtbar (Editor statt pause)",
+        Check("script reports a failure visibly (Notepad instead of pause)",
             inhalt.Contains("errorlevel", StringComparison.Ordinal)
             && inhalt.Contains("notepad.exe", StringComparison.Ordinal)
             && !inhalt.Split('\n').Select(z => z.Trim())
                     .Where(z => !z.StartsWith("rem", StringComparison.OrdinalIgnoreCase))
                     .Any(z => z.Equals("pause", StringComparison.OrdinalIgnoreCase)
                               || z.StartsWith("pause ", StringComparison.OrdinalIgnoreCase)));
-        Check("Skript startet im Fehlerfall die bisherige Fassung wieder",
+        Check("on failure the script starts the previous version again",
             inhalt.Split(":failed")[1].Contains("start \"\" \"%~2\"", StringComparison.Ordinal));
 
         // The core of the bug: paths with umlauts must not be in the file.
@@ -218,37 +218,37 @@ internal static partial class Program
         var umlautZiel = Path.Combine(root, "Björn Öztürk", "WindowsDaSiTool.exe");
         var skriptU = UpdateService.WriteUpdateScript(umlautNeu, umlautZiel);
         var bytes = File.ReadAllBytes(skriptU);
-        Check("Skript enthaelt nur ASCII, auch bei Umlauten im Pfad",
-            bytes.All(b => b < 0x80), $"{bytes.Count(b => b >= 0x80)} Nicht-ASCII-Bytes");
-        Check("Skript hat kein BOM",
+        Check("script contains only ASCII, even with umlauts in the path",
+            bytes.All(b => b < 0x80), $"{bytes.Count(b => b >= 0x80)} non-ASCII bytes");
+        Check("script has no BOM",
             !(bytes.Length >= 3 && bytes[0] == 0xEF && bytes[1] == 0xBB && bytes[2] == 0xBF));
-        Check("die Pfade stehen nicht in der Datei, sie kommen als Argumente",
+        Check("the paths are not in the file, they come as arguments",
             !File.ReadAllText(skriptU).Contains("Müller", StringComparison.Ordinal)
             && File.ReadAllText(skriptU).Contains("%~1", StringComparison.Ordinal)
             && File.ReadAllText(skriptU).Contains("%~2", StringComparison.Ordinal));
 
         var start = UpdateService.BuildUpdateStart(skriptU, umlautNeu, umlautZiel);
-        Check("der Aufruf reicht beide Pfade unversehrt durch",
+        Check("the call passes both paths through unharmed",
             start.Arguments.Contains(umlautNeu, StringComparison.Ordinal)
             && start.Arguments.Contains(umlautZiel, StringComparison.Ordinal), start.Arguments);
-        Check("der Aufruf bleibt unsichtbar", start.CreateNoWindow && !start.UseShellExecute);
+        Check("the call stays invisible", start.CreateNoWindow && !start.UseShellExecute);
 
         var notiz = Path.Combine(UpdateService.WorkFolder, UpdateService.FailureNoteFileName);
         var notizText = File.Exists(notiz) ? File.ReadAllText(notiz) : "";
-        Check("die Erklaerung fuer den Fehlerfall nennt beide Pfade",
+        Check("the explanation for the failure case names both paths",
             notizText.Contains(umlautNeu, StringComparison.Ordinal)
             && notizText.Contains(umlautZiel, StringComparison.Ordinal));
         var notizBytes = File.Exists(notiz) ? File.ReadAllBytes(notiz) : Array.Empty<byte>();
-        Check("die Erklaerung hat ein BOM, damit der Editor die Umlaute zeigt",
+        Check("the explanation has a BOM so that Notepad shows the umlauts",
             notizBytes.Length >= 3 && notizBytes[0] == 0xEF && notizBytes[1] == 0xBB && notizBytes[2] == 0xBF);
 
         UpdateService.CleanUp();
-        Check("Arbeitsordner laesst sich aufraeumen", !Directory.Exists(UpdateService.WorkFolder));
+        Check("working folder can be cleaned up", !Directory.Exists(UpdateService.WorkFolder));
 
         // ================================================================
         // Detect cloud providers
         // ================================================================
-        Console.WriteLine("\n== Cloud-Anbieter erkennen ==");
+        Console.WriteLine("\n== Detecting cloud providers ==");
 
         var profil = Path.Combine(root, "Profil");
         foreach (var d in new[]
@@ -269,31 +269,31 @@ internal static partial class Program
         var clouds = CloudProviders.Detect(profil);
         var namen = clouds.Select(c => Path.GetFileName(c.Path)).OrderBy(n => n).ToArray();
 
-        Check("alle fuenf Cloud-Ordner gefunden", clouds.Count == 5, string.Join(", ", namen));
-        Check("OneDrive mit Firmennamen wird erkannt",
+        Check("all five cloud folders found", clouds.Count == 5, string.Join(", ", namen));
+        Check("OneDrive with a company name is detected",
             namen.Contains("OneDrive - Muster GmbH"));
-        Check("OneDrive ohne Zusatz wird erkannt", namen.Contains("OneDrive"));
-        Check("STRATO HiDrive wird als Anbieter benannt",
+        Check("OneDrive without a suffix is detected", namen.Contains("OneDrive"));
+        Check("STRATO HiDrive is named as the provider",
             clouds.Any(c => c.Provider == "STRATO HiDrive"));
-        Check("gewoehnliche Ordner bleiben unangetastet",
+        Check("ordinary folders stay untouched",
             !namen.Contains("Dokumente") && !namen.Contains("Desktop") && !namen.Contains("AppData"));
-        Check("jeder Ordner wird nur einmal gemeldet",
+        Check("every folder is reported only once",
             namen.Length == namen.Distinct().Count());
 
         var zusammen = CloudProviders.Summarize(clouds);
-        Check("Zusammenfassung nennt jeden Anbieter einmal",
+        Check("summary names every provider once",
             zusammen.Split(", ").Length == zusammen.Split(", ").Distinct().Count(), zusammen);
-        Check("Zusammenfassung nennt OneDrive", zusammen.Contains("OneDrive", StringComparison.Ordinal), zusammen);
+        Check("summary names OneDrive", zusammen.Contains("OneDrive", StringComparison.Ordinal), zusammen);
 
-        Check("ein nicht vorhandenes Profil liefert eine leere Liste",
+        Check("a profile that does not exist returns an empty list",
             CloudProviders.Detect(Path.Combine(root, "gibt-es-nicht")).Count == 0);
-        Check("ein leerer Pfad liefert eine leere Liste",
+        Check("an empty path returns an empty list",
             CloudProviders.Detect("").Count == 0);
 
-        Console.WriteLine("\n== Cloud-Ordner zurueckschreiben: neben den Original-Ordner ==");
+        Console.WriteLine("\n== Writing cloud folders back: next to the original folder ==");
         Check("OneDrive -> OneDrive_wiederhergestellt",
             CloudProviders.RestoredFolderName("OneDrive") == "OneDrive_wiederhergestellt");
-        Check("Firmenkonto behaelt seinen vollen Namen",
+        Check("company account keeps its full name",
             CloudProviders.RestoredFolderName("OneDrive - Muster GmbH") == "OneDrive - Muster GmbH_wiederhergestellt");
         Check("HiDrive -> HiDrive_wiederhergestellt",
             CloudProviders.RestoredFolderName("HiDrive") == "HiDrive_wiederhergestellt");
@@ -303,14 +303,14 @@ internal static partial class Program
         foreach (var d in new[] { "OneDrive", "OneDrive_wiederhergestellt", "HiDrive_WIEDERHERGESTELLT", "Dropbox_wiederhergestellt", "Dokumente" })
             Directory.CreateDirectory(Path.Combine(nachher, d));
         var nachherClouds = CloudProviders.Detect(nachher).Select(c => Path.GetFileName(c.Path)).ToArray();
-        Check("die wiederhergestellte Kopie gilt NICHT als Cloud-Ordner",
+        Check("the restored copy does NOT count as a cloud folder",
             !nachherClouds.Any(CloudProviders.IsRestoredCopy), string.Join(", ", nachherClouds));
-        Check("Gross-/Kleinschreibung des Zusatzes spielt keine Rolle",
+        Check("case of the suffix does not matter",
             !nachherClouds.Contains("HiDrive_WIEDERHERGESTELLT"));
-        Check("der echte Cloud-Ordner daneben wird weiter erkannt",
+        Check("the real cloud folder next to it is still detected",
             nachherClouds.SequenceEqual(new[] { "OneDrive" }), string.Join(", ", nachherClouds));
         var nachherAus = ProfileExcludes.Build(nachher);
-        Check("naechste Sicherung: Kopie wird mitgesichert, nur der Cloud-Ordner bleibt draussen",
+        Check("next backup: the copy is backed up too, only the cloud folder stays out",
             nachherAus.Contains(Path.Combine(nachher, "OneDrive"))
             && !nachherAus.Contains(Path.Combine(nachher, "OneDrive_wiederhergestellt"))
             && !nachherAus.Contains(Path.Combine(nachher, "Dropbox_wiederhergestellt")));
@@ -318,152 +318,152 @@ internal static partial class Program
         // ================================================================
         // What the profile backup leaves out
         // ================================================================
-        Console.WriteLine("\n== Ausschlussliste fuer das Benutzerprofil ==");
+        Console.WriteLine("\n== Exclusion list for the user profile ==");
 
         static bool Has(System.Collections.Generic.List<string> liste, string profil, string rel)
             => liste.Contains(Path.Combine(profil, rel), StringComparer.OrdinalIgnoreCase);
 
         var vorgabe = ProfileExcludes.Build(profil);
-        Check("Vorgabe: AppData bleibt draussen", Has(vorgabe, profil, "AppData"));
-        Check("Vorgabe: Cloud-Ordner bleiben draussen",
+        Check("default: AppData stays out", Has(vorgabe, profil, "AppData"));
+        Check("default: cloud folders stay out",
             Has(vorgabe, profil, "Dropbox") && Has(vorgabe, profil, "OneDrive - Muster GmbH"));
-        Check("Vorgabe: Junctions bleiben draussen",
+        Check("default: junctions stay out",
             Has(vorgabe, profil, "Anwendungsdaten") && Has(vorgabe, profil, "Eigene Dateien"));
 
         var mitAppData = ProfileExcludes.Build(profil, includeAppData: true);
-        Check("AppData an: AppData ist nicht mehr ausgeschlossen",
+        Check("AppData on: AppData is no longer excluded",
             !Has(mitAppData, profil, "AppData"));
-        Check("AppData an: die Zwischenspeicher bleiben trotzdem draussen",
+        Check("AppData on: the caches stay out anyway",
             Has(mitAppData, profil, @"AppData\Local\Temp")
             && Has(mitAppData, profil, @"AppData\Local\Microsoft\Windows\INetCache"));
-        Check("AppData an: Cloud-Ordner bleiben unveraendert draussen",
+        Check("AppData on: cloud folders stay out unchanged",
             Has(mitAppData, profil, "Dropbox"));
 
         var mitCloud = ProfileExcludes.Build(profil, includeCloud: true);
-        Check("Cloud an: kein Cloud-Ordner mehr ausgeschlossen",
+        Check("cloud on: no cloud folder excluded any more",
             !Has(mitCloud, profil, "Dropbox")
             && !Has(mitCloud, profil, "OneDrive")
             && !Has(mitCloud, profil, "Nextcloud"));
-        Check("Cloud an: AppData bleibt unveraendert draussen",
+        Check("cloud on: AppData stays out unchanged",
             Has(mitCloud, profil, "AppData"));
 
         var beides = ProfileExcludes.Build(profil, includeAppData: true, includeCloud: true);
-        Check("beides an: weder AppData noch Cloud ausgeschlossen",
+        Check("both on: neither AppData nor cloud excluded",
             !Has(beides, profil, "AppData") && !Has(beides, profil, "Dropbox"));
-        Check("beides an: Junctions und Zwischenspeicher bleiben draussen",
+        Check("both on: junctions and caches stay out",
             Has(beides, profil, "Anwendungsdaten") && Has(beides, profil, @"AppData\Local\Temp"));
 
-        Check("die Liste enthaelt keine Dubletten",
+        Check("the list contains no duplicates",
             beides.Count == beides.Distinct(StringComparer.OrdinalIgnoreCase).Count());
 
         // ================================================================
         // Is the target inside the source profile? (used to be a plain prefix comparison)
         // ================================================================
-        Console.WriteLine("\n== Ziel im Quellverzeichnis ==");
+        Console.WriteLine("\n== Target inside the source directory ==");
         var nutzer = Path.Combine(root, "Users");
         var max = Path.Combine(nutzer, "Max");
-        Check("Maximilian liegt NICHT in Max (der alte Fehler)",
+        Check("Maximilian is NOT inside Max (the old bug)",
             !ProfileExcludes.IsInside(Path.Combine(nutzer, "Maximilian", "Backup"), max));
-        Check("ein Unterordner von Max liegt in Max",
+        Check("a subfolder of Max is inside Max",
             ProfileExcludes.IsInside(Path.Combine(max, "Backup", "Benutzerprofil"), max));
-        Check("Max selbst gilt als darin",
+        Check("Max itself counts as inside",
             ProfileExcludes.IsInside(max, max));
-        Check("abschliessendes Trennzeichen stoert nicht",
+        Check("a trailing separator does not get in the way",
             ProfileExcludes.IsInside(Path.Combine(max, "x"), max + Path.DirectorySeparatorChar));
-        Check("Gross-/Kleinschreibung zaehlt nicht",
+        Check("case does not count",
             ProfileExcludes.IsInside(Path.Combine(max, "x").ToUpperInvariant(), max.ToLowerInvariant()));
-        Check("ein Nachbarordner liegt nicht darin",
+        Check("a neighboring folder is not inside",
             !ProfileExcludes.IsInside(Path.Combine(nutzer, "Anna"), max));
-        Check("leere Angaben liegen nirgends drin",
+        Check("empty values are not inside anything",
             !ProfileExcludes.IsInside("", max) && !ProfileExcludes.IsInside(max, ""));
 
         // ================================================================
         // When does an action count as failed?
         // ================================================================
-        Console.WriteLine("\n== Fehlerzeilen im Protokoll ==");
-        Check("[FEHLER] am Zeilenanfang zaehlt",
+        Console.WriteLine("\n== Error lines in the log ==");
+        Check("[FEHLER] at the start of the line counts",
             ActionOutcome.IsErrorLine("[FEHLER] Robocopy Fehlercode: 16"));
-        Check("[ERROR] im englischen Modus zaehlt",
+        Check("[ERROR] in English mode counts",
             ActionOutcome.IsErrorLine("[ERROR] Robocopy error code: 16"));
-        Check("eingerueckter Paketfehler zaehlt",
+        Check("indented package error counts",
             ActionOutcome.IsErrorLine("    -> [FEHLER] Paket wurde im Winget-Katalog nicht gefunden."));
-        Check("mit vorangestelltem Zeilenumbruch zaehlt",
+        Check("with a leading line break counts",
             ActionOutcome.IsErrorLine("\r\n[FEHLER] Aktion abgebrochen"));
-        Check("robocopy-eigene Zeile ohne Klammern zaehlt NICHT",
+        Check("robocopy's own line without brackets does NOT count",
             !ActionOutcome.IsErrorLine("2026/11/05 10:00:00 FEHLER 32 (0x00000020) Datei wird kopiert"));
-        Check("[WARNUNG] ist kein Fehlschlag",
+        Check("[WARNUNG] is not a failure",
             !ActionOutcome.IsErrorLine("[WARNUNG] Es konnte kein aktuelles Hintergrundbild gefunden werden"));
-        Check("[ERFOLG] ist kein Fehlschlag",
+        Check("[ERFOLG] is not a failure",
             !ActionOutcome.IsErrorLine("[ERFOLG] Benutzerprofil gesichert."));
-        Check("leere Zeile ist kein Fehlschlag",
+        Check("empty line is not a failure",
             !ActionOutcome.IsErrorLine("") && !ActionOutcome.IsErrorLine(null));
 
         // ================================================================
         // Desktop screenshot: write PNG, compare profile, black image
         // ================================================================
-        Console.WriteLine("\n== Eigener Sicherungsordner ==");
+        Console.WriteLine("\n== Own backup folder ==");
         var zeitpunkt = new DateTime(2026, 11, 10, 8, 5, 0);
-        Check("Name: DASI_<Rechner>_TT_MM_JJJJ - nur das Datum, mit fuehrenden Nullen",
+        Check("name: DASI_<computer>_DD_MM_YYYY - only the date, with leading zeros",
             BackupTarget.FolderName("DESKTOP-7K4Q2M", zeitpunkt) == "DASI_DESKTOP-7K4Q2M_10_11_2026",
             BackupTarget.FolderName("DESKTOP-7K4Q2M", zeitpunkt));
-        Check("unzulaessige Zeichen im Rechnernamen werden zu _",
+        Check("invalid characters in the computer name become _",
             BackupTarget.FolderName("PC:1/2*?", zeitpunkt) == "DASI_PC_1_2___10_11_2026",
             BackupTarget.FolderName("PC:1/2*?", zeitpunkt));
-        Check("ohne Rechnernamen: PC",
+        Check("without a computer name: PC",
             BackupTarget.FolderName("  ", zeitpunkt) == "DASI_PC_10_11_2026");
-        Check("morgens und abends derselbe Ordner",
+        Check("same folder in the morning and in the evening",
             BackupTarget.FolderName("PC", new DateTime(2026, 11, 10, 18, 45, 0)) == BackupTarget.FolderName("PC", zeitpunkt));
 
         var laufwerk = Path.Combine(root, "G");
         Directory.CreateDirectory(laufwerk);
-        Check("eingeschaltet: Ordner unter dem gewaehlten Ziel",
+        Check("on: folder under the chosen target",
             BackupTarget.Resolve(laufwerk, true, "PC", zeitpunkt) == Path.Combine(laufwerk, "DASI_PC_10_11_2026"));
-        Check("ausgeschaltet: direkt ins gewaehlte Ziel",
+        Check("off: directly into the chosen target",
             BackupTarget.Resolve(laufwerk, false, "PC", zeitpunkt) == laufwerk);
         var schonDasi = Path.Combine(laufwerk, "DASI_ALTPC_01_10_2026");
-        Check("ist das Ziel schon ein DASI-Ordner, geht die Sicherung HINEIN (kein neuer Ordner)",
+        Check("if the target is already a DASI folder, the backup goes INTO it (no new folder)",
             BackupTarget.Resolve(schonDasi, true, "PC", zeitpunkt) == schonDasi,
             BackupTarget.Resolve(schonDasi, true, "PC", zeitpunkt));
         var alteFassung = Path.Combine(laufwerk, "DASI_PC_09_11_2026_18_45");
-        Check("auch ein Ordner der alten Fassung mit Uhrzeit wird weiterbenutzt",
+        Check("a folder of the old version with a time is reused too",
             BackupTarget.Resolve(alteFassung, true, "PC", zeitpunkt) == alteFassung);
-        Check("ausgeschaltet bleibt auch ein DASI-Ordner, wie er ist",
+        Check("off: a DASI folder stays as it is as well",
             BackupTarget.Resolve(schonDasi, false, "PC", zeitpunkt) == schonDasi);
 
         // A self-named folder with a backup inside it.
         var eigenerName = Path.Combine(laufwerk, "Sicherung Max");
         Directory.CreateDirectory(Path.Combine(eigenerName, "Benutzerprofil", "Documents"));
-        Check("Ordner mit Sicherung darin (ohne DASI-Namen): auch hinein",
+        Check("folder with a backup inside (without a DASI name): into it as well",
             BackupTarget.Resolve(eigenerName, true, "PC", zeitpunkt) == eigenerName);
         var nurProtokoll = Path.Combine(laufwerk, "Nur Protokoll");
         Directory.CreateDirectory(nurProtokoll);
         File.WriteAllText(Path.Combine(nurProtokoll, "Sicherung-Protokoll_PC_2026-11-10_08-05.txt"), "x");
-        Check("ein Protokoll des Tools genuegt als Zeichen einer Sicherung",
+        Check("a report of the tool is enough as a sign of a backup",
             BackupTarget.IsBackupFolder(nurProtokoll) && BackupTarget.Resolve(nurProtokoll, true, "PC", zeitpunkt) == nurProtokoll);
         var ohneSicherung = Path.Combine(laufwerk, "Leer");
         Directory.CreateDirectory(ohneSicherung);
         File.WriteAllText(Path.Combine(ohneSicherung, "Notiz.txt"), "x");
-        Check("Ordner ohne Sicherung: neuer DASI-Ordner darunter",
+        Check("folder without a backup: new DASI folder below it",
             BackupTarget.Resolve(ohneSicherung, true, "PC", zeitpunkt) == Path.Combine(ohneSicherung, "DASI_PC_10_11_2026"));
 
-        Check("Rechner aus dem Ordnernamen", BackupTarget.MachineOf(schonDasi) == "ALTPC"
+        Check("computer from the folder name", BackupTarget.MachineOf(schonDasi) == "ALTPC"
             && BackupTarget.MachineOf(alteFassung) == "PC"
             && BackupTarget.MachineOf(@"G:\DASI_DESKTOP-7K4Q2M_10_11_2026\") == "DESKTOP-7K4Q2M"
             && BackupTarget.MachineOf(@"G:\DASI_PC_MIT_UNTERSTRICH_10_11_2026") == "PC_MIT_UNTERSTRICH",
             BackupTarget.MachineOf(@"G:\DASI_PC_MIT_UNTERSTRICH_10_11_2026"));
-        Check("kein Rechner bei fremden Namen", BackupTarget.MachineOf(eigenerName) is null && BackupTarget.MachineOf("DASI_x") is null);
-        Check("Rechnername im Ordner wie im Vergleich", BackupTarget.SafeMachineName("PC:1") == "PC_1");
+        Check("no computer for other names", BackupTarget.MachineOf(eigenerName) is null && BackupTarget.MachineOf("DASI_x") is null);
+        Check("computer name in the folder as in the comparison", BackupTarget.SafeMachineName("PC:1") == "PC_1");
 
-        Check("auch mit abschliessendem Trennzeichen und Kleinschreibung",
+        Check("also with a trailing separator and lower case",
             BackupTarget.IsOwnFolder(@"G:\dasi_pc_10_11_2026\") && BackupTarget.IsOwnFolder("/mnt/g/DASI_PC_x/"));
-        Check("Laufwerkswurzel ist kein DASI-Ordner",
+        Check("drive root is not a DASI folder",
             !BackupTarget.IsOwnFolder(@"G:\") && !BackupTarget.IsOwnFolder(""));
-        Check("ein Ordner, der DASI nur enthaelt, zaehlt nicht",
+        Check("a folder that merely contains DASI does not count",
             !BackupTarget.IsOwnFolder(@"G:\Backup_DASI_alt"));
-        Check("leeres Ziel bleibt leer", BackupTarget.Resolve("", true, "PC", zeitpunkt) == "");
+        Check("empty target stays empty", BackupTarget.Resolve("", true, "PC", zeitpunkt) == "");
 
-        Console.WriteLine("\n== PNG schreiben ==");
-        Check("CRC-32 stimmt mit dem Normwert ueberein (\"123456789\" -> CBF43926)",
+        Console.WriteLine("\n== Writing PNG ==");
+        Check("CRC-32 matches the reference value (\"123456789\" -> CBF43926)",
             PngWriter.Crc32("123456789"u8) == 0xCBF43926u, PngWriter.Crc32("123456789"u8).ToString("X8"));
 
         // 3 x 2 pixels, Windows order B, G, R, A.
@@ -473,17 +473,17 @@ internal static partial class Program
             255, 255, 255, 255, 10, 20, 30, 0,    128, 128, 128, 255   // white, (30,20,10), gray
         };
         var png = PngWriter.EncodeBgra(3, 2, klein);
-        Check("beginnt mit der PNG-Kennung",
+        Check("starts with the PNG signature",
             png.AsSpan(0, 8).SequenceEqual(new byte[] { 0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A }));
         var chunks = ReadChunks(png);
-        Check("Bausteine in der richtigen Reihenfolge (IHDR, IDAT, IEND)",
+        Check("chunks in the right order (IHDR, IDAT, IEND)",
             string.Join(",", chunks.Select(c => c.Type)) == "IHDR,IDAT,IEND", string.Join(",", chunks.Select(c => c.Type)));
-        Check("jede Pruefsumme stimmt", chunks.All(c => c.CrcOk));
+        Check("every checksum is right", chunks.All(c => c.CrcOk));
         var kopf = chunks[0].Data;
-        Check("Kopf: 3 x 2, 8 Bit, RGB",
+        Check("header: 3 x 2, 8 bit, RGB",
             BigEndian(kopf, 0) == 3 && BigEndian(kopf, 4) == 2 && kopf[8] == 8 && kopf[9] == 2);
         var rgb = DecodeOwnPng(png, out var bw, out var bh);
-        Check("zurueckgelesen: jeder Bildpunkt stimmt (Kanalreihenfolge gedreht, Alpha entfallen)",
+        Check("read back: every pixel is right (channel order swapped, alpha dropped)",
             bw == 3 && bh == 2 && rgb.SequenceEqual(new byte[]
             {
                 255, 0, 0,    0, 255, 0,    0, 0, 255,
@@ -498,54 +498,54 @@ internal static partial class Program
         bool alleGleich = true;
         for (int i = 0; i < gw * gh && alleGleich; i++)
             alleGleich = rgb2[i * 3] == verlauf[i * 4 + 2] && rgb2[i * 3 + 1] == verlauf[i * 4 + 1] && rgb2[i * 3 + 2] == verlauf[i * 4];
-        Check("257 x 64 mit Verlauf: verlustfrei", alleGleich);
+        Check("257 x 64 with a gradient: lossless", alleGleich);
 
         bool zuKurz = false;
         try { PngWriter.EncodeBgra(3, 2, new byte[10]); } catch (ArgumentException) { zuKurz = true; }
-        Check("zu wenige Bildpunkte werden abgelehnt", zuKurz);
+        Check("too few pixels are rejected", zuKurz);
 
-        Console.WriteLine("\n== Wiederherstellen in ein anderes Profil (Besitzer -> Anwender) ==");
+        Console.WriteLine("\n== Restoring into another profile (Besitzer -> Anwender) ==");
         {
             const string zielAnwender = @"C:\Users\Anwender";
-            Check("Pfad im gesicherten Profil kommt ins Zielprofil",
+            Check("path in the backed-up profile goes into the target profile",
                 ProfilePaths.MapIntoProfile(@"C:\Users\Besitzer\AppData\Roaming\Microsoft\Windows\Themes\TranscodedWallpaper", @"C:\Users\Besitzer", zielAnwender)
                 == @"C:\Users\Anwender\AppData\Roaming\Microsoft\Windows\Themes\TranscodedWallpaper");
-            Check("aeltere Sicherung ohne vermerktes Profil: C:\\Users\\<Name> wird erkannt",
+            Check("older backup without a recorded profile: C:\\Users\\<name> is detected",
                 ProfilePaths.MapIntoProfile(@"C:\Users\Besitzer\Pictures\Urlaub.jpg", null, zielAnwender) == @"C:\Users\Anwender\Pictures\Urlaub.jpg");
-            Check("Gross-/Kleinschreibung spielt keine Rolle",
+            Check("case does not matter",
                 ProfilePaths.MapIntoProfile(@"c:\users\besitzer\Pictures\a.jpg", @"C:\Users\Besitzer", zielAnwender) == @"C:\Users\Anwender\Pictures\a.jpg");
-            Check("Profil an anderem Ort (D:\\Profile\\Besitzer)",
+            Check("profile in another location (D:\\Profile\\Besitzer)",
                 ProfilePaths.MapIntoProfile(@"D:\Profile\Besitzer\Bilder\a.jpg", @"D:\Profile\Besitzer", zielAnwender) == @"C:\Users\Anwender\Bilder\a.jpg");
-            Check("\"Besitzer2\" liegt nicht in \"Besitzer\" - landet trotzdem im Zielprofil",
+            Check("\"Besitzer2\" is not inside \"Besitzer\" - still ends up in the target profile",
                 ProfilePaths.MapIntoProfile(@"C:\Users\Besitzer2\x.jpg", @"C:\Users\Besitzer", zielAnwender) == @"C:\Users\Anwender\x.jpg");
-            Check("ausserhalb jedes Profils (C:\\Windows\\Web): kein Profilpfad",
+            Check("outside every profile (C:\\Windows\\Web): no profile path",
                 ProfilePaths.MapIntoProfile(@"C:\Windows\Web\Wallpaper\Windows\img0.jpg", @"C:\Users\Besitzer", zielAnwender) is null);
-            Check("leere Angaben: kein Profilpfad",
+            Check("empty values: no profile path",
                 ProfilePaths.MapIntoProfile(null, null, zielAnwender) is null && ProfilePaths.MapIntoProfile("", null, zielAnwender) is null
                 && ProfilePaths.MapIntoProfile(@"C:\Users\Besitzer\a", null, "") is null);
-            Check("kein Ergebnis enthaelt je den alten Benutzernamen",
+            Check("no result ever contains the old user name",
                 new[] { @"C:\Users\Besitzer\Pictures\a.jpg", @"C:\Users\Besitzer\AppData\Local\b", @"C:\Users\Besitzer\Desktop\c.lnk" }
                     .All(p => ProfilePaths.MapIntoProfile(p, null, zielAnwender)?.Contains("Besitzer") == false));
 
             var sichern = ProfileExcludes.BackupSwitches();
-            Check("Sichern: kein /XA mehr (liess versteckte und Systemdateien ohne Meldung aus)",
+            Check("backup: no /XA any more (it left out hidden and system files without a message)",
                 !sichern.Any(s => s.StartsWith("/XA", StringComparison.OrdinalIgnoreCase)), string.Join(" ", sichern));
-            Check("Sichern: Registry-Dateien gezielt per /XF ausgelassen",
+            Check("backup: registry files deliberately left out with /XF",
                 sichern.SkipWhile(s => s != "/XF").Skip(1).Take(ProfileExcludes.RegistryHiveFiles.Length)
                        .SequenceEqual(ProfileExcludes.RegistryHiveFiles));
-            Check("Sichern: Verknuepfungspunkte bleiben draussen (/XJ), ein Versuch je Datei (/R:0)",
+            Check("backup: reparse points stay out (/XJ), one attempt per file (/R:0)",
                 sichern.Contains("/XJ") && sichern.Contains("/R:0") && sichern.Contains("/MIR"));
             var zurueck = ProfileExcludes.RestoreSwitches();
-            Check("Zurueckschreiben: /COPY:DAT statt /COPYALL - Rechte kommen vom Zielprofil",
+            Check("writing back: /COPY:DAT instead of /COPYALL - the rights come from the target profile",
                 zurueck.Contains("/COPY:DAT") && !zurueck.Any(s => s.StartsWith("/COPYALL", StringComparison.OrdinalIgnoreCase)
                                                                  || s.StartsWith("/SEC", StringComparison.OrdinalIgnoreCase)),
                 string.Join(" ", zurueck));
-            Check("Zurueckschreiben: Registry-Dateien werden nie ueberschrieben, auch aus alten Sicherungen",
+            Check("writing back: registry files are never overwritten, also from old backups",
                 zurueck.SkipWhile(s => s != "/XF").Skip(1).Take(ProfileExcludes.RegistryHiveFiles.Length)
                        .SequenceEqual(ProfileExcludes.RegistryHiveFiles));
         }
 
-        Console.WriteLine("\n== Verknuepfungen im Profil, die nach draussen zeigen ==");
+        Console.WriteLine("\n== Links in the profile that point outside ==");
         {
             var lp = Path.Combine(root, "links", "Besitzer");
             var aussen = Path.Combine(root, "links", "D-Laufwerk", "Spiele");
@@ -561,29 +561,29 @@ internal static partial class Program
                 Directory.CreateSymbolicLink(Path.Combine(lp, "AppData", "Local", "Verlauf"), aussen);                // in AppData
                 Directory.CreateSymbolicLink(Path.Combine(lp, "OneDrive", "Extern"), aussen);                          // in an excluded folder
             }
-            catch (Exception ex) { linksOk = false; Console.WriteLine($"         (symbolische Links hier nicht moeglich: {ex.Message})"); }
+            catch (Exception ex) { linksOk = false; Console.WriteLine($"         (symbolic links not possible here: {ex.Message})"); }
             if (linksOk)
             {
                 var gefunden = ProfileLinks.FindOutsideLinks(lp, new[] { Path.Combine(lp, "OneDrive") }, out var abgebrochen);
-                Check("Verknuepfung nach draussen wird gemeldet, mit Ziel",
+                Check("link pointing outside is reported, with its target",
                     gefunden.Count == 1 && gefunden[0].Path.EndsWith("Spiele") && Path.GetFullPath(gefunden[0].Target) == Path.GetFullPath(aussen),
                     string.Join(" | ", gefunden.Select(g => $"{g.Path} -> {g.Target}")));
-                Check("Verknuepfung ins Profil (wie \"Eigene Bilder\") wird nicht gemeldet",
+                Check("link into the profile (like \"Eigene Bilder\") is not reported",
                     !gefunden.Any(g => g.Path.EndsWith("Eigene Bilder")));
                 // Relative to the profile: on Windows the test folder itself lives in
                 // ...\AppData\Local\Temp - the full path would always contain "AppData".
-                Check("AppData und ausgelassene Ordner werden nicht durchsucht",
+                Check("AppData and left-out folders are not searched",
                     !gefunden.Select(g => Path.GetRelativePath(lp, g.Path))
                              .Any(r => r.StartsWith("AppData", StringComparison.OrdinalIgnoreCase)
                                        || r.StartsWith("OneDrive", StringComparison.OrdinalIgnoreCase)),
                     string.Join(" | ", gefunden.Select(g => Path.GetRelativePath(lp, g.Path))));
-                Check("nicht abgebrochen", !abgebrochen);
+                Check("not cancelled", !abgebrochen);
             }
-            Check("Profil, das es nicht gibt: leere Liste",
+            Check("profile that does not exist: empty list",
                 ProfileLinks.FindOutsideLinks(Path.Combine(root, "gibt-es-nicht"), Array.Empty<string>(), out _).Count == 0);
         }
 
-        Console.WriteLine("\n== Opera: alle Fassungen ==");
+        Console.WriteLine("\n== Opera: all editions ==");
         {
             var os = Path.Combine(root, "opera", "Besitzer", "AppData", "Roaming", "Opera Software");
             void Profile(string ordner, string datei)
@@ -598,22 +598,22 @@ internal static partial class Program
             Directory.CreateDirectory(Path.Combine(os, "Opera Crash Reports"));  // no profile
             Profile("Fremd", "Local State");                                   // no Opera folder
             var gefunden = AppCatalog.Opera.Variants(os);
-            Check("Opera, Opera Beta und Opera GX werden gefunden, nach Anzeigename",
+            Check("Opera, Opera Beta and Opera GX are found, by display name",
                 gefunden.SequenceEqual(new[] { "Opera Stable", "Opera Beta", "Opera GX Stable" }), string.Join(", ", gefunden));
-            Check("Ordner ohne Profildateien und fremde Ordner nicht",
+            Check("folders without profile files and other folders not",
                 !gefunden.Contains("Opera Crash Reports") && !gefunden.Contains("Fremd"));
-            Check("Anzeigenamen ohne \"Stable\"",
+            Check("display names without \"Stable\"",
                 AppCatalog.Opera.DisplayName("Opera GX Stable") == "Opera GX" && AppCatalog.Opera.DisplayName("Opera Stable") == "Opera"
                 && AppCatalog.Opera.DisplayName("Opera Beta") == "Opera Beta");
-            Check("winget-Pakete fuer Opera und Opera GX, sonst keins",
+            Check("winget packages for Opera and Opera GX, none otherwise",
                 AppCatalog.Opera.WingetId("Opera Stable") == "Opera.Opera" && AppCatalog.Opera.WingetId("Opera GX Stable") == "Opera.OperaGX"
                 && AppCatalog.Opera.WingetId("Opera Developer") is null);
-            Check("ohne Ordner: keine Fassung", AppCatalog.Opera.Variants(Path.Combine(root, "gibt-es-nicht")).Count == 0);
-            Check("Katalogpfad: Teile einzeln angehaengt",
+            Check("without folders: no edition", AppCatalog.Opera.Variants(Path.Combine(root, "gibt-es-nicht")).Count == 0);
+            Check("catalog path: parts appended one by one",
                 AppCatalog.PathIn(Path.Combine(root, "x"), @"AppData\Roaming\Opera Software") == Path.Combine(root, "x", "AppData", "Roaming", "Opera Software"));
         }
 
-        Console.WriteLine("\n== Verfuegbarkeit der Punkte ==");
+        Console.WriteLine("\n== Availability of the items ==");
         {
             // The CI machines have no Wi-Fi - for these tests there is one.
             AppCatalog.HasWifiAdapter = () => true;
@@ -624,36 +624,36 @@ internal static partial class Program
             Directory.CreateDirectory(gx);
             File.WriteAllText(Path.Combine(gx, "Local State"), "{}");
 
-            Check("Sichern: Firefox und Opera frei",
+            Check("backup: Firefox and Opera enabled",
                 AppCatalog.ForBackup(BackupItem.Firefox, pr) is null && AppCatalog.ForBackup(BackupItem.Opera, pr) is null);
             var grund = AppCatalog.ForBackup(BackupItem.Chrome, pr);
-            Check("Sichern: Chrome gesperrt, mit Grund und Ort",
+            Check("backup: Chrome locked, with reason and location",
                 grund is { } g1 && g1.De.StartsWith("Chrome ist bei diesem Benutzer nicht eingerichtet") && g1.De.Contains("Chrome"), grund?.De);
-            Check("Sichern: Edge, Brave, Thunderbird gesperrt",
+            Check("backup: Edge, Brave, Thunderbird locked",
                 new[] { BackupItem.Edge, BackupItem.Brave, BackupItem.Thunderbird }.All(p => AppCatalog.ForBackup(p, pr) is not null));
-            Check("Sichern: alles andere ist nie gesperrt",
+            Check("backup: everything else is never locked",
                 new[] { BackupItem.Profile, BackupItem.AppData, BackupItem.Cloud, BackupItem.Winget, BackupItem.Wlan, BackupItem.Printer, BackupItem.Design, BackupItem.DesktopShot }
                     .All(p => AppCatalog.ForBackup(p, pr) is null));
-            Check("Sichern: ohne (vorhandenes) Profil wird nichts gesperrt",
+            Check("backup: without an (existing) profile nothing is locked",
                 AppCatalog.ForBackup(BackupItem.Chrome, "") is null && AppCatalog.ForBackup(BackupItem.Chrome, Path.Combine(root, "gibt-es-nicht")) is null);
 
             // Restore: empty backup - everything locked.
             var si = Path.Combine(root, "verf", "Sicherung");
             Directory.CreateDirectory(si);
-            Check("Wiederherstellen: leere Sicherung sperrt jeden Punkt",
+            Check("restore: an empty backup locks every item",
                 Enum.GetValues<BackupItem>().All(p => AppCatalog.ForRestore(p, si) is not null),
                 string.Join(", ", Enum.GetValues<BackupItem>().Where(p => AppCatalog.ForRestore(p, si) is null)));
-            Check("Wiederherstellen: Ordner ohne jede Sicherung - ein gemeinsamer Hinweis",
+            Check("restore: folder without any backup - one shared notice",
                 Enum.GetValues<BackupItem>().All(p => AppCatalog.ForRestore(p, si)?.De.StartsWith("Der gewählte Ordner enthält keine Sicherung") == true),
                 AppCatalog.ForRestore(BackupItem.Wlan, si)?.De);
             // Typical case: the folder above the backups is selected.
             Directory.CreateDirectory(Path.Combine(si, "..", "Ueber", "DASI_PC_11_11_2026_17_55", "Benutzerprofil"));
-            Check("Wiederherstellen: auch der Ordner ueber den Sicherungen ist keine Sicherung",
+            Check("restore: the folder above the backups is not a backup either",
                 AppCatalog.ForRestore(BackupItem.Profile, Path.Combine(root, "verf", "Ueber"))?.De.StartsWith("Der gewählte Ordner enthält keine Sicherung") == true);
 
             // Fill it step by step.
             Directory.CreateDirectory(Path.Combine(si, "Benutzerprofil", "Documents"));
-            Check("Wiederherstellen: Grund nennt, was fehlt",
+            Check("restore: reason names what is missing",
                 AppCatalog.ForRestore(BackupItem.Wlan, si)?.De == "Die gewählte Sicherung enthält keine WLAN-Profile.",
                 AppCatalog.ForRestore(BackupItem.Wlan, si)?.De);
             Directory.CreateDirectory(Path.Combine(si, "Firefox-Profil"));
@@ -663,50 +663,50 @@ internal static partial class Program
             Directory.CreateDirectory(Path.Combine(si, "WLAN-Profile")); File.WriteAllText(Path.Combine(si, "WLAN-Profile", "WLAN-Heim.xml"), "<x/>");
             Directory.CreateDirectory(Path.Combine(si, "Drucker")); File.WriteAllText(Path.Combine(si, "Drucker", "Drucker.printerExport"), "x");
             Directory.CreateDirectory(Path.Combine(si, "Hintergrundbild")); File.WriteAllText(Path.Combine(si, "Hintergrundbild", "Hintergrundbild-Pfad.txt"), "x");
-            Check("Hintergrundbild: nur die Pfad-Datei ist noch kein Bild",
+            Check("Hintergrundbild: the path file alone is no image yet",
                 AppCatalog.ForRestore(BackupItem.Design, si) is not null);
             File.WriteAllText(Path.Combine(si, "Hintergrundbild", "Urlaub.jpg"), "x");
             Directory.CreateDirectory(Path.Combine(si, "Desktop-Screenshot")); File.WriteAllText(Path.Combine(si, "Desktop-Screenshot", "Bildschirm-1.png"), "x");
             var frei = new[] { BackupItem.Profile, BackupItem.Firefox, BackupItem.Opera, BackupItem.Winget, BackupItem.Wlan, BackupItem.Printer, BackupItem.Design, BackupItem.DesktopShot };
-            Check("Wiederherstellen: was in der Sicherung liegt, ist frei",
+            Check("restore: what is in the backup is enabled",
                 frei.All(p => AppCatalog.ForRestore(p, si) is null),
                 string.Join(", ", frei.Where(p => AppCatalog.ForRestore(p, si) is not null)));
-            Check("Wiederherstellen: was fehlt, bleibt gesperrt (AppData, Cloud, Edge, Chrome, Brave, Thunderbird)",
+            Check("restore: what is missing stays locked (AppData, cloud, Edge, Chrome, Brave, Thunderbird)",
                 new[] { BackupItem.AppData, BackupItem.Cloud, BackupItem.Edge, BackupItem.Chrome, BackupItem.Brave, BackupItem.Thunderbird }
                     .All(p => AppCatalog.ForRestore(p, si) is not null));
             Directory.CreateDirectory(Path.Combine(si, "Benutzerprofil", "AppData"));
             Directory.CreateDirectory(Path.Combine(si, "Benutzerprofil", "OneDrive"));
-            Check("Wiederherstellen: AppData und Cloud frei, sobald sie in der Sicherung liegen",
+            Check("restore: AppData and cloud enabled as soon as they are in the backup",
                 AppCatalog.ForRestore(BackupItem.AppData, si) is null && AppCatalog.ForRestore(BackupItem.Cloud, si) is null);
 
             // Without a Wi-Fi adapter.
             AppCatalog.HasWifiAdapter = () => false;
             var ohneWlan = AppCatalog.ForBackup(BackupItem.Wlan, pr);
-            Check("ohne WLAN-Adapter: Sichern gesperrt, mit Grund", ohneWlan?.De.StartsWith("Dieser PC hat keinen WLAN-Adapter") == true, ohneWlan?.De);
-            Check("ohne WLAN-Adapter: Sichern gesperrt, auch bevor ein Profil gewaehlt ist",
+            Check("without a WiFi adapter: backup locked, with a reason", ohneWlan?.De.StartsWith("Dieser PC hat keinen WLAN-Adapter") == true, ohneWlan?.De);
+            Check("without a WiFi adapter: backup locked, even before a profile is chosen",
                 AppCatalog.ForBackup(BackupItem.Wlan, "") is not null && AppCatalog.ForBackup(BackupItem.Wlan, null) is not null);
-            Check("ohne WLAN-Adapter: die anderen Punkte bleiben, wie sie sind",
+            Check("without a WiFi adapter: the other items stay as they are",
                 AppCatalog.ForBackup(BackupItem.Profile, pr) is null && AppCatalog.ForBackup(BackupItem.Firefox, pr) is null
                 && AppCatalog.ForRestore(BackupItem.Printer, si) is null);
             var zurueckOhne = AppCatalog.ForRestore(BackupItem.Wlan, si);
-            Check("ohne WLAN-Adapter: Profile in der Sicherung lassen sich nicht einspielen",
+            Check("without a WiFi adapter: profiles in the backup cannot be imported",
                 zurueckOhne?.De.Contains("nicht einspielen") == true, zurueckOhne?.De);
             var ohneWlanSich = Path.Combine(root, "verf", "OhneWlan");
             Directory.CreateDirectory(Path.Combine(ohneWlanSich, "Benutzerprofil"));
-            Check("ohne WLAN-Adapter: fehlen die Profile in der Sicherung, bleibt das der Grund",
+            Check("without a WiFi adapter: if the profiles are missing from the backup, that stays the reason",
                 AppCatalog.ForRestore(BackupItem.Wlan, ohneWlanSich)?.De == "Die gewählte Sicherung enthält keine WLAN-Profile.",
                 AppCatalog.ForRestore(BackupItem.Wlan, ohneWlanSich)?.De);
             AppCatalog.HasWifiAdapter = () => true;
-            Check("mit WLAN-Adapter: Sichern frei, Wiederherstellen frei, wenn Profile in der Sicherung liegen",
+            Check("with a WiFi adapter: backup enabled, restore enabled if profiles are in the backup",
                 AppCatalog.ForBackup(BackupItem.Wlan, pr) is null && AppCatalog.ForRestore(BackupItem.Wlan, si) is null
                 && AppCatalog.ForRestore(BackupItem.Wlan, ohneWlanSich) is not null);
-            Console.WriteLine($"         WLAN-Adapter auf diesem Rechner: {(AppCatalog.WifiAdapterPresent() ? "ja" : "nein")}");
-            Check("Wiederherstellen: ohne (vorhandene) Sicherung wird nichts gesperrt",
+            Console.WriteLine($"         WiFi adapter on this computer: {(AppCatalog.WifiAdapterPresent() ? "yes" : "no")}");
+            Check("restore: without an (existing) backup nothing is locked",
                 AppCatalog.ForRestore(BackupItem.Firefox, "") is null
                 && AppCatalog.ForRestore(BackupItem.Firefox, Path.Combine(root, "gibt-es-nicht")) is null);
         }
 
-        Console.WriteLine("\n== Desktop-Symbole: Zuordnen und Umrechnen ==");
+        Console.WriteLine("\n== Desktop icons: matching and converting ==");
         {
             DesktopIcon S(string name, string anzeige, int x, int y) => new(name, anzeige, x, y);
             var gesichert = new DesktopLayout
@@ -728,21 +728,21 @@ internal static partial class Program
                 S("Neu.txt", "Neu", 5, 305),
             };
             var plan = DesktopIcons.Plan(gesichert, jetzt, 1920, 1080);
-            Check("gleiche Groesse: Stellen 1:1, nichts umgerechnet", !plan.Scaled
+            Check("same size: positions 1:1, nothing converted", !plan.Scaled
                 && plan.Targets.Single(z => z.Saved.Name == "Präsentation.pptx") is { Index: 2, X: 1800, Y: 900 });
-            Check("Papierkorb ueber seine Kennung - auch wenn er hier anders heisst (Recycle Bin)",
+            Check("Recycle Bin through its ID - even if it has a different name here (Recycle Bin)",
                 plan.Targets.Single(z => z.Saved.DisplayName == "Papierkorb") is { Index: 1, X: 20, Y: 10 });
-            Check("was es hier nicht gibt, steht als fehlend da", plan.Missing.Select(f => f.Name).SequenceEqual(new[] { "Weg.txt" }));
-            Check("neue Symbole bleiben, wo sie sind", plan.Targets.All(z => z.Index != 3));
+            Check("what does not exist here is listed as missing", plan.Missing.Select(f => f.Name).SequenceEqual(new[] { "Weg.txt" }));
+            Check("new icons stay where they are", plan.Targets.All(z => z.Index != 3));
 
             var gross = DesktopIcons.Plan(gesichert, jetzt, 3840, 2160);
-            Check("doppelt so grosser Desktop: Stellen im selben Verhaeltnis", gross.Scaled
+            Check("desktop twice as large: positions in the same proportion", gross.Scaled
                 && gross.Targets.Single(z => z.Saved.Name == "Präsentation.pptx") is { X: 3600, Y: 1800 });
             var schmal = DesktopIcons.Plan(gesichert, jetzt, 1280, 720);
-            Check("kleinerer Desktop: rechts unten bleibt rechts unten, im Bild",
+            Check("smaller desktop: bottom right stays bottom right, within the picture",
                 schmal.Targets.Single(z => z.Saved.Name == "Präsentation.pptx") is { X: 1200, Y: 600 });
             var draussen = new DesktopLayout { Icons = { S("Firefox.lnk", "Firefox", 5000, -20) } };
-            Check("Stellen ausserhalb werden in den Desktop geholt",
+            Check("positions outside are brought into the desktop",
                 DesktopIcons.Plan(draussen, jetzt, 1920, 1080).Targets.Single() is { X: 1919, Y: 0 });
 
             // Display name only as a fallback - and never assigned twice.
@@ -751,40 +751,40 @@ internal static partial class Program
                 Icons = { S("Firefox (alt).lnk", "Firefox", 1, 1), S("Firefox.lnk", "Firefox", 2, 2) }
             };
             var p2 = DesktopIcons.Plan(umbenannt, jetzt, 1920, 1080);
-            Check("erst eindeutige Namen, dann Anzeigenamen - ein Symbol nie zweimal",
+            Check("unique names first, then display names - an icon never twice",
                 p2.Targets.Count == 1 && p2.Targets[0].Saved.Name == "Firefox.lnk" && p2.Missing.Count == 1,
                 string.Join(", ", p2.Targets.Select(z => z.Saved.Name)));
             var nurAnzeige = new DesktopLayout { Icons = { S("Neu (2).txt", "Neu", 7, 7) } };
-            Check("ohne Namenstreffer hilft der Anzeigename",
+            Check("without a name match the display name helps",
                 DesktopIcons.Plan(nurAnzeige, jetzt, 1920, 1080).Targets.Single().Index == 3);
 
             // File: readable, with umlauts, and readable again.
             var ordner = Path.Combine(root, "symbole", DesktopIcons.FolderName);
             gesichert.Computer = "PC"; gesichert.User = "Anwender"; gesichert.SnapToGrid = true;
             var symDatei = DesktopIcons.Save(ordner, gesichert);
-            Check("Datei: Desktop-Symbole\\Symbolpositionen.json", symDatei == DesktopIcons.FilePath(Path.Combine(root, "symbole")));
-            Check("Datei: Umlaute bleiben lesbar", File.ReadAllText(symDatei).Contains("Präsentation.pptx"));
+            Check("file: Desktop-Symbole\\Symbolpositionen.json", symDatei == DesktopIcons.FilePath(Path.Combine(root, "symbole")));
+            Check("file: umlauts stay readable", File.ReadAllText(symDatei).Contains("Präsentation.pptx"));
             var gelesen = DesktopIcons.Load(symDatei);
-            Check("Datei: wieder eingelesen ist alles gleich", gelesen is not null && gelesen.Width == 1920 && gelesen.SnapToGrid
+            Check("file: read in again, everything is the same", gelesen is not null && gelesen.Width == 1920 && gelesen.SnapToGrid
                 && gelesen.Icons.Count == 4 && gelesen.Icons[1] == gesichert.Icons[1]);
             File.WriteAllText(Path.Combine(root, "kaputt.json"), "{ kein json");
-            Check("Datei: fehlend oder kaputt -> null",
+            Check("file: missing or broken -> null",
                 DesktopIcons.Load(Path.Combine(root, "gibt-es-nicht.json")) is null && DesktopIcons.Load(Path.Combine(root, "kaputt.json")) is null);
 
             // Availability on restore: icon positions alone are enough.
             var nurSymbole = Path.Combine(root, "symbole");
-            Check("Wiederherstellen: Desktop-Layout frei, wenn nur Symbolpositionen da sind",
+            Check("restore: desktop layout enabled if only icon positions are there",
                 AppCatalog.ForRestore(BackupItem.DesktopShot, nurSymbole) is null
                 && AppCatalog.HasDesktopIcons(nurSymbole) && !AppCatalog.HasDesktopScreenshot(nurSymbole));
         }
 
-        Console.WriteLine("\n== Desktop-Symbole: Ablauf (nachgebauter Desktop) ==");
+        Console.WriteLine("\n== Desktop icons: sequence (simulated desktop) ==");
         {
             var testDesktop = new TestDesktop(1920, 1080, autoAnordnen: true, raster: false,
                 new DesktopIcon("a.txt", "a", 10, 10), new DesktopIcon("b.txt", "b", 10, 110), new DesktopIcon("", "", 0, 0));
             DesktopIcons.OpenDesktop = () => testDesktop;
             var gelesen = DesktopIcons.Read("PC", "Anwender");
-            Check("Lesen: Groesse, Schalter und Symbole (ohne namenlose)", gelesen.Width == 1920 && gelesen.AutoArrange
+            Check("read: size, switches and icons (without nameless ones)", gelesen.Width == 1920 && gelesen.AutoArrange
                 && !gelesen.SnapToGrid && gelesen.Icons.Count == 2 && gelesen.Computer == "PC");
 
             var symZiel = new DesktopLayout
@@ -796,55 +796,55 @@ internal static partial class Program
             // discovered after the restore.
             testDesktop.AddedLater = (2, new DesktopIcon("c.txt", "c", 10, 210));
             var erg = DesktopIcons.Restore(symZiel, TimeSpan.FromSeconds(8));
-            Check("Wiederherstellen: alle drei gesetzt, auch das spaet erschienene", erg.Placed == 3 && erg.Missing.Count == 0,
-                $"{erg.Placed}/{erg.Total}, fehlend {erg.Missing.Count}");
-            Check("Wiederherstellen: Stellen stimmen", testDesktop.PositionOf("b.txt") == (500, 400) && testDesktop.PositionOf("a.txt") == (700, 50)
+            Check("restore: all three placed, including the one that appeared late", erg.Placed == 3 && erg.Missing.Count == 0,
+                $"{erg.Placed}/{erg.Total}, missing {erg.Missing.Count}");
+            Check("restore: positions are right", testDesktop.PositionOf("b.txt") == (500, 400) && testDesktop.PositionOf("a.txt") == (700, 50)
                 && testDesktop.PositionOf("c.txt") == (900, 900));
-            Check("Wiederherstellen: \"Automatisch anordnen\" aus und gemeldet", !testDesktop.AutoArrange && erg.AutoArrangeTurnedOff);
-            Check("Wiederherstellen: Raster wie gesichert", testDesktop.SnapToGrid && erg.GridChanged);
-            Check("Wiederherstellen: \"Automatisch anordnen\" erst AUS, dann wieder wie gesichert",
+            Check("restore: \"auto arrange\" off and reported", !testDesktop.AutoArrange && erg.AutoArrangeTurnedOff);
+            Check("restore: grid as backed up", testDesktop.SnapToGrid && erg.GridChanged);
+            Check("restore: \"auto arrange\" first OFF, then as backed up again",
                 testDesktop.Log.IndexOf("anordnen=False") < testDesktop.Log.IndexOf("setzen b.txt"));
 
             var mitAuto = new DesktopLayout { Width = 1920, Height = 1080, AutoArrange = true, Icons = { new("a.txt", "a", 1, 1) } };
             var erg2 = DesktopIcons.Restore(mitAuto, TimeSpan.Zero);
-            Check("war beim Sichern \"Automatisch anordnen\" an, ist es danach wieder an", testDesktop.AutoArrange && erg2.AutoArrangeRestored && !erg2.AutoArrangeTurnedOff);
+            Check("if \"auto arrange\" was on when backing up, it is on again afterwards", testDesktop.AutoArrange && erg2.AutoArrangeRestored && !erg2.AutoArrangeTurnedOff);
 
             var fehlt = new DesktopLayout { Width = 1920, Height = 1080, Icons = { new("weg.txt", "weg", 1, 1) } };
             var uhr = System.Diagnostics.Stopwatch.StartNew();
             var erg3 = DesktopIcons.Restore(fehlt, TimeSpan.FromSeconds(30));
-            Check("fehlt etwas dauerhaft, wird nicht die ganze Zeit gewartet", erg3.Missing.Count == 1 && uhr.Elapsed.TotalSeconds < 8,
+            Check("if something is permanently missing, there is no waiting all the time", erg3.Missing.Count == 1 && uhr.Elapsed.TotalSeconds < 8,
                 $"{uhr.Elapsed.TotalSeconds:F1} s");
 
-            DesktopIcons.OpenDesktop = () => throw new InvalidOperationException("Kein Explorer-Desktop gefunden");
+            DesktopIcons.OpenDesktop = () => throw new InvalidOperationException("No Explorer desktop found");
             bool gemeldet = false;
             try { DesktopIcons.Read("PC", "x"); } catch (InvalidOperationException) { gemeldet = true; }
-            Check("ohne Desktop: der Fehler kommt beim Aufrufer an (nicht verschluckt)", gemeldet);
+            Check("without a desktop: the error reaches the caller (not swallowed)", gemeldet);
 
             // Explorer is (re)starting: no desktop at first, then there is one.
             int versuche = 0;
-            var wert = DesktopIcons.WithWaiting(() => ++versuche < 3 ? throw new NoDesktopException("noch nicht") : 42,
+            var wert = DesktopIcons.WithWaiting(() => ++versuche < 3 ? throw new NoDesktopException("not yet") : 42,
                 TimeSpan.FromSeconds(5), ex => ex is NoDesktopException, TimeSpan.FromMilliseconds(10));
-            Check("Desktop kommt nach einem Moment: gewartet statt aufgegeben", wert == 42 && versuche == 3, versuche.ToString());
+            Check("desktop appears after a moment: waited instead of giving up", wert == 42 && versuche == 3, versuche.ToString());
             versuche = 0;
             bool sofort = false;
-            try { DesktopIcons.WithWaiting<int>(() => { versuche++; throw new InvalidOperationException("anderer Fehler"); }, TimeSpan.FromSeconds(5), ex => ex is NoDesktopException); }
+            try { DesktopIcons.WithWaiting<int>(() => { versuche++; throw new InvalidOperationException("other error"); }, TimeSpan.FromSeconds(5), ex => ex is NoDesktopException); }
             catch (InvalidOperationException) { sofort = versuche == 1; }
-            Check("anderer Fehler: sofort gemeldet, kein Warten", sofort, versuche.ToString());
+            Check("other error: reported at once, no waiting", sofort, versuche.ToString());
             var warteUhr = System.Diagnostics.Stopwatch.StartNew();
             bool aufgegeben = false;
-            try { DesktopIcons.WithWaiting<int>(() => throw new NoDesktopException("nie"), TimeSpan.FromMilliseconds(300), ex => ex is NoDesktopException, TimeSpan.FromMilliseconds(20)); }
+            try { DesktopIcons.WithWaiting<int>(() => throw new NoDesktopException("never"), TimeSpan.FromMilliseconds(300), ex => ex is NoDesktopException, TimeSpan.FromMilliseconds(20)); }
             catch (NoDesktopException) { aufgegeben = true; }
-            Check("kommt der Desktop nie: nach der Frist aufgegeben", aufgegeben && warteUhr.Elapsed.TotalSeconds < 3, $"{warteUhr.Elapsed.TotalSeconds:F1} s");
+            Check("if the desktop never comes: given up after the time limit", aufgegeben && warteUhr.Elapsed.TotalSeconds < 3, $"{warteUhr.Elapsed.TotalSeconds:F1} s");
             DesktopIcons.OpenDesktop = () => OperatingSystem.IsWindows() ? ExplorerDesktop.Open() : throw new PlatformNotSupportedException();
         }
 
-        Console.WriteLine("\n== winget nachinstallieren: Bausteine ==");
+        Console.WriteLine("\n== Installing winget afterwards: building blocks ==");
         {
-            Check("Architektur -> Ordner im Abhaengigkeits-Paket",
+            Check("architecture -> folder in the dependency package",
                 WingetInstaller.ArchFolder(System.Runtime.InteropServices.Architecture.X64) == "x64"
                 && WingetInstaller.ArchFolder(System.Runtime.InteropServices.Architecture.Arm64) == "arm64"
                 && WingetInstaller.ArchFolder(System.Runtime.InteropServices.Architecture.X86) == "x86");
-            Check("Download-Adressen: neueste Fassung auf GitHub",
+            Check("download addresses: latest release on GitHub",
                 WingetInstaller.ReleaseBase + WingetInstaller.BundleFile
                     == "https://github.com/microsoft/winget-cli/releases/latest/download/Microsoft.DesktopAppInstaller_8wekyb3d8bbwe.msixbundle"
                 && WingetInstaller.DependenciesFile == "DesktopAppInstaller_Dependencies.zip");
@@ -859,33 +859,33 @@ internal static partial class Program
             }
             File.WriteAllText(Path.Combine(ent, "x64", "liesmich.txt"), "x");
             var deps = WingetInstaller.Dependencies(ent, "x64");
-            Check("Abhaengigkeiten: genau die drei .appx fuer x64, VCLibs zuerst",
+            Check("dependencies: exactly the three .appx for x64, VCLibs first",
                 deps.Select(Path.GetFileName).SequenceEqual(new[]
                 {
                     "Microsoft.VCLibs.140.00.UWPDesktop_14.0.33728.0_x64.appx",
                     "Microsoft.VCLibs.140.00_14.0.33519.0_x64.appx",
                     "Microsoft.WindowsAppRuntime.1.8_8000.616.304.0_x64.appx",
                 }), string.Join(", ", deps.Select(Path.GetFileName)));
-            Check("Abhaengigkeiten: fehlender Ordner -> keine (statt Absturz)",
+            Check("dependencies: missing folder -> none (instead of a crash)",
                 WingetInstaller.Dependencies(ent, "arm") is { Count: 0 } && WingetInstaller.Dependencies(Path.Combine(root, "gibt-es-nicht"), "x64") is { Count: 0 });
 
-            Check("PowerShell: Apostroph im Pfad wird verdoppelt",
+            Check("PowerShell: apostrophe in the path is doubled",
                 WingetInstaller.PsQuote(@"C:\Users\O'Brien\a.appx") == @"'C:\Users\O''Brien\a.appx'");
             var psSkript = WingetInstaller.InstallScript(@"C:\Temp\O'B\winget.msixbundle", new[] { @"C:\Temp\a.appx", @"C:\Temp\b c.appx" });
-            Check("Skript: jede Abhaengigkeit einzeln, Fehler dort nicht fatal",
+            Check("script: every dependency on its own, errors there not fatal",
                 psSkript.Contains(@"@('C:\Temp\a.appx', 'C:\Temp\b c.appx')") && psSkript.Contains("try { Add-AppxPackage -Path $d } catch"), psSkript);
-            Check("Skript: danach das Bundle, Fehler dort fuehren zu Exit 1",
+            Check("script: then the bundle, errors there lead to exit 1",
                 psSkript.Contains(@"Add-AppxPackage -Path 'C:\Temp\O''B\winget.msixbundle' -ForceApplicationShutdown")
                 && psSkript.IndexOf("foreach") < psSkript.IndexOf("msixbundle") && psSkript.Contains("exit 1"));
-            Check("Skript: ohne Abhaengigkeiten gueltig (leere Liste)", WingetInstaller.InstallScript("b", Array.Empty<string>()).Contains("@()"));
+            Check("script: valid without dependencies (empty list)", WingetInstaller.InstallScript("b", Array.Empty<string>()).Contains("@()"));
             var kodiert = WingetInstaller.Encode("Write-Output 'Ä'");
             Check("EncodedCommand: UTF-16LE in Base64",
                 System.Text.Encoding.Unicode.GetString(Convert.FromBase64String(kodiert)) == "Write-Output 'Ä'");
         }
 
-        Console.WriteLine("\n== Desktop-Screenshot: ein Bild pro Monitor ==");
+        Console.WriteLine("\n== Desktop screenshot: one image per monitor ==");
         {
-            Check("Windows-Nummer aus dem Geraetenamen", DesktopScreenshot.DisplayNumber(@"\\.\DISPLAY2") == 2
+            Check("Windows number from the device name", DesktopScreenshot.DisplayNumber(@"\\.\DISPLAY2") == 2
                 && DesktopScreenshot.DisplayNumber(@"\\.\DISPLAY12") == 12 && DesktopScreenshot.DisplayNumber("") == 0
                 && DesktopScreenshot.DisplayNumber("Monitor") == 0);
 
@@ -893,21 +893,21 @@ internal static partial class Program
             var haupt = new MonitorArea(0, 0, 3840, 2160, true, @"\\.\DISPLAY1");
             var neben = new MonitorArea(3840, 0, 1920, 1080, false, @"\\.\DISPLAY2");
             var zwei = DesktopScreenshot.PlanImages(new[] { neben, haupt });
-            Check("zwei Monitore: zwei Bilder, nach Windows-Nummer",
+            Check("two monitors: two images, by Windows number",
                 zwei.Select(p => p.FileName).SequenceEqual(new[] { "Bildschirm-1-Hauptbildschirm.png", "Bildschirm-2.png" }),
                 string.Join(", ", zwei.Select(p => p.FileName)));
-            Check("jedes Bild hat genau die Groesse seines Monitors",
+            Check("every image has exactly the size of its monitor",
                 zwei[0].Area.Width == 3840 && zwei[0].Area.Height == 2160 && zwei[1].Area.Width == 1920 && zwei[1].Area.Height == 1080);
 
             var einer = DesktopScreenshot.PlanImages(new[] { haupt });
-            Check("ein Monitor: Bildschirm-1.png (ohne Zusatz)", einer.Single().FileName == "Bildschirm-1.png", einer.Single().FileName);
+            Check("one monitor: Bildschirm-1.png (without a suffix)", einer.Single().FileName == "Bildschirm-1.png", einer.Single().FileName);
 
             var hauptRechts = DesktopScreenshot.PlanImages(new[]
             {
                 new MonitorArea(0, 0, 1920, 1080, true, @"\\.\DISPLAY2"),
                 new MonitorArea(-1920, 0, 1920, 1080, false, @"\\.\DISPLAY1"),
             });
-            Check("Hauptbildschirm muss nicht Nummer 1 sein",
+            Check("primary screen does not have to be number 1",
                 hauptRechts.Select(p => p.FileName).SequenceEqual(new[] { "Bildschirm-1.png", "Bildschirm-2-Hauptbildschirm.png" }),
                 string.Join(", ", hauptRechts.Select(p => p.FileName)));
 
@@ -917,7 +917,7 @@ internal static partial class Program
                 new MonitorArea(-1280, 0, 1280, 1024, false, "x"),
                 new MonitorArea(0, 0, 1920, 1080, true, ""),
             });
-            Check("ohne Windows-Nummern: Hauptbildschirm zuerst, dann von links nach rechts",
+            Check("without Windows numbers: primary screen first, then from left to right",
                 ohneNummern[0].Area.Primary && ohneNummern[1].Area.Left == -1280 && ohneNummern[2].Area.Left == 1920
                 && ohneNummern[0].FileName == "Bildschirm-1-Hauptbildschirm.png",
                 string.Join(", ", ohneNummern.Select(p => $"{p.FileName}@{p.Area.Left}")));
@@ -925,7 +925,7 @@ internal static partial class Program
             {
                 new MonitorArea(0, 0, 10, 10, true, @"\\.\DISPLAY1"), new MonitorArea(10, 0, 10, 10, false, @"\\.\DISPLAY1"),
             });
-            Check("doppelte Nummer: es wird gezaehlt, kein Name doppelt",
+            Check("duplicate number: counted up, no name twice",
                 doppelt.Select(p => p.FileName).Distinct().Count() == 2);
 
             // Cropping: virtual screen 7 x 3 from (-3, 0); primary screen 4 x 3 at
@@ -934,72 +934,72 @@ internal static partial class Program
             var pix = new byte[vw * vh * 4];
             for (int i = 0; i < vw * vh; i++) { pix[i * 4] = (byte)i; pix[i * 4 + 1] = (byte)(100 + i); pix[i * 4 + 3] = 255; }
             var rechts = DesktopScreenshot.Crop(pix, vw, vh, 0 - (-3), 0, 4, 3, out var rw, out var rh);
-            Check("Ausschnitt Hauptbildschirm: 4 x 3", rw == 4 && rh == 3 && rechts.Length == 4 * 3 * 4);
-            Check("Ausschnitt Hauptbildschirm: richtige Bildpunkte",
+            Check("section of the primary screen: 4 x 3", rw == 4 && rh == 3 && rechts.Length == 4 * 3 * 4);
+            Check("section of the primary screen: the right pixels",
                 rechts[0] == 3 && rechts[4 * 4] == 10 && rechts[(2 * 4 + 3) * 4] == 20 && rechts[1] == 103);
             var links = DesktopScreenshot.Crop(pix, vw, vh, 0, 2, 3, 1, out var lw, out var lh);
-            Check("Ausschnitt flacher Monitor: 3 x 1, ohne die Flaeche darueber",
+            Check("section of a flat monitor: 3 x 1, without the area above it",
                 lw == 3 && lh == 1 && links[0] == 14 && links[4] == 15 && links[8] == 16);
             var rand = DesktopScreenshot.Crop(pix, vw, vh, 5, 1, 10, 10, out var randW, out var randH);
-            Check("ueber den Rand Ragendes wird abgeschnitten", randW == 2 && randH == 2 && rand[0] == 12);
+            Check("what sticks out over the edge is cut off", randW == 2 && randH == 2 && rand[0] == 12);
             DesktopScreenshot.Crop(pix, vw, vh, 50, 50, 5, 5, out var nw, out var nh);
-            Check("ganz ausserhalb: leeres Bild", nw == 0 && nh == 0);
+            Check("completely outside: empty image", nw == 0 && nh == 0);
 
             // Restore: which images are shown?
             var bo = Path.Combine(root, "bilder-finden");
             Directory.CreateDirectory(bo);
-            Check("leerer Ordner: kein Bild", DesktopScreenshot.FindImages(bo).Count == 0
+            Check("empty folder: no image", DesktopScreenshot.FindImages(bo).Count == 0
                 && DesktopScreenshot.FindImages(Path.Combine(root, "gibt-es-nicht")).Count == 0);
             File.WriteAllText(Path.Combine(bo, "Desktop.png"), "alt");
-            Check("aeltere Sicherung: das fruehere Gesamtbild", DesktopScreenshot.FindImages(bo).Select(Path.GetFileName).SequenceEqual(new[] { "Desktop.png" }));
+            Check("older backup: the earlier overall image", DesktopScreenshot.FindImages(bo).Select(Path.GetFileName).SequenceEqual(new[] { "Desktop.png" }));
             foreach (var n in new[] { "Bildschirm-10.png", "Bildschirm-2.png", "Bildschirm-1-Hauptbildschirm.png", "Bildschirm-x.png", "Notiz.png" })
                 File.WriteAllText(Path.Combine(bo, n), "");
-            Check("neue Sicherung: nur die Monitorbilder, nach Nummer (1, 2, 10)",
+            Check("new backup: only the monitor images, by number (1, 2, 10)",
                 DesktopScreenshot.FindImages(bo).Select(Path.GetFileName)
                     .SequenceEqual(new[] { "Bildschirm-1-Hauptbildschirm.png", "Bildschirm-2.png", "Bildschirm-10.png" }),
                 string.Join(", ", DesktopScreenshot.FindImages(bo).Select(Path.GetFileName)));
         }
 
-        Console.WriteLine("\n== Desktop-Screenshot: Profil und Schwarzbild ==");
+        Console.WriteLine("\n== Desktop screenshot: profile and black image ==");
         var sep = Path.DirectorySeparatorChar;
         var anwender = Path.Combine(root, "Users", "Anwender");
-        Check("gleiches Profil wird erkannt (Gross-/Kleinschreibung, Trennzeichen)",
+        Check("same profile is recognized (case, separators)",
             ProfileExcludes.SameFolder(anwender, anwender.ToUpperInvariant() + sep));
-        Check("anderes Profil wird erkannt",
+        Check("other profile is recognized",
             !ProfileExcludes.SameFolder(anwender, Path.Combine(root, "Users", "Techniker")));
-        Check("Unterordner ist NICHT dasselbe Profil",
+        Check("subfolder is NOT the same profile",
             !ProfileExcludes.SameFolder(anwender, Path.Combine(anwender, "Desktop")));
-        Check("Max ist nicht Maximilian",
+        Check("Max is not Maximilian",
             !ProfileExcludes.SameFolder(Path.Combine(root, "Users", "Max"), Path.Combine(root, "Users", "Maximilian")));
-        Check("leere Angabe ist kein Profil", !ProfileExcludes.SameFolder("", anwender));
+        Check("an empty value is not a profile", !ProfileExcludes.SameFolder("", anwender));
 
-        Check("schwarzes Bild wird erkannt", DesktopScreenshot.IsBlank(new byte[4 * 5000]));
+        Check("black image is recognized", DesktopScreenshot.IsBlank(new byte[4 * 5000]));
         var fastSchwarz = new byte[4 * 5000]; fastSchwarz[2] = 200;    // one red pixel
-        Check("ein einziger heller Bildpunkt genuegt, wenn er in der Stichprobe liegt",
+        Check("a single bright pixel is enough if it lies in the sample",
             !DesktopScreenshot.IsBlank(fastSchwarz));
-        Check("Rauschen knapp ueber Schwarz zaehlt noch als schwarz",
+        Check("noise just above black still counts as black",
             DesktopScreenshot.IsBlank(Enumerable.Repeat((byte)5, 4 * 100).ToArray()));
-        Check("gewoehnliches Bild ist nicht schwarz", !DesktopScreenshot.IsBlank(klein));
+        Check("ordinary image is not black", !DesktopScreenshot.IsBlank(klein));
 
-        Console.WriteLine("\n== Welche Fenster fuer das Foto beiseitegehen ==");
+        Console.WriteLine("\n== Which windows step aside for the screenshot ==");
         var normal = new DesktopScreenshot.WindowInfo("Chrome_WidgetWin_1", true, false, false, false, false, false, 1600, 900);
-        Check("gewoehnliches Programmfenster: ja", DesktopScreenshot.ShouldHide(normal));
-        Check("schon minimiert: nein (bleibt, wie es ist)", !DesktopScreenshot.ShouldHide(normal with { Minimized = true }));
-        Check("unsichtbar: nein", !DesktopScreenshot.ShouldHide(normal with { Visible = false }));
-        Check("auf einem anderen virtuellen Desktop (cloaked): nein", !DesktopScreenshot.ShouldHide(normal with { Cloaked = true }));
-        Check("Dialog mit Hauptfenster (owned): nein - folgt dem Hauptfenster",
+        Check("ordinary program window: yes", DesktopScreenshot.ShouldHide(normal));
+        Check("already minimized: no (stays as it is)", !DesktopScreenshot.ShouldHide(normal with { Minimized = true }));
+        Check("invisible: no", !DesktopScreenshot.ShouldHide(normal with { Visible = false }));
+        Check("on another virtual desktop (cloaked): no", !DesktopScreenshot.ShouldHide(normal with { Cloaked = true }));
+        Check("dialog with a main window (owned): no - follows the main window",
             !DesktopScreenshot.ShouldHide(normal with { HasOwner = true }));
-        Check("Werkzeugfenster (Tray-Menue): nein", !DesktopScreenshot.ShouldHide(normal with { ToolWindow = true }));
-        Check("Werkzeugfenster mit eigenem Taskleisten-Eintrag: ja",
+        Check("tool window (tray menu): no", !DesktopScreenshot.ShouldHide(normal with { ToolWindow = true }));
+        Check("tool window with a taskbar entry of its own: yes",
             DesktopScreenshot.ShouldHide(normal with { ToolWindow = true, AppWindow = true }));
-        Check("Desktop und Taskleiste: nein",
+        Check("desktop and taskbar: no",
             !DesktopScreenshot.ShouldHide(normal with { ClassName = "Progman" })
             && !DesktopScreenshot.ShouldHide(normal with { ClassName = "Shell_TrayWnd" })
             && !DesktopScreenshot.ShouldHide(normal with { ClassName = "shell_secondarytraywnd" }));
-        Check("Fenster ohne Flaeche: nein", !DesktopScreenshot.ShouldHide(normal with { Width = 0 }));
+        Check("window without an area: no", !DesktopScreenshot.ShouldHide(normal with { Width = 0 }));
 
         // ================================================================
-        Console.WriteLine("\n== robocopy-Meldungen aus AppData zusammenfassen ==");
+        Console.WriteLine("\n== Summarizing robocopy messages from AppData ==");
         static string De(string de, string en) => de;
         static string En(string de, string en) => en;
         {
@@ -1011,9 +1011,9 @@ internal static partial class Program
                 "Das System kann die angegebene Datei nicht finden.",
                 "Fehler: Die maximale Anzahl von Wiederholungsversuchen wurde überschritten.",
             };
-            Check("deutscher Block: alle drei Zeilen bleiben aus dem Protokoll", deutsch.All(s.Swallow));
-            Check("die Datei ist gezaehlt, mit Pfad", s.Count == 1 && s.Paths[0].Path.EndsWith(@"leveldb\012884.log"), s.Count.ToString());
-            Check("der Grund ist zu Fehler 2 gemerkt", s.ReasonByCode.TryGetValue(2, out var g2) && g2 == "Das System kann die angegebene Datei nicht finden.");
+            Check("German block: all three lines stay out of the log", deutsch.All(s.Swallow));
+            Check("the file is counted, with its path", s.Count == 1 && s.Paths[0].Path.EndsWith(@"leveldb\012884.log"), s.Count.ToString());
+            Check("the reason is remembered for error 2", s.ReasonByCode.TryGetValue(2, out var g2) && g2 == "Das System kann die angegebene Datei nicht finden.");
 
             var englisch = new[]
             {
@@ -1021,62 +1021,62 @@ internal static partial class Program
                 "The process cannot access the file because it is being used by another process.",
                 "ERROR: RETRY LIMIT EXCEEDED.",
             };
-            Check("englischer Block: ebenso", englisch.All(s.Swallow));
+            Check("English block: the same", englisch.All(s.Swallow));
 
             // With /MT, another thread's file line slips in between.
-            Check("Kopfzeile eines weiteren Blocks wird geschluckt",
+            Check("header line of another block is swallowed",
                 s.Swallow(@"2026/11/10 20:15:33 FEHLER 32 (0x00000020) Datei wird kopiert C:\Users\Anwender\AppData\Roaming\Teams\x.db"));
-            Check("eingerueckte Dateizeile mittendrin bleibt im Protokoll",
+            Check("indented file line in between stays in the log",
                 !s.Swallow("\t    Neue Datei  \t\t  1234\tC:\\Users\\Anwender\\AppData\\Roaming\\y.json"));
-            Check("Grund und Abschluss dahinter werden trotzdem geschluckt",
+            Check("reason and final line after it are swallowed anyway",
                 s.Swallow("Der Prozess kann nicht auf die Datei zugreifen, da sie von einem anderen Prozess verwendet wird.")
                 && s.Swallow("FEHLER: Die maximale Anzahl von Wiederholungsversuchen wurde überschritten."));
-            Check("Grund je Fehlerart nur einmal (der erste)", s.ReasonByCode[32].StartsWith("The process cannot"), s.ReasonByCode[32]);
-            Check("Zaehlung je Fehlerart", s.Count == 3 && s.CountByCode[2] == 1 && s.CountByCode[32] == 2);
-            Check("gesperrt/verschwunden: alles erwartbar", s.AllExpected && s.OtherErrors == 0);
+            Check("reason per error kind only once (the first)", s.ReasonByCode[32].StartsWith("The process cannot"), s.ReasonByCode[32]);
+            Check("count per error kind", s.Count == 3 && s.CountByCode[2] == 1 && s.CountByCode[32] == 2);
+            Check("locked/vanished: all expected", s.AllExpected && s.OtherErrors == 0);
 
             // Outside AppData: everything stays as it was.
-            Check("Fehler in Dokumente bleibt im Protokoll",
+            Check("error in Documents stays in the log",
                 !s.Swallow(@"2026/11/10 20:15:34 FEHLER 32 (0x00000020) Datei wird kopiert C:\Users\Anwender\Documents\Brief.docx"));
-            Check("samt Grund und Abschluss",
+            Check("together with reason and final line",
                 !s.Swallow("Der Prozess kann nicht auf die Datei zugreifen, da sie von einem anderen Prozess verwendet wird.")
                 && !s.Swallow("FEHLER: Die maximale Anzahl von Wiederholungsversuchen wurde überschritten."));
-            Check("und zaehlt als anderer Fehler", s.OtherErrors == 1 && s.Count == 3);
-            Check("\"AppDataAlt\" liegt nicht in \"AppData\"",
+            Check("and counts as another error", s.OtherErrors == 1 && s.Count == 3);
+            Check("\"AppDataAlt\" is not inside \"AppData\"",
                 !s.Swallow(@"2026/11/10 20:15:35 FEHLER 2 (0x00000002) Datei wird kopiert C:\Users\Anwender\AppDataAlt\z.txt"));
 
-            Check("gewoehnliche Zeilen bleiben im Protokoll",
+            Check("ordinary lines stay in the log",
                 !s.Swallow("   ROBOCOPY     ::     Robustes Dateikopieren für Windows")
                 && !s.Swallow("Dateien :      1200      1197         0         0         3         0")
                 && !s.Swallow("  Quelle : C:\\Users\\Anwender\\"));
-            Check("Nummer und Hexzahl muessen zusammenpassen",
+            Check("number and hex value have to match",
                 !RobocopySkips.TryParseHeader(@"2026/11/10 20:15:36 FEHLER 5 (0x00000020) Datei wird kopiert C:\Users\Anwender\AppData\a", out _, out _));
-            Check("Kopfzeile wird in jeder Sprache erkannt",
+            Check("header line is recognized in every language",
                 RobocopySkips.TryParseHeader(@"2026/11/10 20:15:36 ERREUR 5 (0x00000005) Copie du fichier C:\Users\A\AppData\a b.txt", out var c5, out var p5)
                 && c5 == 5 && p5 == @"C:\Users\A\AppData\a b.txt", p5);
-            Check("Schreibweise des Ordners spielt keine Rolle",
+            Check("spelling of the folder does not matter",
                 new RobocopySkips(@"c:\users\anwender\appdata\").Swallow(@"2026/11/10 20:15:31 FEHLER 2 (0x00000002) Datei wird kopiert C:\Users\Anwender\AppData\x"));
 
             // Access denied is NOT a normal AppData case.
             s.Swallow(@"2026/11/10 20:15:37 FEHLER 5 (0x00000005) Datei wird kopiert C:\Users\Anwender\AppData\Local\geschuetzt.dat");
             s.Swallow("Zugriff verweigert");
             s.Swallow("FEHLER: Die maximale Anzahl von Wiederholungsversuchen wurde überschritten.");
-            Check("Zugriff verweigert macht es zum echten Fehler", !s.AllExpected);
+            Check("access denied makes it a real error", !s.AllExpected);
 
             var kurz = s.Summary("AppData", @"G:\DASI_PC\AppData-nicht-gesichert.txt", De);
-            Check("Zusammenfassung: Kopfzeile mit Anzahl", kurz.StartsWith("[WARNUNG] AppData: 4 Dateien nicht gesichert"), kurz.Split('\n')[0]);
-            Check("Zusammenfassung: eine Zeile je Fehlerart, haeufigste zuerst",
+            Check("summary: header line with the count", kurz.StartsWith("[WARNUNG] AppData: 4 Dateien nicht gesichert"), kurz.Split('\n')[0]);
+            Check("summary: one line per error kind, the most frequent first",
                 kurz.Split('\n').Length == 5 && kurz.Split('\n')[1].Contains("2 × Fehler 32"), kurz);
-            Check("Zusammenfassung: nennt die Liste", kurz.Contains(@"G:\DASI_PC\AppData-nicht-gesichert.txt"));
-            Check("Zusammenfassung zaehlt nicht als Fehlschlag", !ActionOutcome.IsErrorLine(kurz));
-            Check("englisch: [WARNING]", s.Summary("AppData", null, En).StartsWith("[WARNING] AppData: 4 files not backed up"));
+            Check("summary: names the list", kurz.Contains(@"G:\DASI_PC\AppData-nicht-gesichert.txt"));
+            Check("summary does not count as a failure", !ActionOutcome.IsErrorLine(kurz));
+            Check("English: [WARNING]", s.Summary("AppData", null, En).StartsWith("[WARNING] AppData: 4 files not backed up"));
 
             var liste = s.ListText("AppData", new DateTime(2026, 11, 10, 20, 15, 0), De);
-            Check("Liste: jede Datei steht drin",
+            Check("list: every file is in it",
                 s.Paths.All(p => liste.Contains(p.Path)) && liste.Contains(@"leveldb\012884.log"));
-            Check("Liste: nach Fehlerart, mit Grund und Anzahl",
+            Check("list: by error kind, with reason and count",
                 liste.Contains("Fehler 32 - The process cannot access the file") && liste.Contains("(2 Dateien)"));
-            Check("Liste: Datum und Quelle", liste.Contains("10.11.2026 20:15") && liste.Contains(@"C:\Users\Anwender\AppData"));
+            Check("list: date and source", liste.Contains("10.11.2026 20:15") && liste.Contains(@"C:\Users\Anwender\AppData"));
 
             // Many files: thousands separator, limit for the remembered paths.
             var viele = new RobocopySkips(@"C:\U\AppData");
@@ -1086,11 +1086,11 @@ internal static partial class Program
                 viele.Swallow("Der Prozess kann nicht auf die Datei zugreifen.");
                 viele.Swallow("FEHLER: Die maximale Anzahl von Wiederholungsversuchen wurde überschritten.");
             }
-            Check("1.234 Dateien: deutsch mit Punkt", viele.Summary("AppData", null, De).Contains("1.234 Dateien"));
-            Check("1,234 files: englisch mit Komma", viele.Summary("AppData", null, En).Contains("1,234 files"));
+            Check("1.234 Dateien: German with a period", viele.Summary("AppData", null, De).Contains("1.234 Dateien"));
+            Check("1,234 files: English with a comma", viele.Summary("AppData", null, En).Contains("1,234 files"));
         }
 
-        Console.WriteLine("\n== robocopy beim Zurueckschreiben: gesperrte Dateien im Profil ==");
+        Console.WriteLine("\n== robocopy when writing back: locked files in the profile ==");
         {
             // The lines from the log of 2026-11-18: robocopy names the path in the
             // BACKUP, the locked file is the one in the profile.
@@ -1109,21 +1109,21 @@ internal static partial class Program
                 alleGeschluckt &= z.Swallow("Der Prozess kann nicht auf die Datei zugreifen, da sie von einem anderen Prozess verwendet wird.");
                 alleGeschluckt &= z.Swallow("Fehler: Die maximale Anzahl von Wiederholungsversuchen wurde überschritten.");
             }
-            Check("Zurueckschreiben: jeder Block bleibt aus dem Protokoll", alleGeschluckt);
-            Check("Zurueckschreiben: gezaehlt und erwartbar", z.Count == 3 && z.AllExpected && z.OtherErrors == 0 && z.IsRestore);
+            Check("writing back: every block stays out of the log", alleGeschluckt);
+            Check("writing back: counted and expected", z.Count == 3 && z.AllExpected && z.OtherErrors == 0 && z.IsRestore);
             var zKurz = z.Summary("AppData", @"C:\DASI_DESKTOP-6SLTVM2_18_11_2026\" + RobocopySkips.RestoreListFileName, De);
-            Check("Zurueckschreiben: \"nicht zurückgeschrieben\" statt \"nicht gesichert\"",
+            Check("writing back: \"nicht zurückgeschrieben\" instead of \"nicht gesichert\"",
                 zKurz.StartsWith("[WARNUNG] AppData: 3 Dateien nicht zurückgeschrieben") && !zKurz.Contains("gesichert"), zKurz.Split('\n')[0]);
-            Check("Zurueckschreiben: erklaert, dass die vorhandene Fassung bleibt", zKurz.Contains("vorhandene Fassung"));
-            Check("Zurueckschreiben: eigene Liste", zKurz.Contains("AppData-nicht-wiederhergestellt.txt")
+            Check("writing back: explains that the existing version stays", zKurz.Contains("vorhandene Fassung"));
+            Check("writing back: list of its own", zKurz.Contains("AppData-nicht-wiederhergestellt.txt")
                 && RobocopySkips.RestoreListFileName != RobocopySkips.ListFileName);
-            Check("Zurueckschreiben: zaehlt nicht als Fehlschlag", !ActionOutcome.IsErrorLine(zKurz));
-            Check("Zurueckschreiben englisch", z.Summary("AppData", null, En).StartsWith("[WARNING] AppData: 3 files not restored"));
+            Check("writing back: does not count as a failure", !ActionOutcome.IsErrorLine(zKurz));
+            Check("writing back in English", z.Summary("AppData", null, En).StartsWith("[WARNING] AppData: 3 files not restored"));
             var zListe = z.ListText("AppData", new DateTime(2026, 11, 18, 20, 44, 0), De);
-            Check("Zurueckschreiben: Liste mit Ueberschrift und allen Pfaden",
+            Check("writing back: list with a heading and all paths",
                 zListe.Contains("nicht zurückgeschrieben werden konnten") && zListe.Contains("Wiederherstellung vom 18.11.2026 20:44")
                 && bloecke.All(b => zListe.Contains(b)), zListe.Split('\n')[0]);
-            Check("Sichern bleibt beim alten Wortlaut", !new RobocopySkips(wurzel).IsRestore
+            Check("backup keeps the old wording", !new RobocopySkips(wurzel).IsRestore
                 && new RobocopySkips(wurzel).Summary("AppData", null, De).Contains("nicht gesichert"));
 
             // With /R:1 (restore), robocopy reports a locked file TWICE: first with
@@ -1139,15 +1139,15 @@ internal static partial class Program
                 "The process cannot access the file because it is being used by another process.",
                 "ERROR: RETRY LIMIT EXCEEDED.",
             };
-            Check("Wiederholung: alle sechs Zeilen bleiben aus dem Protokoll", zweimal.All(w.Swallow));
-            Check("Wiederholung: die Datei zaehlt einmal", w.Count == 1 && w.Paths.Count == 1 && w.CountByCode[32] == 1,
+            Check("retry: all six lines stay out of the log", zweimal.All(w.Swallow));
+            Check("retry: the file counts once", w.Count == 1 && w.Paths.Count == 1 && w.CountByCode[32] == 1,
                 $"{w.Count} / {w.Paths.Count}");
             var klappt = new RobocopySkips(@"C:\S\AppData", zurueck: true);
-            Check("Wiederholung gelingt: Kopf, Grund und Ankuendigung geschluckt",
+            Check("retry succeeds: header, reason and announcement swallowed",
                 klappt.Swallow(@"2026/11/18 20:01:39 FEHLER 32 (0x00000020) Folgende Datei wird kopiert C:\S\AppData\b.db")
                 && klappt.Swallow("Der Prozess kann nicht auf die Datei zugreifen, da sie von einem anderen Prozess verwendet wird.")
                 && klappt.Swallow("Wartezeit: 1 Sekunden... Wiederholung..."));
-            Check("Wiederholung gelingt: die Datei zaehlt NICHT als uebersprungen",
+            Check("retry succeeds: the file does NOT count as skipped",
                 klappt.Count == 0 && klappt.Paths.Count == 0 && klappt.CountByCode.Count == 0 && !klappt.Swallow("\t  Neuer       \t\t  12\tC:\\S\\AppData\\b.db"));
 
             // Log of 2026-11-18, 21:11: 32 copy threads whose messages interleave -
@@ -1177,69 +1177,69 @@ internal static partial class Program
                 ("Verzeich.:      3609      3598      3556         0         0        96", false),
             };
             var falsch = protokoll.Where(x => v.Swallow(x.Line) != x.Swallow).Select(x => x.Line).ToList();
-            Check("verschraenkte Meldungen: AppData geschluckt, Programmdatei und Bilanz sichtbar", falsch.Count == 0, string.Join(" || ", falsch));
-            Check("verschraenkte Meldungen: drei Dateien in AppData, die Programmdatei zaehlt als anderer Fehler",
+            Check("interleaved messages: AppData swallowed, program file and summary visible", falsch.Count == 0, string.Join(" || ", falsch));
+            Check("interleaved messages: three files in AppData, the program file counts as another error",
                 v.Count == 3 && v.OtherErrors == 2, $"{v.Count} / {v.OtherErrors}");
-            Check("verschraenkte Meldungen: Gruende richtig zugeordnet",
+            Check("interleaved messages: reasons assigned correctly",
                 v.ReasonByCode[32] == gesperrtDe && v.ReasonByCode[1920] == "Das System kann auf die Datei nicht zugreifen."
                 && v.ReasonByCode[1224].StartsWith("Der Vorgang ist bei einer Datei"));
-            Check("Fehler 1224 (eingeblendete Datei eines laufenden Programms) ist erwartbar wie 32", v.AllExpected
+            Check("error 1224 (mapped file of a running program) is expected like 32", v.AllExpected
                 && RobocopySkips.Expected.Contains(1224));
-            Check("Zugriff verweigert bleibt ein echter Fehler", !RobocopySkips.Expected.Contains(5));
+            Check("access denied stays a real error", !RobocopySkips.Expected.Contains(5));
         }
 
-        Console.WriteLine("\n== Ausschlussliste: Zwischenspeicher und rechnergebundener Zustand ==");
+        Console.WriteLine("\n== Exclusion list: caches and machine-bound state ==");
         {
             var ap = Path.Combine(root, "ausschluss", "Anwender");
             var mit = ProfileExcludes.Build(ap, includeAppData: true);
             bool Contains(string rel) => mit.Contains(Path.Combine(ap, rel), StringComparer.OrdinalIgnoreCase);
-            Check("winget-Zustand (App-Installer) bleibt draussen - Ursache von 0x8A150009",
+            Check("winget state (App Installer) stays out - cause of 0x8A150009",
                 Contains(@"AppData\Local\Packages\Microsoft.DesktopAppInstaller_8wekyb3d8bbwe")
                 && Contains(@"AppData\Local\Packages\Microsoft.Winget.Source_8wekyb3d8bbwe"));
-            Check("Windows-Shell (Suche/Widgets) bleibt draussen",
+            Check("Windows shell (search/widgets) stays out",
                 Contains(@"AppData\Local\Packages\MicrosoftWindows.Client.CBS_cw5n1h2txyewy")
                 && Contains(@"AppData\Local\Packages\Microsoft.Windows.Search_cw5n1h2txyewy"));
-            Check("Grafik-Zwischenspeicher der Browser bleiben draussen",
+            Check("graphics caches of the browsers stay out",
                 Contains(@"AppData\Local\Microsoft\Edge\User Data\GrShaderCache")
                 && Contains(@"AppData\Local\Microsoft\Edge\User Data\ShaderCache")
                 && Contains(@"AppData\Local\Google\Chrome\User Data\Default\GPUCache")
                 && Contains(@"AppData\Local\BraveSoftware\Brave-Browser\User Data\Default\DawnWebGPUCache"));
-            Check("wie bisher: Cache im Standardprofil", Contains(@"AppData\Local\Microsoft\Edge\User Data\Default\Cache")
+            Check("as before: cache in the default profile", Contains(@"AppData\Local\Microsoft\Edge\User Data\Default\Cache")
                 && Contains(@"AppData\Local\Google\Chrome\User Data\Default\Cache"));
-            Check("die Browserprofile selbst bleiben drin",
+            Check("the browser profiles themselves stay in",
                 !Contains(@"AppData\Local\Microsoft\Edge\User Data") && !Contains(@"AppData\Local\Microsoft\Edge\User Data\Default")
                 && !Contains(@"AppData\Local\Packages"));
-            Check("alles liegt in AppData", ProfileExcludes.AppDataExcludes().All(a => a.StartsWith(@"AppData\", StringComparison.Ordinal)));
-            Check("App-Aliase (WindowsApps) bleiben draussen - Fehler 1920", Contains(@"AppData\Local\Microsoft\WindowsApps"));
+            Check("everything lives in AppData", ProfileExcludes.AppDataExcludes().All(a => a.StartsWith(@"AppData\", StringComparison.Ordinal)));
+            Check("app aliases (WindowsApps) stay out - error 1920", Contains(@"AppData\Local\Microsoft\WindowsApps"));
 
             // The tool runs from the target profile's desktop.
             var zielP = Path.Combine(root, "selbst", "Users", "Anwender123");
             var sichP = Path.Combine(root, "selbst", "DASI", "Benutzerprofil");
-            Check("laufendes Tool im Zielprofil: dieselbe Stelle in der Sicherung",
+            Check("running tool in the target profile: the same place in the backup",
                 ProfileExcludes.RunningProgramInBackup(zielP, sichP, Path.Combine(zielP, "Desktop", "WindowsDaSiTool.exe"))
                 == Path.Combine(sichP, "Desktop", "WindowsDaSiTool.exe"));
-            Check("laufendes Tool ausserhalb des Profils: nichts auszulassen",
+            Check("running tool outside the profile: nothing to leave out",
                 ProfileExcludes.RunningProgramInBackup(zielP, sichP, Path.Combine(root, "selbst", "USB", "WindowsDaSiTool.exe")) is null
                 && ProfileExcludes.RunningProgramInBackup(zielP, sichP, Path.Combine(root, "selbst", "Users", "Anwender1234", "x.exe")) is null
                 && ProfileExcludes.RunningProgramInBackup(zielP, sichP, null) is null);
-            Check("keine Dubletten", mit.Count == mit.Distinct(StringComparer.OrdinalIgnoreCase).Count());
+            Check("no duplicates", mit.Count == mit.Distinct(StringComparer.OrdinalIgnoreCase).Count());
         }
 
-        Console.WriteLine("\n== winget: Rueckgabewerte und Ausgabe ==");
+        Console.WriteLine("\n== winget: return values and output ==");
         {
-            Check("0x8A150009 ist -1978335223 (Wert aus dem Protokoll)", WingetErrors.IndexTooNew == -1978335223);
-            Check("bisherige Werte unveraendert", WingetErrors.AlreadyUpToDate == -1978335189
+            Check("0x8A150009 is -1978335223 (value from the log)", WingetErrors.IndexTooNew == -1978335223);
+            Check("existing values unchanged", WingetErrors.AlreadyUpToDate == -1978335189
                 && WingetErrors.AlreadyInstalled == -1978335135 && WingetErrors.NotFound == -1978335212);
-            Check("Hex-Schreibweise wie in der winget-Doku", WingetErrors.Hex(-1978335223) == "0x8A150009", WingetErrors.Hex(-1978335223));
-            Check("kaputte Quelle erkannt", WingetErrors.SourceBroken(WingetErrors.IndexTooNew)
+            Check("hex notation as in the winget docs", WingetErrors.Hex(-1978335223) == "0x8A150009", WingetErrors.Hex(-1978335223));
+            Check("broken source detected", WingetErrors.SourceBroken(WingetErrors.IndexTooNew)
                 && WingetErrors.SourceBroken(WingetErrors.IndexCorrupt) && WingetErrors.SourceBroken(WingetErrors.SourcesCorrupt)
                 && WingetErrors.SourceBroken(WingetErrors.SourceDataMissing));
-            Check("Paketfehler sind keine kaputte Quelle", !WingetErrors.SourceBroken(0) && !WingetErrors.SourceBroken(WingetErrors.NotFound)
+            Check("package errors are not a broken source", !WingetErrors.SourceBroken(0) && !WingetErrors.SourceBroken(WingetErrors.NotFound)
                 && !WingetErrors.SourceBroken(WingetErrors.AlreadyInstalled) && !WingetErrors.SourceBroken(1603));
-            Check("auch an der Ausgabe erkannt", WingetErrors.SourceBroken(1, "0x8a150009 : Cannot write to index; it is a higher schema version")
+            Check("also detected from the output", WingetErrors.SourceBroken(1, "0x8a150009 : Cannot write to index; it is a higher schema version")
                 && !WingetErrors.SourceBroken(1, "Installer failed with exit code: 1603"));
-            Check("Erklaerung fuer 0x8A150009", WingetErrors.Explanation(WingetErrors.IndexTooNew, De)?.Contains("neueren winget-Fassung") == true);
-            Check("keine Erklaerung fuer unbekannte Werte", WingetErrors.Explanation(1603, De) is null);
+            Check("explanation for 0x8A150009", WingetErrors.Explanation(WingetErrors.IndexTooNew, De)?.Contains("neueren winget-Fassung") == true);
+            Check("no explanation for unknown values", WingetErrors.Explanation(1603, De) is null);
 
             // That is how the output arrived: progress spinner and a line full of
             // spaces, overwritten by carriage returns.
@@ -1247,13 +1247,13 @@ internal static partial class Program
                       + "An unexpected error occurred while executing the command:\r\n"
                       + "0x8a150009 : Cannot write to index; it is a higher schema version\r\n";
             var meldung = WingetErrors.LastMessage(roh);
-            Check("Ausgabe: nur die Meldung, ohne Kreisel und Leerzeilen",
+            Check("output: only the message, without spinner and blank lines",
                 meldung == "An unexpected error occurred while executing the command: | 0x8a150009 : Cannot write to index; it is a higher schema version",
                 meldung);
-            Check("Ausgabe: Fortschrittsbalken fallen weg",
+            Check("output: progress bars drop out",
                 WingetErrors.LastMessage("Gefunden Firefox [Mozilla.Firefox.de]\n  ██████████████▒▒▒▒▒▒  40.0 MB / 70.1 MB\nInstallation fehlgeschlagen mit Exitcode: 1603\n")
                 == "Gefunden Firefox [Mozilla.Firefox.de] | Installation fehlgeschlagen mit Exitcode: 1603");
-            Check("Ausgabe: leer bleibt leer", WingetErrors.LastMessage("") == "" && WingetErrors.LastMessage(" \r - \r\n") == "");
+            Check("output: empty stays empty", WingetErrors.LastMessage("") == "" && WingetErrors.LastMessage(" \r - \r\n") == "");
 
             var ordner = new[]
             {
@@ -1262,20 +1262,20 @@ internal static partial class Program
                 @"C:\Program Files\WindowsApps\Microsoft.DesktopAppInstaller_1.21.10120.0_x64__8wekyb3d8bbwe",
             };
             var sortiert = WingetErrors.NewestFirst(ordner);
-            Check("App-Installer: neueste Fassung zuerst (1.26 vor 1.21 vor 1.9)",
+            Check("App Installer: newest version first (1.26 before 1.21 before 1.9)",
                 sortiert[0].Contains("_1.26.") && sortiert[1].Contains("_1.21.") && sortiert[2].Contains("_1.9."), string.Join(" ", sortiert.Select(Path.GetFileName)));
-            Check("App-Installer: Fassung aus dem Ordnernamen", WingetErrors.FolderVersion(ordner[1]) == new Version(1, 26, 430, 0)
+            Check("App Installer: version from the folder name", WingetErrors.FolderVersion(ordner[1]) == new Version(1, 26, 430, 0)
                 && WingetErrors.FolderVersion(@"C:\x\Microsoft.DesktopAppInstaller_kaputt") is null);
         }
 
-        Console.WriteLine("\n== Desktop-Symbole: Systemsymbole einschalten ==");
+        Console.WriteLine("\n== Desktop icons: turning system icons on ==");
         {
             const string dieserPc = "::{20D04FE0-3AEA-1069-A2D8-08002B30309D}";
             const string benutzer = "::{59031a47-3f72-44a7-89c5-5595fe6b30ee}";
             const string papierkorb = "::{645FF040-5081-101B-9F08-00AA002F954E}";
-            Check("Kennung eines Systemsymbols", DesktopIcons.SystemIconId(dieserPc) == "{20D04FE0-3AEA-1069-A2D8-08002B30309D}"
+            Check("ID of a system icon", DesktopIcons.SystemIconId(dieserPc) == "{20D04FE0-3AEA-1069-A2D8-08002B30309D}"
                 && DesktopIcons.SystemIconId(benutzer) == "{59031A47-3F72-44A7-89C5-5595FE6B30EE}");
-            Check("Dateien und unbekannte Kennungen sind keine Systemsymbole", DesktopIcons.SystemIconId("Firefox.lnk") is null
+            Check("files and unknown IDs are not system icons", DesktopIcons.SystemIconId("Firefox.lnk") is null
                 && DesktopIcons.SystemIconId("::{00000000-0000-0000-0000-000000000000}") is null);
 
             // As in the log: the old desktop had "This PC" and the user folder
@@ -1286,7 +1286,7 @@ internal static partial class Program
                 Icons = { new(dieserPc, "Dieser PC", 10, 10), new(benutzer, "Anwender", 10, 110), new(papierkorb, "Papierkorb", 10, 210), new("Firefox.lnk", "Firefox", 10, 310) }
             };
             var neuDesk = new TestDesktop(1920, 1080, autoAnordnen: false, raster: true, new DesktopIcon(papierkorb, "Papierkorb", 5, 5));
-            Check("fehlende Systemsymbole: genau die zwei", DesktopIcons.MissingSystemIcons(alt, neuDesk.Icons())
+            Check("missing system icons: exactly the two", DesktopIcons.MissingSystemIcons(alt, neuDesk.Icons())
                 .SequenceEqual(new[] { "{20D04FE0-3AEA-1069-A2D8-08002B30309D}", "{59031A47-3F72-44A7-89C5-5595FE6B30EE}" }));
 
             // After switching on, Explorer shows them - here: at the next look.
@@ -1299,13 +1299,13 @@ internal static partial class Program
                 neuDesk.Add(new DesktopIcon(benutzer.ToUpperInvariant(), "Anwender123", 100, 200));
                 return true;
             });
-            Check("Einschalten: mit den fehlenden Kennungen aufgerufen", angefragt?.Count == 2, string.Join(", ", angefragt ?? new()));
-            Check("Einschalten: Desktop danach aktualisiert", neuDesk.Log.Contains("aktualisieren"));
-            Check("Einschalten: gemeldet", ergSys.TurnedOn?.Count == 2);
-            Check("Benutzerordner heisst hier anders (Anwender123) - zugeordnet trotzdem, ueber die Kennung",
+            Check("turning on: called with the missing IDs", angefragt?.Count == 2, string.Join(", ", angefragt ?? new()));
+            Check("turning on: desktop refreshed afterwards", neuDesk.Log.Contains("aktualisieren"));
+            Check("turning on: reported", ergSys.TurnedOn?.Count == 2);
+            Check("user folder has a different name here (Anwender123) - matched anyway, through the ID",
                 neuDesk.PositionOf(benutzer.ToUpperInvariant()) == (10, 110));
-            Check("Dieser PC an seine Stelle", neuDesk.PositionOf(dieserPc) == (10, 10));
-            Check("nur Firefox fehlt noch", ergSys.Missing.Count == 1 && ergSys.Missing[0].Name == "Firefox.lnk",
+            Check("This PC to its place", neuDesk.PositionOf(dieserPc) == (10, 10));
+            Check("only Firefox still missing", ergSys.Missing.Count == 1 && ergSys.Missing[0].Name == "Firefox.lnk",
                 string.Join(", ", ergSys.Missing.Select(f => f.Name)));
 
             // Where do the missing icons come from? Firefox.lnk is in the backup's
@@ -1316,22 +1316,22 @@ internal static partial class Program
             File.WriteAllText(Path.Combine(sichDesktop, "Firefox.lnk"), "x");
             var fehlendeH = new List<DesktopIcon> { new("Firefox.lnk", "Firefox", 1, 1), new("Finalisierung.lnk", "Finalisierung", 2, 2), new(dieserPc, "Dieser PC", 3, 3) };
             var (imProfil, fremd) = DesktopIcons.ByOrigin(fehlendeH, sichDesktop);
-            Check("Herkunft: Datei im Desktop-Ordner der Sicherung kommt mit dem Profil",
+            Check("origin: file in the desktop folder of the backup comes with the profile",
                 imProfil.Select(f => f.Name).SequenceEqual(new[] { "Firefox.lnk", dieserPc }));
-            Check("Herkunft: nicht im Profil (oeffentlicher Desktop)", fremd.Count == 1 && fremd[0].Name == "Finalisierung.lnk");
+            Check("origin: not in the profile (public desktop)", fremd.Count == 1 && fremd[0].Name == "Finalisierung.lnk");
             var (ohneOrdner, ohneFremd) = DesktopIcons.ByOrigin(fehlendeH, Path.Combine(root, "herkunft", "gibt-es-nicht"));
-            Check("Herkunft: ohne Profil in der Sicherung zaehlt alles zum Profil", ohneOrdner.Count == 3 && ohneFremd.Count == 0);
+            Check("origin: without a profile in the backup everything counts as the profile", ohneOrdner.Count == 3 && ohneFremd.Count == 0);
 
-            var nochmal = DesktopIcons.Restore(alt, TimeSpan.Zero, k => throw new InvalidOperationException("darf nicht kommen"));
-            Check("sind alle Systemsymbole da, wird nichts eingeschaltet", nochmal.TurnedOn is null);
+            var nochmal = DesktopIcons.Restore(alt, TimeSpan.Zero, k => throw new InvalidOperationException("must not happen"));
+            Check("if all system icons are there, nothing is turned on", nochmal.TurnedOn is null);
             var ohne = new TestDesktop(1920, 1080, false, true);
             DesktopIcons.OpenDesktop = () => ohne;
             var ergOhne = DesktopIcons.Restore(alt, TimeSpan.Zero, k => false);
-            Check("klappt das Einschalten nicht, steht nichts als eingeschaltet da", ergOhne.TurnedOn is null && ergOhne.Missing.Count == 4);
+            Check("if turning on fails, nothing is listed as turned on", ergOhne.TurnedOn is null && ergOhne.Missing.Count == 4);
             DesktopIcons.OpenDesktop = () => OperatingSystem.IsWindows() ? ExplorerDesktop.Open() : throw new PlatformNotSupportedException();
         }
 
-        Console.WriteLine("\n== Browserprofil nach dem Zurueckschreiben pruefen ==");
+        Console.WriteLine("\n== Checking the browser profile after writing back ==");
         {
             // Like Chrome: "Local State" at the top, two profiles with Preferences & co.
             var sicherungCh = Path.Combine(root, "abgleich", "Chrome-Profil");
@@ -1347,7 +1347,7 @@ internal static partial class Program
             WriteFileUnder(sicherungCh, Path.Combine("Profile 1", "Preferences"), new string('p', 5000));
             WriteFileUnder(sicherungCh, Path.Combine("Profile 1", "History"), new string('h', 20000));
             WriteFileUnder(sicherungCh, Path.Combine("Crowd Deny", "1.0", "manifest.json"), "x");
-            Check("Profile erkannt: Default und Profile 1 (nicht \"Crowd Deny\")",
+            Check("profiles detected: Default and Profile 1 (not \"Crowd Deny\")",
                 ProfileComparison.Profiles(sicherungCh).SequenceEqual(new[] { "Default", "Profile 1" }),
                 string.Join(", ", ProfileComparison.Profiles(sicherungCh)));
 
@@ -1355,7 +1355,7 @@ internal static partial class Program
             var zielUd = Path.Combine(root, "abgleich", "User Data");
             foreach (var f in Directory.GetFiles(sicherungCh, "*", SearchOption.AllDirectories))
                 WriteFileUnder(zielUd, Path.GetRelativePath(sicherungCh, f), File.ReadAllText(f));
-            Check("vollstaendig: keine Abweichung", ProfileComparison.Differences(sicherungCh, zielUd).Count == 0,
+            Check("complete: no difference", ProfileComparison.Differences(sicherungCh, zielUd).Count == 0,
                 string.Join(", ", ProfileComparison.Differences(sicherungCh, zielUd)));
 
             // As on 2026-11-19: Chrome was running and, when it exited, wrote a fresh
@@ -1364,73 +1364,73 @@ internal static partial class Program
             File.WriteAllText(Path.Combine(zielUd, "Profile 1", "Preferences"), "{}");
             File.Delete(Path.Combine(zielUd, "Default", "Bookmarks"));
             var abw = ProfileComparison.Differences(sicherungCh, zielUd);
-            Check("ueberschrieben: Local State, Preferences und fehlende Lesezeichen werden erkannt",
+            Check("overwritten: Local State, Preferences and missing bookmarks are detected",
                 abw.Contains("Local State") && abw.Contains(Path.Combine("Profile 1", "Preferences"))
                 && abw.Contains(Path.Combine("Default", "Bookmarks")) && abw.Count == 3, string.Join(", ", abw));
-            Check("nicht gesicherte Dateien zaehlen nicht", !abw.Contains(Path.Combine("Default", "History")));
+            Check("files that were not backed up do not count", !abw.Contains(Path.Combine("Default", "History")));
 
             // Firefox: profiles.ini and Profiles\xxxx.default-release\prefs.js
             var ff = Path.Combine(root, "abgleich", "Firefox-Profil");
             WriteFileUnder(ff, "profiles.ini", "[Profile0]\nPath=Profiles/abcd.default-release\n");
             WriteFileUnder(ff, Path.Combine("Profiles", "abcd.default-release", "prefs.js"), "user_pref(\"a\", 1);");
             WriteFileUnder(ff, Path.Combine("Profiles", "abcd.default-release", "places.sqlite"), new string('s', 3000));
-            Check("Firefox: Profil unter Profiles erkannt",
+            Check("Firefox: profile under Profiles detected",
                 ProfileComparison.Profiles(ff).SequenceEqual(new[] { Path.Combine("Profiles", "abcd.default-release") }));
             var ffZiel = Path.Combine(root, "abgleich", "Firefox");
-            Check("Firefox: leeres Ziel - alle wichtigen Dateien fehlen",
+            Check("Firefox: empty target - all important files missing",
                 ProfileComparison.Differences(ff, ffZiel).Count == 3, string.Join(", ", ProfileComparison.Differences(ff, ffZiel)));
-            Check("ohne Sicherung: nichts zu vergleichen", ProfileComparison.Differences(Path.Combine(root, "abgleich", "fehlt"), ffZiel).Count == 0);
+            Check("without a backup: nothing to compare", ProfileComparison.Differences(Path.Combine(root, "abgleich", "fehlt"), ffZiel).Count == 0);
         }
 
-        Console.WriteLine("\n== Hintergrund: Volltonfarbe ==");
+        Console.WriteLine("\n== Wallpaper: solid color ==");
         {
-            Check("Farbe aus der Registry lesen", Wallpaper.ReadColor("0 99 177") == ((byte)0, (byte)99, (byte)177)
+            Check("read the color from the registry", Wallpaper.ReadColor("0 99 177") == ((byte)0, (byte)99, (byte)177)
                 && Wallpaper.ReadColor("  255 255 255 ") == ((byte)255, (byte)255, (byte)255));
-            Check("ungueltige Farben werden abgelehnt", Wallpaper.ReadColor("256 0 0") is null && Wallpaper.ReadColor("0,99,177") is null
+            Check("invalid colors are rejected", Wallpaper.ReadColor("256 0 0") is null && Wallpaper.ReadColor("0,99,177") is null
                 && Wallpaper.ReadColor("") is null && Wallpaper.ReadColor(null) is null && Wallpaper.ReadColor("1 2") is null);
             var blau = ((byte)0, (byte)99, (byte)177);
-            Check("Farbe zurueck in Registry-Form", Wallpaper.ColorText(blau) == "0 99 177");
-            Check("Farbe als Hex", Wallpaper.Hex(blau) == "#0063B1", Wallpaper.Hex(blau));
-            Check("COLORREF fuer SetSysColors (0x00BBGGRR)", Wallpaper.ColorRef(blau) == 0xB16300, Wallpaper.ColorRef(blau).ToString("X6"));
+            Check("color back into registry form", Wallpaper.ColorText(blau) == "0 99 177");
+            Check("color as hex", Wallpaper.Hex(blau) == "#0063B1", Wallpaper.Hex(blau));
+            Check("COLORREF for SetSysColors (0x00BBGGRR)", Wallpaper.ColorRef(blau) == 0xB16300, Wallpaper.ColorRef(blau).ToString("X6"));
 
             // What is configured? (BackgroundType: 0 image, 1 solid color, 2 slideshow, 3 Spotlight)
-            Check("Volltonfarbe laut Windows (BackgroundType 1)",
+            Check("solid color according to Windows (BackgroundType 1)",
                 Wallpaper.Determine(@"C:\Windows\Web\Wallpaper\Windows\img0.jpg", true, 1, "0 99 177") == WallpaperKind.SolidColor);
-            Check("Volltonfarbe: kein Bildpfad, Farbe gesetzt (aelteres Windows ohne BackgroundType)",
+            Check("solid color: no image path, color set (older Windows without BackgroundType)",
                 Wallpaper.Determine("", false, null, "0 99 177") == WallpaperKind.SolidColor);
-            Check("Bild", Wallpaper.Determine(@"C:\Users\A\Pictures\Urlaub.jpg", true, 0, "0 0 0") == WallpaperKind.Image
+            Check("image", Wallpaper.Determine(@"C:\Users\A\Pictures\Urlaub.jpg", true, 0, "0 0 0") == WallpaperKind.Image
                 && Wallpaper.Determine(@"C:\Users\A\Pictures\Urlaub.jpg", true, null, null) == WallpaperKind.Image);
-            Check("Diashow/Blickpunkt ohne aktuelles Bild: wechselnd", Wallpaper.Determine("", false, 2, "0 0 0") == WallpaperKind.Changing
+            Check("slideshow/Spotlight without a current image: changing", Wallpaper.Determine("", false, 2, "0 0 0") == WallpaperKind.Changing
                 && Wallpaper.Determine(null, false, 3, null) == WallpaperKind.Changing);
-            Check("Diashow mit aktuellem Bild: das Bild", Wallpaper.Determine(@"C:\x\TranscodedWallpaper", true, 2, null) == WallpaperKind.Image);
-            Check("Bildpfad ohne Datei: unbekannt", Wallpaper.Determine(@"C:\weg.jpg", false, 0, "0 0 0") == WallpaperKind.Unknown);
+            Check("slideshow with a current image: the image", Wallpaper.Determine(@"C:\x\TranscodedWallpaper", true, 2, null) == WallpaperKind.Image);
+            Check("image path without a file: unknown", Wallpaper.Determine(@"C:\weg.jpg", false, 0, "0 0 0") == WallpaperKind.Unknown);
 
             // Windows' cache is no place for the wallpaper.
-            Check("Zwischenspeicher: TranscodedWallpaper und CachedFiles erkannt",
+            Check("cache: TranscodedWallpaper and CachedFiles detected",
                 Wallpaper.IsWindowsCache(@"C:\Users\A\AppData\Roaming\Microsoft\Windows\Themes\TranscodedWallpaper")
                 && Wallpaper.IsWindowsCache(@"C:\Users\A\AppData\Roaming\Microsoft\Windows\Themes\CachedFiles\CachedImage_1920_1080_POS4.jpg")
                 && Wallpaper.IsWindowsCache(@"D:\DASI_PC_01_01_2026\Design\TranscodedWallpaper"));
-            Check("Zwischenspeicher: gewoehnliche Bilder und installierte Designs nicht",
+            Check("cache: ordinary images and installed themes not",
                 !Wallpaper.IsWindowsCache(@"C:\Users\A\Pictures\Urlaub.jpg")
                 && !Wallpaper.IsWindowsCache(@"C:\Users\A\AppData\Local\Microsoft\Windows\Themes\Natur\DesktopBackground\img1.jpg")
                 && !Wallpaper.IsWindowsCache(@"C:\Windows\Web\Wallpaper\Windows\img0.jpg")
                 && !Wallpaper.IsWindowsCache(null) && !Wallpaper.IsWindowsCache(""));
-            Check("Zwischenspeicher eines Profils",
+            Check("cache of a profile",
                 Wallpaper.Cache(Path.Combine(root, "Anwender"))!.EndsWith(Path.Combine("Themes", "TranscodedWallpaper"))
                 && Wallpaper.Cache(null) is null);
             byte[] kJpg = { 0xFF, 0xD8, 0xFF, 0xE0, 0, 0x10 }, kPng = { 0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A },
                    kBmp = { 0x42, 0x4D, 1, 2 }, kGif = { 0x47, 0x49, 0x46, 0x38, 0x39, 0x61 },
                    kWebp = { 0x52, 0x49, 0x46, 0x46, 1, 2, 3, 4, 0x57, 0x45, 0x42, 0x50 }, kSonst = { 1, 2, 3, 4 };
-            Check("Bildart an den ersten Bytes",
+            Check("image type from the first bytes",
                 Wallpaper.ImageExtension(kJpg) == ".jpg" && Wallpaper.ImageExtension(kPng) == ".png" && Wallpaper.ImageExtension(kBmp) == ".bmp"
                 && Wallpaper.ImageExtension(kGif) == ".gif" && Wallpaper.ImageExtension(kWebp) == ".webp"
                 && Wallpaper.ImageExtension(kSonst) is null && Wallpaper.ImageExtension(ReadOnlySpan<byte>.Empty) is null);
-            Check("Name: Zwischenspeicher wird zu Hintergrundbild.<Endung>",
+            Check("name: the cache becomes Hintergrundbild.<extension>",
                 Wallpaper.BackupName(@"C:\Users\A\AppData\Roaming\Microsoft\Windows\Themes\TranscodedWallpaper", kJpg) == "Hintergrundbild.jpg"
                 && Wallpaper.BackupName(@"C:\Users\A\AppData\Roaming\Microsoft\Windows\Themes\TranscodedWallpaper", kPng) == "Hintergrundbild.png"
                 && Wallpaper.BackupName(@"C:\Users\A\AppData\Roaming\Microsoft\Windows\Themes\CachedFiles\CachedImage_1920_1080_POS4.jpg", kJpg) == "Hintergrundbild.jpg"
                 && Wallpaper.BackupName(@"D:\DASI\Design\TranscodedWallpaper", kSonst) == "Hintergrundbild.jpg");
-            Check("Name: gewoehnliches Bild behaelt seinen Namen, ohne Endung bekommt es die passende",
+            Check("name: an ordinary image keeps its name, without an extension it gets the right one",
                 Wallpaper.BackupName(@"C:\Users\A\Pictures\Urlaub.jpg", kJpg) == "Urlaub.jpg"
                 && Wallpaper.BackupName(@"C:\Users\A\Pictures\Urlaub.jpeg", kPng) == "Urlaub.jpeg"
                 && Wallpaper.BackupName(@"C:\x\Bild", kPng) == "Bild.png"
@@ -1441,28 +1441,28 @@ internal static partial class Program
             Directory.CreateDirectory(hg);
             Wallpaper.Save(hg, new WallpaperSetting { Kind = "Volltonfarbe", Color = "0 99 177" });
             var gelesen = Wallpaper.Load(hg);
-            Check("Hintergrund.json: Volltonfarbe wieder gelesen", Wallpaper.IsSolidColor(gelesen) && gelesen!.Color == "0 99 177");
-            Check("Bild-Einstellung ist keine Volltonfarbe",
+            Check("Hintergrund.json: solid color read again", Wallpaper.IsSolidColor(gelesen) && gelesen!.Color == "0 99 177");
+            Check("image setting is not a solid color",
                 !Wallpaper.IsSolidColor(new WallpaperSetting { Kind = "Bild", Color = "0 0 0", Style = "10" }));
-            Check("aeltere Sicherung ohne Hintergrund.json", Wallpaper.Load(Path.Combine(root, "hintergrund", "fehlt")) is null);
+            Check("older backup without Hintergrund.json", Wallpaper.Load(Path.Combine(root, "hintergrund", "fehlt")) is null);
             File.WriteAllText(Path.Combine(root, "hintergrund", "kaputt.json"), "{");
             Directory.CreateDirectory(Path.Combine(root, "hintergrund", "kaputt"));
             File.WriteAllText(Path.Combine(root, "hintergrund", "kaputt", WallpaperSetting.FileName), "{ kaputt");
-            Check("kaputte Hintergrund.json: null statt Absturz", Wallpaper.Load(Path.Combine(root, "hintergrund", "kaputt")) is null);
+            Check("broken Hintergrund.json: null instead of a crash", Wallpaper.Load(Path.Combine(root, "hintergrund", "kaputt")) is null);
 
             // Availability: a backup that contains only the color.
             AppCatalog.HasWifiAdapter = () => true;
             var nurFarbe = Path.Combine(root, "hintergrund");
-            Check("Wiederherstellen: Volltonfarbe allein macht den Punkt frei",
+            Check("restore: a solid color alone enables the item",
                 AppCatalog.ForRestore(BackupItem.Design, nurFarbe) is null, AppCatalog.ForRestore(BackupItem.Design, nurFarbe)?.De);
             var leerHg = Path.Combine(root, "hintergrund-leer");
             Directory.CreateDirectory(Path.Combine(leerHg, "Benutzerprofil"));
-            Check("Wiederherstellen: ohne Hintergrund und Design-Einstellungen gesperrt, mit Grund",
+            Check("restore: locked without wallpaper and design settings, with a reason",
                 AppCatalog.ForRestore(BackupItem.Design, leerHg)?.De == "Die gewählte Sicherung enthält kein Design (weder Hintergrund noch Design-Einstellungen).",
                 AppCatalog.ForRestore(BackupItem.Design, leerHg)?.De);
         }
 
-        Console.WriteLine("\n== Design-Datei von Windows (Custom.theme) ==");
+        Console.WriteLine("\n== Windows theme file (Custom.theme) ==");
         {
             // This is what it looked like at the user's (shortened): at sign-in,
             // Windows wrote Background=0 0 0 back into the registry.
@@ -1473,28 +1473,28 @@ internal static partial class Program
                 + "[Slideshow]\r\nInterval=1800000\r\nShuffle=1\r\n\r\n"
                 + "[Control Panel\\Colors]\r\nBackground=0 0 0\r\n";
             var farbe = ThemeFile.ForColor(thema, ((byte)107, (byte)105, (byte)214));
-            Check("Volltonfarbe: Background in [Control Panel\\Colors] ersetzt", ThemeFile.Read(farbe, ThemeFile.ColorsSection, "Background") == "107 105 214");
-            Check("Volltonfarbe: Bild bleibt stehen (wie die Einstellungen-App), keine Diashow",
+            Check("solid color: Background in [Control Panel\\Colors] replaced", ThemeFile.Read(farbe, ThemeFile.ColorsSection, "Background") == "107 105 214");
+            Check("solid color: image stays (like the Settings app), no slideshow",
                 ThemeFile.Read(farbe, ThemeFile.DesktopSection, "Wallpaper") == @"%SystemRoot%\web\wallpaper\Windows\img0.jpg"
                 && !farbe.Contains("[Slideshow]") && !farbe.Contains("Interval="));
-            Check("Volltonfarbe: alles andere unveraendert, Zeilenenden CRLF",
+            Check("solid color: everything else unchanged, line endings CRLF",
                 farbe.Contains("DisplayName=Benutzerdefiniert\r\n") && farbe.Contains("ColorizationColor=0XC40078D4") && farbe.Contains("TileWallpaper=0")
                 && !farbe.Replace("\r\n", "").Contains('\n') && farbe.EndsWith("\r\n"));
             var bild = ThemeFile.ForImage(thema, @"C:\Users\Anwender\Pictures\Urlaub.jpg",
                 new WallpaperSetting { Style = "6", Tile = "0", Color = "0 99 177" });
-            Check("Bild: Pfad, Darstellung und Randfarbe eingetragen",
+            Check("image: path, fit mode and border color entered",
                 ThemeFile.Read(bild, ThemeFile.DesktopSection, "Wallpaper") == @"C:\Users\Anwender\Pictures\Urlaub.jpg"
                 && ThemeFile.Read(bild, ThemeFile.DesktopSection, "WallpaperStyle") == "6"
                 && ThemeFile.Read(bild, ThemeFile.ColorsSection, "Background") == "0 99 177" && !bild.Contains("[Slideshow]"));
-            Check("WallpaperStyle ist nicht Wallpaper (Schluessel genau verglichen)",
+            Check("WallpaperStyle is not Wallpaper (key compared exactly)",
                 ThemeFile.Read(ThemeFile.Set(thema, ThemeFile.DesktopSection, "Wallpaper", "x"), ThemeFile.DesktopSection, "WallpaperStyle") == "10");
             var ohneFarben = ThemeFile.ForColor("[Theme]\nDisplayName=x\n", ((byte)1, (byte)2, (byte)3));
-            Check("fehlende Abschnitte werden angelegt (LF bleibt LF)",
+            Check("missing sections are created (LF stays LF)",
                 ThemeFile.Read(ohneFarben, ThemeFile.ColorsSection, "Background") == "1 2 3" && ohneFarben.Contains("\n[Control Panel\\Colors]\nBackground=1 2 3\n") && !ohneFarben.Contains('\r'), ohneFarben);
             var neuerSchluessel = ThemeFile.Set("[A]\r\nx=1\r\n\r\n[B]\r\ny=2\r\n", "A", "z", "3");
-            Check("neuer Schluessel ans Ende seines Abschnitts, vor die Leerzeile", neuerSchluessel == "[A]\r\nx=1\r\nz=3\r\n\r\n[B]\r\ny=2\r\n", neuerSchluessel);
+            Check("new key at the end of its section, before the blank line", neuerSchluessel == "[A]\r\nx=1\r\nz=3\r\n\r\n[B]\r\ny=2\r\n", neuerSchluessel);
             var eigenes = ThemeFile.ForApplying("[Theme]\r\nDisplayName=@%SystemRoot%\\x.dll,-1\r\nThemeId={1234}\r\nSetLogonBackground=0\r\n\r\n[Control Panel\\Desktop]\r\nWallpaper=a.jpg\r\n", "Design aus der Sicherung (DaSi)");
-            Check("zum Anwenden: eigener Name, ohne ThemeId, Rest bleibt",
+            Check("for applying: name of its own, without ThemeId, the rest stays",
                 ThemeFile.Read(eigenes, "Theme", "DisplayName") == "Design aus der Sicherung (DaSi)" && ThemeFile.Read(eigenes, "Theme", "ThemeId") is null
                 && eigenes.Contains("SetLogonBackground=0\r\n") && ThemeFile.Read(eigenes, ThemeFile.DesktopSection, "Wallpaper") == "a.jpg", eigenes);
             var lilaW = ((byte)107, (byte)105, (byte)214);
@@ -1502,7 +1502,7 @@ internal static partial class Program
             var blick = ThemeFile.ForRestore(ThemeFile.Set(thema, ThemeFile.DesktopSection, "Wallpaper",
                 @"C:\Windows\SystemApps\MicrosoftWindows.Client.CBS_cw5n1h2txyewy\DesktopSpotlight\Assets\Images\image_2.jpg"), "x", lilaW, null, null, Array.Empty<DesignEntry>());
             var mitBild = ThemeFile.ForRestore(thema, "x", lilaW, null, null, Array.Empty<DesignEntry>());
-            Check("Wiederherstellung, Volltonfarbe: Farbe drin, leeres Bild und Blickpunkt-Bild durch img0 ersetzt, vorhandenes Bild bleibt",
+            Check("restore, solid color: color in, empty image and Spotlight image replaced by img0, existing image stays",
                 ThemeFile.Read(ohneBild, ThemeFile.ColorsSection, "Background") == "107 105 214"
                 && ThemeFile.Read(ohneBild, ThemeFile.DesktopSection, "Wallpaper") == ThemeFile.FallbackImage
                 && ThemeFile.Read(blick, ThemeFile.DesktopSection, "Wallpaper") == ThemeFile.FallbackImage
@@ -1510,11 +1510,11 @@ internal static partial class Program
                 && ThemeFile.Read(mitBild, "Theme", "DisplayName") == "x" && !mitBild.Contains("[Slideshow]"));
             var wiederBild = ThemeFile.ForRestore(thema, "x", null, @"C:\Users\A\Pictures\Urlaub.jpg", new WallpaperSetting { Style = "6" },
                 new[] { new DesignEntry { Group = "Farben", Key = @"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize", Name = "SystemUsesLightTheme", Kind = "DWord", Value = "0" } });
-            Check("Wiederherstellung, Bild: Pfad, Darstellung und Hell/Dunkel drin",
+            Check("restore, image: path, fit mode and light/dark in",
                 ThemeFile.Read(wiederBild, ThemeFile.DesktopSection, "Wallpaper") == @"C:\Users\A\Pictures\Urlaub.jpg"
                 && ThemeFile.Read(wiederBild, ThemeFile.DesktopSection, "WallpaperStyle") == "6"
                 && ThemeFile.Read(wiederBild, ThemeFile.VisualStylesSection, "SystemMode") == "Dark");
-            Check("Gross-/Kleinschreibung bei Abschnitt und Schluessel egal",
+            Check("case of section and key does not matter",
                 ThemeFile.Read("[control panel\\COLORS]\r\nbackground = 9 9 9\r\n", ThemeFile.ColorsSection, "Background") == "9 9 9");
 
             var design = ThemeFile.ForDesign(thema, new[]
@@ -1527,12 +1527,12 @@ internal static partial class Program
                 new DesignEntry { Group = "Mauszeiger", Key = @"Control Panel\Cursors", Name = "Arrow", Kind = "ExpandString", Value = @"%SystemRoot%\cursors\aero_arrow_l.cur" },
                 new DesignEntry { Group = "Mauszeiger", Key = @"Control Panel\Cursors", Name = "Hand", Kind = "String", Value = @"C:\x.cur" },
             });
-            Check("Design: Hell/Dunkel als SystemMode/AppMode",
+            Check("design: light/dark as SystemMode/AppMode",
                 ThemeFile.Read(design, ThemeFile.VisualStylesSection, "SystemMode") == "Dark" && ThemeFile.Read(design, ThemeFile.VisualStylesSection, "AppMode") == "Light");
-            Check("Design: Akzentfarbe als 0X-Wert, automatisch uebernommen",
+            Check("design: accent color as 0X value, applied automatically",
                 ThemeFile.Read(design, ThemeFile.VisualStylesSection, "ColorizationColor") == "0XC40078D4"
                 && ThemeFile.Read(design, ThemeFile.VisualStylesSection, "AutoColorization") == "1");
-            Check("Design: Zeigerschema als DefaultValue, Zeiger ersetzt, unbekannte nicht angelegt",
+            Check("design: cursor scheme as DefaultValue, cursors replaced, unknown ones not created",
                 ThemeFile.Read(design, ThemeFile.CursorsSection, "DefaultValue") == "Windows-Voreinstellung (groß)"
                 && ThemeFile.Read(design, ThemeFile.CursorsSection, "Arrow") == @"%SystemRoot%\cursors\aero_arrow_l.cur"
                 && ThemeFile.Read(design, ThemeFile.CursorsSection, "Hand") is null);
@@ -1553,7 +1553,7 @@ internal static partial class Program
                 var thBytes = File.ReadAllBytes(thDatei);
                 var bomGleich = thBytes.Take(kod.GetPreamble().Length).SequenceEqual(kod.GetPreamble());
                 var (wieder, _) = ThemeFile.ReadFile(thDatei);
-                Check($"Kodierung {name}: erkannt, gleich zurueckgeschrieben, lesbar",
+                Check($"encoding {name}: detected, written back the same, readable",
                     gelesen == thStart && bomGleich && ThemeFile.Read(wieder, ThemeFile.ColorsSection, "Background") == "107 105 214"
                     && !File.Exists(thDatei + ".dasi-neu"));
             }
@@ -1561,12 +1561,12 @@ internal static partial class Program
             var (asciiText, asciiKod) = ThemeFile.ReadFile(asciiDatei);
             ThemeFile.WriteFile(asciiDatei, ThemeFile.ForImage(asciiText, @"C:\Users\Jürgen\Bilder\Strand.jpg", null), asciiKod);
             var asciiBytes = File.ReadAllBytes(asciiDatei);
-            Check("Umlaut in einer ASCII-Datei: als UTF-16 mit BOM geschrieben und wieder lesbar",
+            Check("umlaut in an ASCII file: written as UTF-16 with BOM and readable again",
                 asciiBytes[0] == 0xFF && asciiBytes[1] == 0xFE
                 && ThemeFile.Read(ThemeFile.ReadFile(asciiDatei).Content, ThemeFile.DesktopSection, "Wallpaper") == @"C:\Users\Jürgen\Bilder\Strand.jpg");
         }
 
-        Console.WriteLine("\n== Design: Einstellungen von Windows ==");
+        Console.WriteLine("\n== Design: Windows settings ==");
         {
             var designKat = DesignSettings.Catalog;
             const string pers = @"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize";
@@ -1574,18 +1574,18 @@ internal static partial class Program
             const string adv = @"Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced";
             const string cur = @"Control Panel\Cursors";
             bool InCatalog(string s, string n) => designKat.Any(k => k.Key == s && k.Name == n);
-            Check("Katalog: Hell/Dunkel fuer Windows und Apps, Transparenz",
+            Check("catalog: light/dark for Windows and apps, transparency",
                 InCatalog(pers, "SystemUsesLightTheme") && InCatalog(pers, "AppsUseLightTheme") && InCatalog(pers, "EnableTransparency"));
-            Check("Katalog: Akzentfarbe (Palette, DWM, automatisch)",
+            Check("catalog: accent color (palette, DWM, automatic)",
                 InCatalog(@"Software\Microsoft\Windows\CurrentVersion\Explorer\Accent", "AccentPalette") && InCatalog(dwm, "AccentColor")
                 && InCatalog(dwm, "ColorPrevalence") && InCatalog(@"Control Panel\Desktop", "AutoColorization"));
-            Check("Katalog: Mauszeiger-Schema, Groesse und Zeiger", InCatalog(cur, "") && InCatalog(cur, "CursorBaseSize") && InCatalog(cur, "Arrow") && InCatalog(cur, "Hand"));
-            Check("Katalog: Taskleiste und Start", InCatalog(adv, "TaskbarAl") && InCatalog(@"Software\Microsoft\Windows\CurrentVersion\Search", "SearchboxTaskbarMode")
+            Check("catalog: cursor scheme, size and cursors", InCatalog(cur, "") && InCatalog(cur, "CursorBaseSize") && InCatalog(cur, "Arrow") && InCatalog(cur, "Hand"));
+            Check("catalog: taskbar and Start", InCatalog(adv, "TaskbarAl") && InCatalog(@"Software\Microsoft\Windows\CurrentVersion\Search", "SearchboxTaskbarMode")
                 && InCatalog(adv, "Start_Layout"));
-            Check("Katalog: keine geschuetzten Werte (Widgets) und keine Bildschirmpositionen",
+            Check("catalog: no protected values (widgets) and no screen positions",
                 !InCatalog(adv, "TaskbarDa") && !designKat.Any(k => k.Key.Contains("StuckRects")));
-            Check("Katalog: keine Dubletten", designKat.Select(k => k.Key + "|" + k.Name).Distinct().Count() == designKat.Count);
-            Check("Katalog: nur HKEY_CURRENT_USER-Pfade (Software\\..., Control Panel\\...)",
+            Check("catalog: no duplicates", designKat.Select(k => k.Key + "|" + k.Name).Distinct().Count() == designKat.Count);
+            Check("catalog: only HKEY_CURRENT_USER paths (Software\\..., Control Panel\\...)",
                 designKat.All(k => k.Key.StartsWith(@"Software\", StringComparison.Ordinal) || k.Key.StartsWith(@"Control Panel\", StringComparison.Ordinal)));
 
             // A simulated computer: dark, transparency on, accent #0063B1, taskbar on the left.
@@ -1602,23 +1602,23 @@ internal static partial class Program
                 [adv + "|TaskbarAl"] = ("DWord", "0"),
             };
             var designWerte = DesignSettings.ReadAll((s, n) => fakeReg.TryGetValue(s + "|" + n, out var v) ? v : null);
-            Check("Auslesen: genau die vorhandenen Werte", designWerte.Count == fakeReg.Count, designWerte.Count.ToString());
-            Check("Auslesen: Gruppen", DesignSettings.Groups(designWerte) == "Farben, Akzentfarbe, Mauszeiger, Taskleiste", DesignSettings.Groups(designWerte));
-            Check("Auslesen: ein Lesefehler bricht nicht ab",
+            Check("read: exactly the existing values", designWerte.Count == fakeReg.Count, designWerte.Count.ToString());
+            Check("read: groups", DesignSettings.Groups(designWerte) == "Farben, Akzentfarbe, Mauszeiger, Taskleiste", DesignSettings.Groups(designWerte));
+            Check("read: a read error does not abort",
                 DesignSettings.ReadAll((s, n) => n == "AppsUseLightTheme" ? throw new UnauthorizedAccessException() : fakeReg.TryGetValue(s + "|" + n, out var v) ? v : null).Count == fakeReg.Count - 1);
             var designKurz = DesignSettings.Summary(designWerte, De);
-            Check("Zusammenfassung fuers Protokoll",
+            Check("summary for the log",
                 designKurz == "Windows dunkel, Apps dunkel, Transparenz an, Akzentfarbe #0063B1, Mauszeiger \"Windows-Standard (groß)\", Taskleiste links", designKurz);
-            Check("Zusammenfassung englisch", DesignSettings.Summary(designWerte, En).StartsWith("Windows dark, apps dark, transparency on"));
-            Check("Akzentfarbe aus DWM (0xAABBGGRR)", DesignSettings.AccentHex(unchecked((int)0xFFB16300)) == "#0063B1");
+            Check("summary in English", DesignSettings.Summary(designWerte, En).StartsWith("Windows dark, apps dark, transparency on"));
+            Check("accent color from DWM (0xAABBGGRR)", DesignSettings.AccentHex(unchecked((int)0xFFB16300)) == "#0063B1");
             var mitAuto = designWerte.Append(new DesignEntry { Key = @"Control Panel\Desktop", Name = "AutoColorization", Kind = "DWord", Value = "1" }).ToList();
-            Check("Akzentfarbe automatisch statt fester Farbe", DesignSettings.Summary(mitAuto, De).Contains("Akzentfarbe automatisch"));
+            Check("accent color automatic instead of a fixed color", DesignSettings.Summary(mitAuto, De).Contains("Akzentfarbe automatisch"));
 
             // Mouse pointer from a custom scheme whose file is missing here.
             bool PointerPresent(string pfad) => pfad.Contains("aero_arrow");
-            Check("Zeiger mit vorhandener Datei wird gesetzt", !DesignSettings.PointerMissing(designWerte.First(e => e.Name == "Arrow"), PointerPresent));
-            Check("Zeiger ohne Datei wird ausgelassen", DesignSettings.PointerMissing(designWerte.First(e => e.Name == "Hand"), PointerPresent));
-            Check("Schema-Name und andere Werte sind nie \"Zeiger ohne Datei\"",
+            Check("cursor with an existing file is set", !DesignSettings.PointerMissing(designWerte.First(e => e.Name == "Arrow"), PointerPresent));
+            Check("cursor without a file is skipped", DesignSettings.PointerMissing(designWerte.First(e => e.Name == "Hand"), PointerPresent));
+            Check("scheme name and other values are never \"cursor without a file\"",
                 !DesignSettings.PointerMissing(designWerte.First(e => e.Name == "" && e.Group == "Mauszeiger"), PointerPresent)
                 && !DesignSettings.PointerMissing(designWerte.First(e => e.Name == "TaskbarAl"), PointerPresent));
 
@@ -1626,10 +1626,10 @@ internal static partial class Program
             var designOrdner = Path.Combine(root, "design", "DASI");
             DesignSettings.Save(designOrdner, new DesignBackup { Computer = "PC", Created = new DateTime(2026, 11, 21), Values = designWerte });
             var designZurueck = DesignSettings.Load(designOrdner);
-            Check("Design.json: Werte wieder gelesen, gleich", designZurueck is not null && designZurueck.Values.Count == designWerte.Count
+            Check("Design.json: values read again, the same", designZurueck is not null && designZurueck.Values.Count == designWerte.Count
                 && designZurueck.Values.Select(w => w.Key + w.Name + w.Kind + w.Value).SequenceEqual(designWerte.Select(w => w.Key + w.Name + w.Kind + w.Value)));
-            Check("Design.json: Umlaute bleiben", designZurueck!.Values.Any(w => w.Value == "Windows-Standard (groß)"));
-            Check("eine Datei: Design\\Design.json", File.Exists(Path.Combine(designOrdner, "Design", "Design.json"))
+            Check("Design.json: umlauts stay", designZurueck!.Values.Any(w => w.Value == "Windows-Standard (groß)"));
+            Check("one file: Design\\Design.json", File.Exists(Path.Combine(designOrdner, "Design", "Design.json"))
                 && !File.Exists(Path.Combine(designOrdner, "Design", "Design-Einstellungen.json")));
 
             // Wallpaper and settings in one file - image with its origin.
@@ -1642,15 +1642,15 @@ internal static partial class Program
                 Values = designWerte,
             });
             var einsZurueck = DesignSettings.Load(eins);
-            Check("eine Datei: Bild samt Herkunft und Darstellung wieder gelesen",
+            Check("one file: image read again together with origin and fit mode",
                 einsZurueck?.Wallpaper is { Kind: "Bild", Image: "Urlaub.jpg", Style: "6" } hb && hb.ImagePath == @"C:\Users\Alt\Pictures\Urlaub.jpg"
                 && hb.Profile == @"C:\Users\Alt" && einsZurueck.Values.Count == designWerte.Count && einsZurueck.Version == 2);
             var nurHg = Path.Combine(root, "design", "nur-hintergrund");
             DesignSettings.Save(nurHg, new DesignBackup { Wallpaper = new WallpaperSetting { Kind = "Volltonfarbe", Color = "107 105 214" } });
-            Check("eine Datei: nur der Hintergrund (Einstellungen nicht lesbar) genuegt",
+            Check("one file: only the wallpaper (settings not readable) is enough",
                 DesignSettings.Exists(nurHg) && Wallpaper.IsSolidColor(DesignSettings.Load(nurHg)!.Wallpaper));
             AppCatalog.HasWifiAdapter = () => true;
-            Check("eine Datei: Punkt beim Wiederherstellen frei", AppCatalog.ForRestore(BackupItem.Design, nurHg) is null);
+            Check("one file: item enabled when restoring", AppCatalog.ForRestore(BackupItem.Design, nurHg) is null);
 
             // Interim version (backup of 2026-11-21, 20:41): settings in
             // Design\Design-Einstellungen.json, solid color separately in
@@ -1663,40 +1663,40 @@ internal static partial class Program
             Directory.CreateDirectory(Path.Combine(zwischen, "Hintergrundbild"));
             Wallpaper.Save(Path.Combine(zwischen, "Hintergrundbild"), new WallpaperSetting { Kind = "Volltonfarbe", Color = "107 105 214" });
             var zw = DesignSettings.Load(zwischen);
-            Check("Zwischenfassung: Einstellungen werden gelesen, Hintergrund kommt aus dem alten Ordner",
+            Check("interim version: settings are read, the wallpaper comes from the old folder",
                 zw is { Values.Count: 1, Wallpaper: null } && AppCatalog.HasWallpaper(zwischen)
                 && Wallpaper.IsSolidColor(Wallpaper.Load(Path.Combine(zwischen, "Hintergrundbild"))));
-            Check("Zwischenfassung: Punkt beim Wiederherstellen frei", AppCatalog.ForRestore(BackupItem.Design, zwischen) is null);
+            Check("interim version: item enabled when restoring", AppCatalog.ForRestore(BackupItem.Design, zwischen) is null);
 
             // If both files are there, Design.json counts.
             DesignSettings.Save(zwischen, new DesignBackup { Wallpaper = new WallpaperSetting { Kind = "Volltonfarbe", Color = "1 2 3" } });
-            Check("Design.json hat Vorrang vor der Datei der Zwischenfassung", DesignSettings.Load(zwischen)?.Wallpaper?.Color == "1 2 3");
-            Check("ohne Datei: nicht vorhanden", !DesignSettings.Exists(Path.Combine(root, "design", "leer")));
+            Check("Design.json takes precedence over the file of the interim version", DesignSettings.Load(zwischen)?.Wallpaper?.Color == "1 2 3");
+            Check("without a file: not present", !DesignSettings.Exists(Path.Combine(root, "design", "leer")));
 
             // Availability: design settings alone (wallpaper slideshow) are enough.
             AppCatalog.HasWifiAdapter = () => true;
-            Check("Wiederherstellen: Design-Einstellungen allein machen den Punkt frei",
+            Check("restore: design settings alone enable the item",
                 AppCatalog.ForRestore(BackupItem.Design, designOrdner) is null, AppCatalog.ForRestore(BackupItem.Design, designOrdner)?.De);
             var leerD = Path.Combine(root, "design", "ohne");
             Directory.CreateDirectory(Path.Combine(leerD, "Benutzerprofil"));
-            Check("Wiederherstellen: Grund nennt Hintergrund und Design-Einstellungen",
+            Check("restore: reason names wallpaper and design settings",
                 AppCatalog.ForRestore(BackupItem.Design, leerD)?.De == "Die gewählte Sicherung enthält kein Design (weder Hintergrund noch Design-Einstellungen).",
                 AppCatalog.ForRestore(BackupItem.Design, leerD)?.De);
         }
 
-        Console.WriteLine("\n== Taskleisten-Symbole ==");
+        Console.WriteLine("\n== Taskbar icons ==");
         {
             var tlProfil = Path.Combine(root, "taskleiste", "Users", "Anwender");
             var pin = Taskbar.PinFolder(tlProfil);
-            Check("Ordner der angehefteten Verknuepfungen im Profil",
+            Check("folder of the pinned shortcuts in the profile",
                 pin == Path.Combine(tlProfil, "AppData", "Roaming", "Microsoft", "Internet Explorer", "Quick Launch", "User Pinned", "TaskBar"), pin);
             Directory.CreateDirectory(pin);
             foreach (var n in new[] { "Microsoft Edge.lnk", "Datei-Explorer.lnk", "Firefox.lnk" }) File.WriteAllText(Path.Combine(pin, n), "lnk");
             File.WriteAllText(Path.Combine(pin, "desktop.ini"), "x");
             var lnk = Taskbar.Shortcuts(pin);
-            Check("nur Verknuepfungen, nach Namen", lnk.SequenceEqual(new[] { "Datei-Explorer.lnk", "Firefox.lnk", "Microsoft Edge.lnk" }), string.Join(", ", lnk));
-            Check("Namen fuers Protokoll", Taskbar.Names(lnk) == "Datei-Explorer, Firefox, Microsoft Edge");
-            Check("kein Ordner: keine Verknuepfungen", Taskbar.Shortcuts(Path.Combine(root, "taskleiste", "fehlt")).Count == 0);
+            Check("only shortcuts, by name", lnk.SequenceEqual(new[] { "Datei-Explorer.lnk", "Firefox.lnk", "Microsoft Edge.lnk" }), string.Join(", ", lnk));
+            Check("names for the log", Taskbar.Names(lnk) == "Datei-Explorer, Firefox, Microsoft Edge");
+            Check("no folder: no shortcuts", Taskbar.Shortcuts(Path.Combine(root, "taskleiste", "fehlt")).Count == 0);
 
             var tlSich = Path.Combine(root, "taskleiste", "DASI");
             var band = new List<DesignEntry>
@@ -1706,18 +1706,18 @@ internal static partial class Program
             };
             Taskbar.Save(tlSich, new TaskbarBackup { Computer = "PC", Created = new DateTime(2026, 11, 21), Shortcuts = lnk, Taskband = band });
             var tlZurueck = Taskbar.Load(tlSich);
-            Check("Taskleiste.json: Verknuepfungen und Taskband wieder gelesen",
+            Check("Taskleiste.json: shortcuts and Taskband read again",
                 tlZurueck is not null && tlZurueck.Shortcuts.SequenceEqual(lnk)
                 && tlZurueck.Taskband.Select(b => b.Name + b.Kind + b.Value).SequenceEqual(band.Select(b => b.Name + b.Kind + b.Value)));
-            Check("liegt unter Desktop-Symbole\\Taskleiste", File.Exists(Path.Combine(tlSich, "Desktop-Symbole", "Taskleiste", "Taskleiste.json")));
+            Check("lives under Desktop-Symbole\\Taskleiste", File.Exists(Path.Combine(tlSich, "Desktop-Symbole", "Taskleiste", "Taskleiste.json")));
             var leerTl = Path.Combine(root, "taskleiste", "leer");
             Taskbar.Save(leerTl, new TaskbarBackup());
-            Check("leere Taskleiste gilt nicht als gesichert", !Taskbar.Exists(leerTl) && Taskbar.Load(Path.Combine(root, "taskleiste", "nichts")) is null);
+            Check("empty taskbar does not count as backed up", !Taskbar.Exists(leerTl) && Taskbar.Load(Path.Combine(root, "taskleiste", "nichts")) is null);
 
             // Availability: only the taskbar, no icon positions.
             AppCatalog.HasWifiAdapter = () => true;
-            Check("nur Taskleiste: Variante Symbole frei", AppCatalog.HasDesktopIcons(tlSich) && !DesktopIcons.Exists(tlSich));
-            Check("nur Taskleiste: Desktop-Layout beim Wiederherstellen frei", AppCatalog.ForRestore(BackupItem.DesktopShot, tlSich) is null);
+            Check("only the taskbar: the icons part enabled", AppCatalog.HasDesktopIcons(tlSich) && !DesktopIcons.Exists(tlSich));
+            Check("only the taskbar: desktop layout enabled when restoring", AppCatalog.ForRestore(BackupItem.DesktopShot, tlSich) is null);
         }
 
         // ================================================================
@@ -1725,7 +1725,7 @@ internal static partial class Program
         // ================================================================
         if (OperatingSystem.IsWindows())
         {
-            Console.WriteLine("\n== Austauschskript echt ausführen (Umlaute im Pfad) ==");
+            Console.WriteLine("\n== Running the swap script for real (umlauts in the path) ==");
 
             // As in real life: the user name is in the path, and it has umlauts.
             var heim = Path.Combine(root, "Jürgen Müller");
@@ -1750,18 +1750,18 @@ internal static partial class Program
                 proc.StandardInput.Close();   // a "pause" must not hold up the test
                 var fertig = proc.WaitForExit(60_000);
                 var ausgabe = proc.StandardOutput.ReadToEnd() + proc.StandardError.ReadToEnd();
-                Check("Skript endet von selbst", fertig);
-                Check("Skript endet sauber (Exit-Code 0)",
+                Check("script ends by itself", fertig);
+                Check("script ends cleanly (exit code 0)",
                     fertig && proc.ExitCode == 0,
-                    $"ExitCode {(fertig ? proc.ExitCode : -1)}: {ausgabe.Trim().Replace("\r\n", " | ")}");
-                Check("die neue Fassung steht danach am Ziel",
+                    $"exit code {(fertig ? proc.ExitCode : -1)}: {ausgabe.Trim().Replace("\r\n", " | ")}");
+                Check("the new version is at the target afterwards",
                     File.Exists(ziel2) && File.ReadAllBytes(ziel2).AsSpan().SequenceEqual(erwartet),
                     ausgabe.Trim().Replace("\r\n", " | "));
             }
 
             // Second run: the target file is locked, as if by a program that is still
             // running. The script has to wait and swap afterwards.
-            Console.WriteLine("\n== Austauschskript wartet, solange das Ziel gesperrt ist ==");
+            Console.WriteLine("\n== Swap script waits as long as the target is locked ==");
             var ziel3 = Path.Combine(heim, "Gesperrt", "WindowsDaSiTool.exe");
             var neu3 = Path.Combine(heim, "Neu3", "WindowsDaSiTool.exe");
             Directory.CreateDirectory(Path.GetDirectoryName(ziel3)!);
@@ -1782,20 +1782,20 @@ internal static partial class Program
                 System.Threading.Thread.Sleep(3000);
                 // While locked: the script must neither be finished nor have moved the new
                 // version yet.
-                Check("waehrend der Sperre wartet das Skript noch",
+                Check("while locked, the script is still waiting",
                     !proc.HasExited && File.Exists(neu3));
                 sperre.Dispose();   // "program exited"
                 var fertig = proc.WaitForExit(30_000);
                 uhr.Stop();
                 var ausgabe = proc.StandardOutput.ReadToEnd() + proc.StandardError.ReadToEnd();
-                Check("Skript endet nach Freigabe von selbst", fertig, ausgabe.Trim());
-                Check("es hat gewartet, solange gesperrt war (>= 3 s)",
+                Check("script ends by itself after the release", fertig, ausgabe.Trim());
+                Check("it waited as long as it was locked (>= 3 s)",
                     uhr.Elapsed.TotalSeconds >= 3, $"{uhr.Elapsed.TotalSeconds:F1} s");
-                Check("danach steht die neue Fassung am Ziel",
+                Check("afterwards the new version is at the target",
                     File.ReadAllBytes(ziel3).AsSpan().SequenceEqual(File.ReadAllBytes(Path.Combine(Environment.SystemDirectory, "hostname.exe"))),
                     ausgabe.Trim());
-                Check("und das ohne Fehlerfall (kein Editor-Hinweis)", proc.ExitCode == 0,
-                    $"ExitCode {proc.ExitCode}: {ausgabe.Trim().Replace("\r\n", " | ")}");
+                Check("and that without the failure case (no Notepad notice)", proc.ExitCode == 0,
+                    $"exit code {proc.ExitCode}: {ausgabe.Trim().Replace("\r\n", " | ")}");
             }
             UpdateService.CleanUp();
         }
@@ -1805,25 +1805,25 @@ internal static partial class Program
         // ================================================================
         if (OperatingSystem.IsWindows())
         {
-            Console.WriteLine("\n== Bildschirm echt aufnehmen ==");
+            Console.WriteLine("\n== Capturing the screen for real ==");
             ScreenCapture? aufnahme = null;
             try { aufnahme = DesktopScreenshot.CaptureVirtualScreen(); }
-            catch (Exception ex) { Check("Aufnahme gelingt", false, ex.Message); }
+            catch (Exception ex) { Check("capture succeeds", false, ex.Message); }
             if (aufnahme is not null)
             {
-                Console.WriteLine($"         {aufnahme.Width} x {aufnahme.Height} ab ({aufnahme.Left},{aufnahme.Top}), {aufnahme.Monitors} Bildschirm(e)");
-                Check("Aufnahme liefert Masse", aufnahme.Width > 0 && aufnahme.Height > 0);
-                Check("Puffer passt zu den Massen", aufnahme.Bgra.Length == (long)aufnahme.Width * aufnahme.Height * 4);
+                Console.WriteLine($"         {aufnahme.Width} x {aufnahme.Height} from ({aufnahme.Left},{aufnahme.Top}), {aufnahme.Monitors} screen(s)");
+                Check("capture returns dimensions", aufnahme.Width > 0 && aufnahme.Height > 0);
+                Check("buffer matches the dimensions", aufnahme.Bgra.Length == (long)aufnahme.Width * aufnahme.Height * 4);
 
                 foreach (var a in aufnahme.Areas)
-                    Console.WriteLine($"         Monitor {a.Device}: {a.Width} x {a.Height} ab ({a.Left},{a.Top}){(a.Primary ? ", Hauptbildschirm" : "")}");
-                Check("Monitore werden einzeln erkannt", aufnahme.Areas.Count >= 1 && aufnahme.Areas.Count(a => a.Primary) == 1);
-                Check("jeder Monitor liegt im aufgenommenen Bild",
+                    Console.WriteLine($"         monitor {a.Device}: {a.Width} x {a.Height} from ({a.Left},{a.Top}){(a.Primary ? ", primary screen" : "")}");
+                Check("monitors are detected one by one", aufnahme.Areas.Count >= 1 && aufnahme.Areas.Count(a => a.Primary) == 1);
+                Check("every monitor lies within the captured image",
                     aufnahme.Areas.All(a => a.Left >= aufnahme.Left && a.Top >= aufnahme.Top
                                             && a.Left + a.Width <= aufnahme.Left + aufnahme.Width
                                             && a.Top + a.Height <= aufnahme.Top + aufnahme.Height));
                 var plan = DesktopScreenshot.PlanImages(aufnahme.Areas);
-                Check("ein Bild pro Monitor geplant", plan.Count == aufnahme.Areas.Count,
+                Check("one image per monitor planned", plan.Count == aufnahme.Areas.Count,
                     string.Join(", ", plan.Select(p => p.FileName)));
 
                 // As in the program: crop per monitor and save as PNG.
@@ -1843,17 +1843,17 @@ internal static partial class Program
                     Console.WriteLine($"         {mon.FileName}: {dw} x {dh}, {new FileInfo(pngDatei).Length / 1024} KB");
                     monitorBilderOk &= stichprobe;
                 }
-                Check("je Monitor als PNG gespeichert, in Monitorgroesse und verlustfrei", monitorBilderOk);
-                Check("beim Wiederherstellen werden genau diese Bilder gefunden",
+                Check("saved as PNG per monitor, in monitor size and lossless", monitorBilderOk);
+                Check("when restoring exactly these images are found",
                     DesktopScreenshot.FindImages(bildOrdner).Select(Path.GetFileName).SequenceEqual(plan.Select(p => p.FileName)));
             }
 
-            Console.WriteLine("\n== Design-Einstellungen echt (Registry) ==");
+            Console.WriteLine("\n== Design settings for real (registry) ==");
             {
                 var echt = DesignSettings.ReadAll((s, n) => DesignRegistry.Read(Microsoft.Win32.Registry.CurrentUser, s, n));
-                Console.WriteLine($"         gelesen: {echt.Count} Werte ({DesignSettings.Groups(echt)}) - {DesignSettings.Summary(echt, De)}");
-                Check("echt: Design-Einstellungen lesbar (mindestens das Mauszeiger-Schema)", echt.Count > 0);
-                Check("echt: %SystemRoot% in Zeigerpfaden bleibt unaufgeloest",
+                Console.WriteLine($"         read: {echt.Count} values ({DesignSettings.Groups(echt)}) - {DesignSettings.Summary(echt, De)}");
+                Check("real: design settings readable (at least the cursor scheme)", echt.Count > 0);
+                Check("real: %SystemRoot% in cursor paths stays unexpanded",
                     !echt.Any(e => e.Kind == "ExpandString") || echt.Where(e => e.Kind == "ExpandString").Any(e => e.Value.Contains('%')));
 
                 // There and back in a test key of our own - all four types.
@@ -1869,10 +1869,10 @@ internal static partial class Program
                 {
                     foreach (var pr in proben) DesignRegistry.Write(Microsoft.Win32.Registry.CurrentUser, pr);
                     var wieder = proben.Select(pr => DesignRegistry.Read(Microsoft.Win32.Registry.CurrentUser, pr.Key, pr.Name)).ToList();
-                    Check("echt: alle vier Typen hin und zurueck unveraendert",
+                    Check("real: all four types there and back unchanged",
                         wieder.Zip(proben).All(x => x.First is { } w && w.Kind == x.Second.Kind && w.Data == x.Second.Value),
                         string.Join(" | ", wieder.Select(w => w is null ? "null" : $"{w.Value.Kind}={w.Value.Data}")));
-                    Check("echt: fehlender Wert -> null", DesignRegistry.Read(Microsoft.Win32.Registry.CurrentUser, test, "gibt-es-nicht") is null
+                    Check("real: missing value -> null", DesignRegistry.Read(Microsoft.Win32.Registry.CurrentUser, test, "gibt-es-nicht") is null
                         && DesignRegistry.Read(Microsoft.Win32.Registry.CurrentUser, @"Software\DaSiTest\gibt-es-nicht", "x") is null);
                 }
                 finally
@@ -1881,28 +1881,28 @@ internal static partial class Program
                 }
             }
 
-            Console.WriteLine("\n== Volltonfarbe echt (SetSysColors/GetSysColor) ==");
+            Console.WriteLine("\n== Solid color for real (SetSysColors/GetSysColor) ==");
             {
                 var farbeVorher = ColorReal.GetSysColor(1);
                 var farbeBlau = ((byte)0, (byte)99, (byte)177);
                 var farbeGesetzt = ColorReal.SetSysColors(1, new[] { 1 }, new[] { Wallpaper.ColorRef(farbeBlau) });
                 var farbeNachher = ColorReal.GetSysColor(1);
-                Console.WriteLine($"         farbeVorher 0x{farbeVorher:X6}, farbeGesetzt {farbeGesetzt}, farbeNachher 0x{farbeNachher:X6}");
-                Check("echt: Desktopfarbe laesst sich setzen", farbeGesetzt);
-                Check("echt: zurueckgelesen ist es dieselbe Farbe (Bytereihenfolge stimmt)",
+                Console.WriteLine($"         colorBefore 0x{farbeVorher:X6}, colorSet {farbeGesetzt}, colorAfter 0x{farbeNachher:X6}");
+                Check("real: the desktop color can be set", farbeGesetzt);
+                Check("real: read back it is the same color (byte order is right)",
                     farbeNachher == (uint)Wallpaper.ColorRef(farbeBlau)
                     && Wallpaper.Hex(((byte)(farbeNachher & 0xFF), (byte)((farbeNachher >> 8) & 0xFF), (byte)((farbeNachher >> 16) & 0xFF))) == "#0063B1",
                     $"0x{farbeNachher:X6}");
                 ColorReal.SetSysColors(1, new[] { 1 }, new[] { (int)farbeVorher });
             }
 
-            Console.WriteLine("\n== Desktop-Symbole echt (Explorer) ==");
+            Console.WriteLine("\n== Desktop icons for real (Explorer) ==");
             {
                 // No desktop without Explorer - start it first on a runner if needed.
                 if (System.Diagnostics.Process.GetProcessesByName("explorer").Length == 0)
                 {
-                    Console.WriteLine("         Explorer laeuft nicht - wird gestartet");
-                    try { System.Diagnostics.Process.Start("explorer.exe"); } catch (Exception ex) { Console.WriteLine($"         nicht startbar: {ex.Message}"); }
+                    Console.WriteLine("         Explorer is not running - starting it");
+                    try { System.Diagnostics.Process.Start("explorer.exe"); } catch (Exception ex) { Console.WriteLine($"         cannot be started: {ex.Message}"); }
                 }
                 var desktopOrdner = Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory);
                 var testName = "DaSi-Symboltest.txt";
@@ -1926,16 +1926,16 @@ internal static partial class Program
                     }
                     if (vorher is null)
                     {
-                        Console.WriteLine($"         (kein Explorer-Desktop auf diesem Laeufer: {grund} - Test uebersprungen)");
+                        Console.WriteLine($"         (no Explorer desktop on this runner: {grund} - test skipped)");
                     }
                     else
                     {
                         var symStart = vorher.Icons.First(x => x.Name.Equals(testName, StringComparison.OrdinalIgnoreCase));
-                        Console.WriteLine($"         Desktop {vorher.Width} x {vorher.Height}, {vorher.Icons.Count} Symbol(e), "
-                                          + $"automatisch anordnen = {vorher.AutoArrange}, Raster = {vorher.SnapToGrid}");
-                        Console.WriteLine($"         Testsymbol \"{symStart.DisplayName}\" bei ({symStart.X},{symStart.Y})");
-                        Check("echt: Desktop hat eine Groesse", vorher.Width > 0 && vorher.Height > 0);
-                        Check("echt: Name im Desktop-Ordner mit Endung, Anzeigename lesbar",
+                        Console.WriteLine($"         desktop {vorher.Width} x {vorher.Height}, {vorher.Icons.Count} icon(s), "
+                                          + $"auto arrange = {vorher.AutoArrange}, grid = {vorher.SnapToGrid}");
+                        Console.WriteLine($"         test icon \"{symStart.DisplayName}\" at ({symStart.X},{symStart.Y})");
+                        Check("real: the desktop has a size", vorher.Width > 0 && vorher.Height > 0);
+                        Check("real: name in the desktop folder with extension, display name readable",
                             symStart.Name == testName && symStart.DisplayName.StartsWith("DaSi-Symboltest", StringComparison.OrdinalIgnoreCase), symStart.DisplayName);
 
                         // Move: everything as it is, only the test icon somewhere else.
@@ -1949,8 +1949,8 @@ internal static partial class Program
                         var e1 = DesktopIcons.Restore(verschoben, TimeSpan.FromSeconds(5));
                         System.Threading.Thread.Sleep(800);
                         var mitte = DesktopIcons.Read("CI", "runner").Icons.First(x => x.Name == testName);
-                        Console.WriteLine($"         verschoben nach ({mitte.X},{mitte.Y}), Ziel war ({zielX},{zielY})");
-                        Check("echt: Symbol laesst sich versetzen", e1.Placed == 1
+                        Console.WriteLine($"         moved to ({mitte.X},{mitte.Y}), target was ({zielX},{zielY})");
+                        Check("real: an icon can be moved", e1.Placed == 1
                             && Math.Abs(mitte.X - zielX) < 200 && Math.Abs(mitte.Y - zielY) < 200
                             && (Math.Abs(mitte.X - symStart.X) > 50 || Math.Abs(mitte.Y - symStart.Y) > 50));
 
@@ -1962,10 +1962,10 @@ internal static partial class Program
                         System.Threading.Thread.Sleep(800);
                         var symNachher = DesktopIcons.Read("CI", "runner");
                         var ende = symNachher.Icons.First(x => x.Name == testName);
-                        Console.WriteLine($"         zurueck bei ({ende.X},{ende.Y}), {e2.Placed} von {e2.Total} gesetzt");
-                        Check("echt: aus der Sicherung wieder an der alten Stelle",
-                            Math.Abs(ende.X - symStart.X) <= 2 && Math.Abs(ende.Y - symStart.Y) <= 2, $"({ende.X},{ende.Y}) statt ({symStart.X},{symStart.Y})");
-                        Check("echt: Schalter wie vorher", symNachher.AutoArrange == vorher.AutoArrange
+                        Console.WriteLine($"         back at ({ende.X},{ende.Y}), {e2.Placed} of {e2.Total} placed");
+                        Check("real: back at the old place from the backup",
+                            Math.Abs(ende.X - symStart.X) <= 2 && Math.Abs(ende.Y - symStart.Y) <= 2, $"({ende.X},{ende.Y}) instead of ({symStart.X},{symStart.Y})");
+                        Check("real: switches as before", symNachher.AutoArrange == vorher.AutoArrange
                             && symNachher.SnapToGrid == vorher.SnapToGrid);
                     }
                 }
@@ -1975,18 +1975,18 @@ internal static partial class Program
                 }
             }
 
-            Console.WriteLine("\n== winget von GitHub nachinstallieren (echt) ==");
+            Console.WriteLine("\n== Installing winget from GitHub (real) ==");
             {
                 var protokoll = new List<string>();
                 var uhr = System.Diagnostics.Stopwatch.StartNew();
                 var installiert = WingetInstaller.InstallAsync(z => { protokoll.Add(z); Console.WriteLine("         " + z); }, () => false)
                                                  .GetAwaiter().GetResult();
-                Console.WriteLine($"         Dauer: {uhr.Elapsed.TotalSeconds:F0} s");
-                Check("echt: App-Installer und Abhaengigkeiten geladen", protokoll.Count(z => z.Contains("geladen (")) == 2,
+                Console.WriteLine($"         duration: {uhr.Elapsed.TotalSeconds:F0} s");
+                Check("real: App Installer and dependencies downloaded", protokoll.Count(z => z.Contains("geladen (")) == 2,
                     string.Join(" | ", protokoll));
-                Check("echt: Abhaengigkeiten fuer diese Architektur gefunden",
+                Check("real: dependencies for this architecture found",
                     protokoll.Any(z => System.Text.RegularExpressions.Regex.IsMatch(z, @"samt [1-9]\d* Abhängigkeiten")));
-                Check("echt: Installation gemeldet", installiert, protokoll.LastOrDefault());
+                Check("real: installation reported", installiert, protokoll.LastOrDefault());
                 var lokal = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
                 string? fassung = null;
                 try
@@ -1998,19 +1998,19 @@ internal static partial class Program
                     p.WaitForExit(30000);
                 }
                 catch (Exception ex) { fassung = "nicht startbar: " + ex.Message; }
-                Console.WriteLine($"         winget danach: {fassung}");
-                Check("echt: winget startet danach", fassung is not null && System.Text.RegularExpressions.Regex.IsMatch(fassung, @"^v?\d+\.\d+"), fassung);
-                Check("echt: Zwischendateien sind wieder weg",
+                Console.WriteLine($"         winget afterwards: {fassung}");
+                Check("real: winget starts afterwards", fassung is not null && System.Text.RegularExpressions.Regex.IsMatch(fassung, @"^v?\d+\.\d+"), fassung);
+                Check("real: intermediate files are gone again",
                     !Directory.EnumerateDirectories(Path.GetTempPath(), "DaSi-winget-*").Any());
             }
 
             var sitzung = DesktopScreenshot.GetInteractiveUser();
-            Console.WriteLine($"         angemeldet: {sitzung?.Name ?? "(unbekannt)"}, Profil: {sitzung?.ProfilePath ?? "(unbekannt)"}");
-            Check("angemeldeter Benutzer wird ermittelt (oder sauber null)", true);
+            Console.WriteLine($"         signed in: {sitzung?.Name ?? "(unknown)"}, profile: {sitzung?.ProfilePath ?? "(unknown)"}");
+            Check("signed-in user is determined (or cleanly null)", true);
 
-            Console.WriteLine("\n== Fenster beiseite und zurueck (echt) ==");
+            Console.WriteLine("\n== Windows aside and back (real) ==");
             System.Diagnostics.Process? editor = null;
-            try { editor = System.Diagnostics.Process.Start("notepad.exe"); } catch (Exception ex) { Console.WriteLine($"         Editor nicht startbar: {ex.Message}"); }
+            try { editor = System.Diagnostics.Process.Start("notepad.exe"); } catch (Exception ex) { Console.WriteLine($"         Notepad cannot be started: {ex.Message}"); }
             var hEditor = IntPtr.Zero;
             for (int i = 0; editor is not null && i < 50 && hEditor == IntPtr.Zero; i++)
             {
@@ -2019,33 +2019,33 @@ internal static partial class Program
             }
             if (hEditor == IntPtr.Zero)
             {
-                Console.WriteLine("         (kein Editor-Fenster auf diesem Laeufer - Test uebersprungen)");
+                Console.WriteLine("         (no Notepad window on this runner - test skipped)");
             }
             else
             {
                 MaximizeForTest(hEditor);
                 System.Threading.Thread.Sleep(800);
-                Check("vorher: Editor maximiert", DesktopScreenshot.State(hEditor).Maximized);
+                Check("before: Notepad maximized", DesktopScreenshot.State(hEditor).Maximized);
                 var beiseite = DesktopScreenshot.HideWindows();
                 System.Threading.Thread.Sleep(1200);
-                Console.WriteLine($"         beiseitegelegt: {beiseite.TopToBottom.Count} Fenster");
-                Check("der Editor ist unter den beiseitegelegten Fenstern", beiseite.TopToBottom.Contains(hEditor));
-                Check("waehrend der Aufnahme ist der Editor minimiert", DesktopScreenshot.State(hEditor).Minimized);
+                Console.WriteLine($"         set aside: {beiseite.TopToBottom.Count} windows");
+                Check("Notepad is among the windows set aside", beiseite.TopToBottom.Contains(hEditor));
+                Check("during the capture Notepad is minimized", DesktopScreenshot.State(hEditor).Minimized);
                 var uhrZurueck = System.Diagnostics.Stopwatch.StartNew();
                 DesktopScreenshot.RestoreWindows(beiseite);
                 uhrZurueck.Stop();
                 System.Threading.Thread.Sleep(500);
                 var zustandNachher = DesktopScreenshot.State(hEditor);
-                Check("danach ist er wieder da (nicht minimiert)", !zustandNachher.Minimized);
-                Check("und wieder maximiert, wie vorher", zustandNachher.Maximized);
-                Check("zurueckholen kehrt zuegig zurueck", uhrZurueck.Elapsed.TotalSeconds < 12, $"{uhrZurueck.Elapsed.TotalSeconds:F1} s");
+                Check("afterwards it is back (not minimized)", !zustandNachher.Minimized);
+                Check("and maximized again, as before", zustandNachher.Maximized);
+                Check("bringing back returns quickly", uhrZurueck.Elapsed.TotalSeconds < 12, $"{uhrZurueck.Elapsed.TotalSeconds:F1} s");
             }
             try { editor?.Kill(); } catch { }
         }
 
         if (OperatingSystem.IsWindows())
         {
-            Console.WriteLine("\n== echtes robocopy: gesperrte Datei in AppData ==");
+            Console.WriteLine("\n== Real robocopy: locked file in AppData ==");
             var roboProfil = Path.Combine(root, "robo", "Anwender");
             var appdata = Path.Combine(roboProfil, "AppData");
             var leveldb = Path.Combine(appdata, "Roaming", "discord", "Local Storage", "leveldb");
@@ -2074,32 +2074,32 @@ internal static partial class Program
                     if (!skips.Swallow(zeile)) durch.Add(zeile);
                 }
                 robo.WaitForExit();
-                Console.WriteLine($"         robocopy endete mit {robo.ExitCode}, geschluckt: {skips.Count} Datei(en), "
-                                  + $"Fehlerart(en): {string.Join(", ", skips.CountByCode.Keys)}");
+                Console.WriteLine($"         robocopy ended with {robo.ExitCode}, swallowed: {skips.Count} file(s), "
+                                  + $"error kind(s): {string.Join(", ", skips.CountByCode.Keys)}");
 
-                Check("robocopy meldet den Fehlschlag (Bit 8)", (robo.ExitCode & 8) != 0, robo.ExitCode.ToString());
-                Check("genau die gesperrte Datei ist erfasst", skips.Count == 1 && skips.Paths[0].Path.EndsWith("012884.log"),
+                Check("robocopy reports the failure (bit 8)", (robo.ExitCode & 8) != 0, robo.ExitCode.ToString());
+                Check("exactly the locked file is recorded", skips.Count == 1 && skips.Paths[0].Path.EndsWith("012884.log"),
                       string.Join(" | ", skips.Paths.Select(p => p.Path)));
-                Check("als Fehler 32 (gesperrt), also erwartbar", skips.CountByCode.ContainsKey(32) && skips.AllExpected);
-                Check("mit dem Grund aus robocopy", skips.ReasonByCode.TryGetValue(32, out var grund) && grund.Length > 10, grund);
+                Check("as error 32 (locked), so expected", skips.CountByCode.ContainsKey(32) && skips.AllExpected);
+                Check("with the reason from robocopy", skips.ReasonByCode.TryGetValue(32, out var grund) && grund.Length > 10, grund);
                 foreach (var z in durch.Where(z => z.Contains("012884")))
-                    Console.WriteLine($"         uebrig: [{z.Replace("\t", "\\t")}]");
+                    Console.WriteLine($"         left over: [{z.Replace("\t", "\\t")}]");
                 // robocopy writes indented file lines ("New File ... 012884.log") for
                 // EVERY file before the copy attempt; normally the program only counts
                 // them (progress) and does not write them to the log.
                 var meldungen = durch.Where(z => z[0] != ' ' && z[0] != '\t').ToList();
-                Check("im Protokoll steht keine Meldung mehr dazu",
+                Check("the log no longer has a message about it",
                       !meldungen.Any(z => z.Contains("012884.log") || z.Contains("0x00000020")
                                           || z.Contains("RETRY", StringComparison.OrdinalIgnoreCase)
                                           || z.Contains("Wiederholungsversuch", StringComparison.OrdinalIgnoreCase)),
                       string.Join(" | ", meldungen.Where(z => z.Contains("012884") || z.Contains("0x") || z.Contains("RETRY"))));
-                Check("kein anderer Fehler", skips.OtherErrors == 0);
-                Check("die freien Dateien sind gesichert",
+                Check("no other error", skips.OtherErrors == 0);
+                Check("the free files are backed up",
                       File.Exists(Path.Combine(zielRobo, "einstellungen.json"))
                       && File.Exists(Path.Combine(zielRobo, "Roaming", "discord", "Local Storage", "leveldb", "000003.log")));
             }
 
-            Console.WriteLine("\n== echtes robocopy: Zurueckschreiben, Datei im Profil gesperrt ==");
+            Console.WriteLine("\n== Real robocopy: writing back, file in the profile locked ==");
             {
                 // As on 2026-11-18: Edge runs in the background and holds a file in the
                 // profile open while AppData is restored.
@@ -2128,23 +2128,23 @@ internal static partial class Program
                     if (!zurueckSkips.Swallow(zz)) zurueckDurch.Add(zz);
                 }
                 roboZ.WaitForExit();
-                Console.WriteLine($"         robocopy endete mit {roboZ.ExitCode}, geschluckt: {zurueckSkips.Count} Datei(en), "
-                                  + $"Fehlerart(en): {string.Join(", ", zurueckSkips.CountByCode.Keys)}");
-                Check("Zurueckschreiben echt: robocopy meldet den Fehlschlag (Bit 8)", (roboZ.ExitCode & 8) != 0, roboZ.ExitCode.ToString());
-                Check("Zurueckschreiben echt: erfasst ist die Datei - mit dem Pfad in der SICHERUNG",
+                Console.WriteLine($"         robocopy ended with {roboZ.ExitCode}, swallowed: {zurueckSkips.Count} file(s), "
+                                  + $"error kind(s): {string.Join(", ", zurueckSkips.CountByCode.Keys)}");
+                Check("writing back for real: robocopy reports the failure (bit 8)", (roboZ.ExitCode & 8) != 0, roboZ.ExitCode.ToString());
+                Check("writing back for real: the file is recorded - with the path in the BACKUP",
                       zurueckSkips.Count == 1 && zurueckSkips.Paths[0].Path.StartsWith(zielRobo, StringComparison.OrdinalIgnoreCase)
                       && zurueckSkips.Paths[0].Path.EndsWith("000003.log"),
                       string.Join(" | ", zurueckSkips.Paths.Select(x => x.Path)));
-                Check("Zurueckschreiben echt: Fehler 32, also erwartbar, kein anderer Fehler",
+                Check("writing back for real: error 32, so expected, no other error",
                       zurueckSkips.CountByCode.ContainsKey(32) && zurueckSkips.AllExpected && zurueckSkips.OtherErrors == 0);
-                Check("Zurueckschreiben echt: im Protokoll steht keine Meldung mehr dazu",
+                Check("writing back for real: the log no longer has a message about it",
                       !zurueckDurch.Where(x => x[0] != ' ' && x[0] != '\t')
                                    .Any(x => x.Contains("0x00000020") || x.Contains("RETRY", StringComparison.OrdinalIgnoreCase)
                                              || x.Contains("Wiederholungsversuch", StringComparison.OrdinalIgnoreCase)));
-                Check("Zurueckschreiben echt: der Rest ist angekommen", File.Exists(Path.Combine(neuProfil, "einstellungen.json")));
+                Check("writing back for real: the rest arrived", File.Exists(Path.Combine(neuProfil, "einstellungen.json")));
             }
 
-            Console.WriteLine("\n== echtes robocopy: das laufende Tool wird nicht ueberschrieben ==");
+            Console.WriteLine("\n== Real robocopy: the running tool is not overwritten ==");
             {
                 // As on 2026-11-18, 21:11: the tool runs from the target profile's
                 // desktop, and the backup holds an older version.
@@ -2168,17 +2168,17 @@ internal static partial class Program
                 using var roboS = System.Diagnostics.Process.Start(psiSelbst)!;
                 roboS.StandardOutput.ReadToEnd();
                 roboS.WaitForExit();
-                Console.WriteLine($"         robocopy endete mit {roboS.ExitCode}, ausgelassen: {ausSelbst}");
-                Check("laufendes Tool echt: robocopy ohne Fehler", roboS.ExitCode < 8, roboS.ExitCode.ToString());
-                Check("laufendes Tool echt: /XF mit vollem Pfad laesst genau diese Datei aus",
+                Console.WriteLine($"         robocopy ended with {roboS.ExitCode}, left out: {ausSelbst}");
+                Check("running tool for real: robocopy without errors", roboS.ExitCode < 8, roboS.ExitCode.ToString());
+                Check("running tool for real: /XF with the full path leaves out exactly this file",
                     File.ReadAllText(laufend) == "laufende Fassung", File.ReadAllText(laufend));
-                Check("laufendes Tool echt: der Rest des Desktops kommt an", File.Exists(Path.Combine(zielSelbst, "Desktop", "Brief.txt")));
+                Check("running tool for real: the rest of the desktop arrives", File.Exists(Path.Combine(zielSelbst, "Desktop", "Brief.txt")));
             }
         }
 
         if (OperatingSystem.IsWindows())
         {
-            Console.WriteLine("\n== echtes robocopy: was die Profilsicherung aus Dokumente mitnimmt ==");
+            Console.WriteLine("\n== Real robocopy: what the profile backup takes from Documents ==");
             var besitzer = Path.Combine(root, "profilwechsel", "Besitzer");
             var doks = Path.Combine(besitzer, "Documents");
             void WriteFile(string rel, string inhalt, FileAttributes? attr = null)
@@ -2218,11 +2218,11 @@ internal static partial class Program
                    { UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true }))
             { mk2!.StandardOutput.ReadToEnd(); mk2.WaitForExit(); }
             var verweise = ProfileLinks.FindOutsideLinks(besitzer, ProfileExcludes.Build(besitzer), out _);
-            Console.WriteLine($"         Verknuepfungen nach draussen: {string.Join(" | ", verweise.Select(v => $"{Path.GetFileName(v.Path)} -> {v.Target}"))}");
-            Check("echte Junction nach draussen wird gemeldet, mit Ziel",
+            Console.WriteLine($"         links pointing outside: {string.Join(" | ", verweise.Select(v => $"{Path.GetFileName(v.Path)} -> {v.Target}"))}");
+            Check("real junction pointing outside is reported, with its target",
                 verweise.Count == 1 && verweise[0].Path.EndsWith("Spiele")
                 && string.Equals(verweise[0].Target.TrimEnd('\\'), draussen, StringComparison.OrdinalIgnoreCase));
-            Check("Junction \"Eigene Bilder\" (ins Profil) wird nicht gemeldet",
+            Check("junction \"Eigene Bilder\" (into the profile) is not reported",
                 !verweise.Any(v => v.Path.EndsWith("Eigene Bilder")));
 
             static int Robo(string quelle, string ziel, System.Collections.Generic.IEnumerable<string> schalter)
@@ -2240,7 +2240,7 @@ internal static partial class Program
             var altSchalter = new[] { "/MIR", "/ZB", "/SL", "/R:0", "/W:0", "/MT:32", "/XJ", "/XA:SH" };
             var sicherungAlt = Path.Combine(root, "profilwechsel", "Sicherung-alt");
             var sicherungNeu = Path.Combine(root, "profilwechsel", "Sicherung-neu");
-            Console.WriteLine($"         robocopy alt: {Robo(besitzer, sicherungAlt, altSchalter)}, neu: {Robo(besitzer, sicherungNeu, ProfileExcludes.BackupSwitches())}");
+            Console.WriteLine($"         robocopy old: {Robo(besitzer, sicherungAlt, altSchalter)}, new: {Robo(besitzer, sicherungNeu, ProfileExcludes.BackupSwitches())}");
 
             var faelle = new (string What, string Rel, bool Expected)[]
             {
@@ -2257,15 +2257,15 @@ internal static partial class Program
                 ("Registry NTUSER.DAT", "NTUSER.DAT", false),
                 ("Registry ntuser.dat.LOG1", "ntuser.dat.LOG1", false),
             };
-            Console.WriteLine("         gesichert?                                        alt    neu");
+            Console.WriteLine("         backed up?                                        old    new");
             foreach (var (was, rel, soll) in faelle)
             {
                 bool imAlten = File.Exists(Path.Combine(sicherungAlt, rel)), imNeuen = File.Exists(Path.Combine(sicherungNeu, rel));
-                Console.WriteLine($"         {was,-50}{(imAlten ? "ja" : "NEIN"),-7}{(imNeuen ? "ja" : "NEIN")}");
-                Check($"neue Schalter: {was} {(soll ? "wird" : "wird NICHT")} gesichert", imNeuen == soll);
+                Console.WriteLine($"         {was,-50}{(imAlten ? "yes" : "NO"),-7}{(imNeuen ? "yes" : "NO")}");
+                Check($"new switches: {was} {(soll ? "is" : "is NOT")} backed up", imNeuen == soll);
             }
 
-            Console.WriteLine("\n== echtes robocopy: Zurueckschreiben zu einem anderen Benutzer ==");
+            Console.WriteLine("\n== Real robocopy: writing back to a different user ==");
             // In the backup: a file with its own, non-inherited permissions (as the
             // backup medium may bring them), plus an NTUSER.DAT from an older backup.
             var probe = Path.Combine(sicherungNeu, @"Documents\Normal\a.txt");
@@ -2295,15 +2295,15 @@ internal static partial class Program
             }
             var rAlt = Rights(Path.Combine(anwenderAlt, @"Documents\Normal\a.txt"));
             var rNeu = Rights(Path.Combine(anwenderNeu, @"Documents\Normal\a.txt"));
-            Console.WriteLine($"         alt (/COPYALL): Vererbung aus = {rAlt.Protected}, eigene Regeln = {rAlt.Own}");
-            Console.WriteLine($"         neu (/COPY:DAT): Vererbung aus = {rNeu.Protected}, eigene Regeln = {rNeu.Own}");
-            Check("neue Schalter: Datei erbt die Rechte des Zielprofils (keine fremden Rechte)",
-                !rNeu.Protected && rNeu.Own == 0, $"geschuetzt={rNeu.Protected}, eigene={rNeu.Own}");
-            Check("neue Schalter: Inhalt kommt an",
+            Console.WriteLine($"         old (/COPYALL): inheritance off = {rAlt.Protected}, own rules = {rAlt.Own}");
+            Console.WriteLine($"         new (/COPY:DAT): inheritance off = {rNeu.Protected}, own rules = {rNeu.Own}");
+            Check("new switches: the file inherits the rights of the target profile (no foreign rights)",
+                !rNeu.Protected && rNeu.Own == 0, $"protected={rNeu.Protected}, own={rNeu.Own}");
+            Check("new switches: content arrives",
                 File.ReadAllText(Path.Combine(anwenderNeu, @"Documents\Angepasst\brief.docx")) == "b");
-            Check("neue Schalter: die Registry des Zielbenutzers bleibt unangetastet",
+            Check("new switches: the target user's registry stays untouched",
                 File.ReadAllText(Path.Combine(anwenderNeu, "NTUSER.DAT")) == "eigene Registry");
-            Console.WriteLine($"         (alt: NTUSER.DAT danach \"{File.ReadAllText(Path.Combine(anwenderAlt, "NTUSER.DAT"))}\")");
+            Console.WriteLine($"         (old: NTUSER.DAT afterwards \"{File.ReadAllText(Path.Combine(anwenderAlt, "NTUSER.DAT"))}\")");
         }
 
         // The services that had no tests of their own at first.
@@ -2330,27 +2330,27 @@ internal static partial class Program
         // test, because the desktop is briefly gone afterwards.
         if (OperatingSystem.IsWindows())
         {
-            Console.WriteLine("\n== Taskleiste echt: angeheftete Symbole lesen, Explorer neu starten ==");
+            Console.WriteLine("\n== Taskbar for real: read pinned icons, restart Explorer ==");
             var echtBand = new List<string>();
             using (var k = Microsoft.Win32.Registry.CurrentUser.OpenSubKey(Taskbar.TaskbandKey))
                 foreach (var name in k?.GetValueNames() ?? Array.Empty<string>())
                     if (DesignRegistry.Read(Microsoft.Win32.Registry.CurrentUser, Taskbar.TaskbandKey, name) is { } v)
                         echtBand.Add($"{name} ({v.Kind})");
             var echtPins = Taskbar.Shortcuts(Taskbar.PinFolder(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile)));
-            Console.WriteLine($"         Taskband: {(echtBand.Count == 0 ? "leer" : string.Join(", ", echtBand))}");
-            Console.WriteLine($"         angeheftet: {(echtPins.Count == 0 ? "nichts" : Taskbar.Names(echtPins))}");
+            Console.WriteLine($"         Taskband: {(echtBand.Count == 0 ? "empty" : string.Join(", ", echtBand))}");
+            Console.WriteLine($"         pinned: {(echtPins.Count == 0 ? "nothing" : Taskbar.Names(echtPins))}");
 
             if (!ExplorerRestart.TaskbarPresent())
             {
-                Console.WriteLine("         (keine Taskleiste auf diesem Laeufer - Neustart-Pruefung uebersprungen)");
+                Console.WriteLine("         (no taskbar on this runner - restart check skipped)");
             }
             else
             {
                 var uhrNeu = System.Diagnostics.Stopwatch.StartNew();
                 var (neuOk, vonSelbst) = ExplorerRestart.Restart(TimeSpan.FromSeconds(20)).GetAwaiter().GetResult();
-                Console.WriteLine($"         Neustart: {(neuOk ? "Taskleiste wieder da" : "Taskleiste NICHT wieder da")}, "
-                                  + $"{(vonSelbst ? "von Windows selbst" : "vom Tool gestartet")}, {uhrNeu.Elapsed.TotalSeconds:F1} s");
-                Check("echt: nach dem Neustart ist die Taskleiste wieder da", neuOk);
+                Console.WriteLine($"         restart: {(neuOk ? "taskbar back" : "taskbar NOT back")}, "
+                                  + $"{(vonSelbst ? "by Windows itself" : "started by the tool")}, {uhrNeu.Elapsed.TotalSeconds:F1} s");
+                Check("real: after the restart the taskbar is back", neuOk);
             }
         }
 
@@ -2360,7 +2360,7 @@ internal static partial class Program
         // At the very end, since the desktop changes several times.
         if (OperatingSystem.IsWindows()) WallpaperRealCheck(root);
 
-        Console.WriteLine($"\nErgebnis: {_passed} bestanden, {_failed} fehlgeschlagen.");
+        Console.WriteLine($"\nResult: {_passed} passed, {_failed} failed.");
         try { Directory.Delete(root, true); } catch { }
         return _failed == 0 ? 0 : 1;
     }
@@ -2376,11 +2376,11 @@ internal static partial class Program
     [System.Runtime.Versioning.SupportedOSPlatform("windows")]
     private static void WallpaperRealCheck(string root)
     {
-        Console.WriteLine("\n== Hintergrund echt: setzen, Explorer neu starten, Bildschirm pruefen ==");
+        Console.WriteLine("\n== Wallpaper for real: set it, restart Explorer, check the screen ==");
         WallpaperReal.WindowsVersion();
         if (!ExplorerRestart.TaskbarPresent())
         {
-            Console.WriteLine("         (keine Taskleiste auf diesem Laeufer - uebersprungen)");
+            Console.WriteLine("         (no taskbar on this runner - skipped)");
             return;
         }
         var hgNutzer = DesktopScreenshot.GetInteractiveUser();
@@ -2388,9 +2388,9 @@ internal static partial class Program
         var hgWurzel = hgHku ?? Microsoft.Win32.Registry.CurrentUser;
         bool hgEigen = UserWallpaper.IsProcessUser(hgNutzer?.Sid);
         var hgVorher = UserWallpaper.Read(hgWurzel);
-        Console.WriteLine($"         Zweig: {(hgHku is null ? "HKCU" : @"HKU\" + hgNutzer!.Sid)}, Tool laeuft als dieser Benutzer: {hgEigen}");
-        Console.WriteLine($"         vorher: Bild={hgVorher.Image ?? "-"}, Farbe={hgVorher.Color}, Typ={hgVorher.BackgroundType?.ToString() ?? "-"}, "
-                          + $"Stil={hgVorher.Style ?? "-"}, virtuelle Desktops mit eigenem Bild: {hgVorher.DesktopImages.Count}");
+        Console.WriteLine($"         hive: {(hgHku is null ? "HKCU" : @"HKU\" + hgNutzer!.Sid)}, tool runs as this user: {hgEigen}");
+        Console.WriteLine($"         before: image={hgVorher.Image ?? "-"}, color={hgVorher.Color}, type={hgVorher.BackgroundType?.ToString() ?? "-"}, "
+                          + $"style={hgVorher.Style ?? "-"}, virtual desktops with an image of their own: {hgVorher.DesktopImages.Count}");
 
         var hgOrdner = Path.Combine(root, "hintergrund-echt");
         Directory.CreateDirectory(hgOrdner);
@@ -2405,12 +2405,12 @@ internal static partial class Program
         void Restart(string wozu)
         {
             var (ok, _) = ExplorerRestart.Restart(TimeSpan.FromSeconds(25)).GetAwaiter().GetResult();
-            Console.WriteLine($"         Explorer neu gestartet ({wozu}): {(ok ? "ok" : "Taskleiste NICHT wieder da")}");
+            Console.WriteLine($"         Explorer restarted ({wozu}): {(ok ? "ok" : "taskbar NOT back")}");
         }
 
         WallpaperReal.State("Ausgangslage", hgWurzel, hgNutzer?.ProfilePath);
         WallpaperReal.LargeWindows("Ausgangslage");
-        Console.WriteLine($"         [Ausgangslage] meist: {WallpaperReal.MostCommon()}");
+        Console.WriteLine($"         [starting state] mostly: {WallpaperReal.MostCommon()}");
         var hgWeg = DesktopScreenshot.HideWindows();
         System.Threading.Thread.Sleep(1000);
         WallpaperReal.LargeWindows("Fenster beiseite");
@@ -2418,14 +2418,14 @@ internal static partial class Program
         {
             // 1. An image - as the tool sets it.
             var r1 = UserWallpaper.SetImage(hgWurzel, hgEigen, rotBild, strecken);
-            Console.WriteLine($"         Bild: eingetragen {r1.Registered}, angezeigt {r1.Displayed}, virtuelle Desktops {r1.VirtualDesktops}");
-            Check("echt: Bild beim angemeldeten Benutzer eingetragen", r1.Registered);
-            Check("echt: Windows zeigt das Bild sofort", r1.Displayed);
+            Console.WriteLine($"         image: registered {r1.Registered}, displayed {r1.Displayed}, virtual desktops {r1.VirtualDesktops}");
+            Check("real: image registered for the signed-in user", r1.Registered);
+            Check("real: Windows shows the image right away", r1.Displayed);
             var a1 = WallpaperReal.IsVisible(rot);
-            Check("echt: das Bild ist auf dem Bildschirm", a1 > 0.5, $"{a1:P0} rot");
+            Check("real: the image is on the screen", a1 > 0.5, $"{a1:P0} red");
             Restart("Bild");
             var a2 = WallpaperReal.IsVisible(rot);
-            Check("echt: nach dem Explorer-Neustart ist das Bild noch da", a2 > 0.5, $"{a2:P0} rot");
+            Check("real: after the Explorer restart the image is still there", a2 > 0.5, $"{a2:P0} red");
 
             // 2. Only in the registry - that is what the signed-in user has when the
             //    tool runs under ANOTHER account. An Explorer restart does not reload
@@ -2435,89 +2435,89 @@ internal static partial class Program
             Restart("nur eingetragen");
             System.Threading.Thread.Sleep(3000);
             var a3 = WallpaperReal.Share(rot);
-            Check("echt: ein Explorer-Neustart laesst den Hintergrund der Sitzung stehen", a3 > 0.5,
-                $"{a3:P0} rot, {WallpaperReal.Share(gruen):P0} gruen");
+            Check("real: an Explorer restart leaves the session's wallpaper in place", a3 > 0.5,
+                $"{a3:P0} red, {WallpaperReal.Share(gruen):P0} green");
 
             // For information: what sign-in would do (UpdatePerUserSystemParameters
             // reads the registry as at sign-in) - first with the old cache, then with
             // it discarded as for another account.
             WallpaperReal.AsAtSignIn();
-            Console.WriteLine($"         wie beim Anmelden, alter Zwischenspeicher: {WallpaperReal.Share(gruen):P0} gruen (Registry), {WallpaperReal.Share(rot):P0} rot (alt)");
+            Console.WriteLine($"         as at sign-in, old cache: {WallpaperReal.Share(gruen):P0} green (registry), {WallpaperReal.Share(rot):P0} red (old)");
             UserWallpaper.DiscardCache(hgWurzel, hgNutzer?.ProfilePath);
             WallpaperReal.AsAtSignIn();
-            Console.WriteLine($"         wie beim Anmelden, Zwischenspeicher verworfen: {WallpaperReal.Share(gruen):P0} gruen (Registry), {WallpaperReal.Share(rot):P0} rot (alt)");
+            Console.WriteLine($"         as at sign-in, cache discarded: {WallpaperReal.Share(gruen):P0} green (registry), {WallpaperReal.Share(rot):P0} red (old)");
 
             // 3. Solid color.
             var r4 = UserWallpaper.SetColor(hgWurzel, hgEigen, lila);
-            Console.WriteLine($"         Volltonfarbe: eingetragen {r4.Registered}, angezeigt {r4.Displayed}");
-            Check("echt: Volltonfarbe eingetragen", r4.Registered);
+            Console.WriteLine($"         solid color: registered {r4.Registered}, displayed {r4.Displayed}");
+            Check("real: solid color registered", r4.Registered);
             var a4 = WallpaperReal.IsVisible(lila);
-            Check("echt: die Volltonfarbe ist auf dem Bildschirm", a4 > 0.5, $"{a4:P0} lila");
-            Console.WriteLine($"         Design-Datei: {r4.Theme?.FilePath ?? "-"}, geaendert {r4.Theme?.Changed}, {r4.Theme?.Reason ?? "ok"}");
+            Check("real: the solid color is on the screen", a4 > 0.5, $"{a4:P0} purple");
+            Console.WriteLine($"         theme file: {r4.Theme?.FilePath ?? "-"}, changed {r4.Theme?.Changed}, {r4.Theme?.Reason ?? "ok"}");
             if (r4.Theme is { FilePath: { } themaDatei } && File.Exists(themaDatei)
                 && themaDatei.StartsWith(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), StringComparison.OrdinalIgnoreCase))
             {
                 var themaText = ThemeFile.ReadFile(themaDatei).Content;
-                Check("echt: Volltonfarbe steht auch in der Design-Datei (Custom.theme)",
+                Check("real: the solid color is in the theme file too (Custom.theme)",
                     ThemeFile.Read(themaText, ThemeFile.ColorsSection, "Background") == "107 105 214");
             }
             else
             {
-                Check("echt: Windows-Design ausserhalb des Profils bleibt unangetastet", r4.Theme is { Changed: false });
+                Check("real: a Windows theme outside the profile stays untouched", r4.Theme is { Changed: false });
             }
             var standLila = UserWallpaper.Read(hgWurzel);
             var k1 = UserWallpaper.Verify(standLila, German);
-            Check("echt: Kontrolle bestaetigt die gesetzte Volltonfarbe", k1 is null, k1);
+            Check("real: the check confirms the solid color that was set", k1 is null, k1);
             var desktopFoto = DesktopScreenshot.CaptureDesktopWindow();
-            Console.WriteLine($"         Desktop-Fenster (PrintWindow): {(desktopFoto is null ? "nicht abbildbar" : $"{DesktopScreenshot.ColorShare(desktopFoto, lila):P0} lila, meist {DesktopScreenshot.MostCommonColor(desktopFoto)}")}");
+            Console.WriteLine($"         desktop window (PrintWindow): {(desktopFoto is null ? "cannot be captured" : $"{DesktopScreenshot.ColorShare(desktopFoto, lila):P0} purple, mostly {DesktopScreenshot.MostCommonColor(desktopFoto)}")}");
 
             // Verify notices when the desktop shows something else, and Retry fixes it.
             UserWallpaper.SetColor(hgWurzel, hgEigen, tuerkis, hgNutzer?.ProfilePath);
             WallpaperReal.IsVisible(tuerkis);
             var k2 = UserWallpaper.Verify(standLila, German);
-            Console.WriteLine($"         Kontrolle bei falscher Farbe: {k2 ?? "(nichts bemerkt)"}");
-            Check("echt: Kontrolle bemerkt eine andere Farbe", k2 is not null);
-            Check("echt: Unterschied in der Registry wird benannt",
+            Console.WriteLine($"         check with a wrong color: {k2 ?? "(nothing noticed)"}");
+            Check("real: the check notices a different color", k2 is not null);
+            Check("real: the difference in the registry is named",
                 UserWallpaper.Difference(standLila, UserWallpaper.Read(hgWurzel), German)?.Contains("Farbe") == true);
             UserWallpaper.Retry(hgWurzel, hgEigen, standLila, hgNutzer?.ProfilePath);
             WallpaperReal.IsVisible(lila);
             var k3 = UserWallpaper.Verify(standLila, German);
-            Check("echt: erneut gesetzt - Kontrolle wieder zufrieden", k3 is null, k3);
+            Check("real: set again - the check is satisfied again", k3 is null, k3);
             var einfluesse = string.Join("; ", UserWallpaper.Influences(hgWurzel, true, German));
-            Console.WriteLine($"         Einfluesse: {(einfluesse.Length > 0 ? einfluesse : "keine")}");
+            Console.WriteLine($"         influences: {(einfluesse.Length > 0 ? einfluesse : "none")}");
             Restart("Volltonfarbe");
             var a5 = WallpaperReal.IsVisible(lila);
-            Check("echt: nach dem Explorer-Neustart ist die Volltonfarbe noch da", a5 > 0.5, $"{a5:P0} lila");
+            Check("real: after the Explorer restart the solid color is still there", a5 > 0.5, $"{a5:P0} purple");
 
             // 4. Only the registered color: the Explorer restart keeps the session's color.
             UserWallpaper.WriteColor(hgWurzel, tuerkis);
             Restart("Farbe nur eingetragen");
             System.Threading.Thread.Sleep(3000);
             var a6 = WallpaperReal.Share(lila);
-            Check("echt: auch die Volltonfarbe der Sitzung bleibt beim Explorer-Neustart stehen", a6 > 0.5,
-                $"{a6:P0} lila, {WallpaperReal.Share(tuerkis):P0} tuerkis");
+            Check("real: the session's solid color stays in place on an Explorer restart too", a6 > 0.5,
+                $"{a6:P0} purple, {WallpaperReal.Share(tuerkis):P0} turquoise");
             WallpaperReal.AsAtSignIn();
-            Console.WriteLine($"         wie beim Anmelden: {WallpaperReal.Share(tuerkis):P0} tuerkis (Registry), {WallpaperReal.Share(lila):P0} lila (Sitzung)");
+            Console.WriteLine($"         as at sign-in: {WallpaperReal.Share(tuerkis):P0} turquoise (registry), {WallpaperReal.Share(lila):P0} purple (session)");
 
             // 5. Sequence as at the user's (log of 2026-11-22): first the design values
             //    (the user's 33), then the solid color #6B69D6, then the Explorer
             //    restart for the taskbar. Starting point: an image.
-            Console.WriteLine("   -- Ablauf wie beim Anwender: Design-Werte, Volltonfarbe, Explorer-Neustart --");
+            Console.WriteLine("   -- sequence as for the user: design values, solid color, Explorer restart --");
             UserWallpaper.SetImage(hgWurzel, hgEigen, rotBild, strecken, hgNutzer?.ProfilePath);
             WallpaperReal.IsVisible(rot);
             var ue = DesignRegistry.Apply(hgWurzel, WallpaperReal.UserTheme(), hgEigen);
-            Console.WriteLine($"         Design-Werte: {ue.Applied.Count} gesetzt, {ue.MissingFile.Count} ohne Datei, {ue.NotWritable.Count} nicht schreibbar");
+            Console.WriteLine($"         design values: {ue.Applied.Count} set, {ue.MissingFile.Count} without a file, {ue.NotWritable.Count} not writable");
             var r5 = UserWallpaper.SetColor(hgWurzel, hgEigen, lila, hgNutzer?.ProfilePath);
-            Console.WriteLine($"         Volltonfarbe (Tool): eingetragen {r5.Registered}, angezeigt {r5.Displayed}");
+            Console.WriteLine($"         solid color (tool): registered {r5.Registered}, displayed {r5.Displayed}");
             WallpaperReal.ShareOverTime("Volltonfarbe (Tool)", lila, 1, 3, 6);
             Restart("wie beim Anwender");
             var v5 = WallpaperReal.ShareOverTime("nach dem Explorer-Neustart", lila, 1, 4, 8);
             WallpaperReal.State("danach", hgWurzel, hgNutzer?.ProfilePath);
-            Check("echt: Volltonfarbe nach Design-Werten und Explorer-Neustart noch da (Ablauf des Anwenders)", v5 > 0.5, $"{v5:P0} lila");
+            Check("real: solid color still there after design values and Explorer restart (the user's sequence)", v5 > 0.5, $"{v5:P0} purple");
 
             // 5b. Like 5, but every virtual desktop keeps an EMPTY wallpaper entry
             //     instead of none.
-            Console.WriteLine("   -- wie 5, virtuelle Desktops mit leerem Wallpaper-Eintrag --");
+            Console.WriteLine("   -- like 5, virtual desktops with an empty Wallpaper entry --");
             UserWallpaper.SetImage(hgWurzel, hgEigen, rotBild, strecken, hgNutzer?.ProfilePath);
             WallpaperReal.IsVisible(rot);
             UserWallpaper.SetColor(hgWurzel, hgEigen, lila, hgNutzer?.ProfilePath);
@@ -2537,7 +2537,7 @@ internal static partial class Program
             //     color, an image stays in the theme - Windows 11 read an empty one
             //     as Spotlight.
             var aktuellesDesign = UserWallpaper.ThemeFilePath(hgWurzel, hgNutzer?.ProfilePath);
-            Console.WriteLine($"   -- Windows wendet das Design an (aktuell: {aktuellesDesign ?? "-"}) --");
+            Console.WriteLine($"   -- Windows applies the theme (current: {aktuellesDesign ?? "-"}) --");
             if (aktuellesDesign is not null && File.Exists(aktuellesDesign) && hgNutzer?.ProfilePath is { } profilWd)
             {
                 var themesWd = Path.Combine(profilWd, @"AppData\Local\Microsoft\Windows\Themes");
@@ -2550,46 +2550,46 @@ internal static partial class Program
                     var r = WindowsDesign.ApplyAndWait(themesWd, inhalt, hgNutzer.Name, d => IsCurrent(d) && da(), IsCurrent,
                         TimeSpan.FromSeconds(20)).GetAwaiter().GetResult();
                     dateiWd = r.FilePath;
-                    Console.WriteLine($"         angewendet: {r.Started} {r.Error}, uebernommen: {r.Applied} nach {uhr.Elapsed.TotalSeconds:F1} s ({Path.GetFileName(r.FilePath)})");
+                    Console.WriteLine($"         applied: {r.Started} {r.Error}, taken over: {r.Applied} after {uhr.Elapsed.TotalSeconds:F1} s ({Path.GetFileName(r.FilePath)})");
                     return r.Applied;
                 }
 
                 var gruenFarbe = ((byte)16, (byte)124, (byte)16);
                 var vorlageWd = ThemeFile.ReadFile(aktuellesDesign).Content;
                 var themaFarbe = ThemeFile.ForRestore(vorlageWd, "DaSi-Pruefung", gruenFarbe, null, null, WallpaperReal.UserTheme());
-                Check("echt: Windows wendet das Design mit der Volltonfarbe an (Farbe in der Registry)",
+                Check("real: Windows applies the theme with the solid color (color in the registry)",
                     Apply(themaFarbe, 1, () => Wallpaper.ReadColor(UserWallpaper.Read(hgWurzel).Color) == gruenFarbe));
                 var rWd = UserWallpaper.SetColor(hgWurzel, hgEigen, gruenFarbe, hgNutzer.ProfilePath);
-                Console.WriteLine($"         danach Volltonfarbe direkt: eingetragen {rWd.Registered}, Explorer {(rWd.ExplorerError ?? "ok")}");
+                Console.WriteLine($"         then the solid color directly: registered {rWd.Registered}, Explorer {(rWd.ExplorerError ?? "ok")}");
                 WallpaperReal.State("Design + Farbe", hgWurzel, hgNutzer.ProfilePath);
                 var v1Wd = WallpaperReal.ShareOverTime("Design + Farbe", gruenFarbe, 1, 3);
-                Check("echt: Design + Farbe - der Desktop zeigt die Farbe (kein Blickpunkt)", v1Wd > 0.5, $"{v1Wd:P0}");
-                Check("echt: Design + Farbe - Blickpunkt bleibt aus", !UserWallpaper.Influences(hgWurzel, true, German).Any(e => e.Contains("Blickpunkt")));
-                Check("echt: Design + Farbe - das Design ist jetzt das aktuelle",
+                Check("real: theme + color - the desktop shows the color (no Spotlight)", v1Wd > 0.5, $"{v1Wd:P0}");
+                Check("real: theme + color - Spotlight stays off", !UserWallpaper.Influences(hgWurzel, true, German).Any(e => e.Contains("Blickpunkt")));
+                Check("real: theme + color - the theme is now the current one",
                     string.Equals(UserWallpaper.ThemeFilePath(hgWurzel, hgNutzer.ProfilePath), dateiWd, StringComparison.OrdinalIgnoreCase));
                 Restart("Design + Farbe");
                 var v2Wd = WallpaperReal.ShareOverTime("Design + Farbe, nach dem Explorer-Neustart", gruenFarbe, 1, 4);
-                Check("echt: Design + Farbe - nach dem Explorer-Neustart noch da", v2Wd > 0.5, $"{v2Wd:P0}");
+                Check("real: theme + color - still there after the Explorer restart", v2Wd > 0.5, $"{v2Wd:P0}");
 
                 var themaBild = ThemeFile.ForRestore(ThemeFile.ReadFile(dateiWd).Content, "DaSi-Pruefung", null, rotBild, strecken, Array.Empty<DesignEntry>());
                 var ersteDatei = dateiWd;
-                Check("echt: Windows wendet das Design mit dem Bild an (ist das aktuelle)", Apply(themaBild, 0, () => true));
-                Check("echt: zweites Anwenden unter neuem Namen, das fruehere DaSi-Design ist weg",
+                Check("real: Windows applies the theme with the image (it is the current one)", Apply(themaBild, 0, () => true));
+                Check("real: second apply under a new name, the earlier DaSi theme is gone",
                     dateiWd != ersteDatei && File.Exists(dateiWd) && !File.Exists(ersteDatei));
                 UserWallpaper.SetImage(hgWurzel, hgEigen, rotBild, strecken, hgNutzer.ProfilePath);
                 var v3Wd = WallpaperReal.ShareOverTime("Design + Bild", rot, 1, 3);
-                Check("echt: Design + Bild - der Desktop zeigt das Bild", v3Wd > 0.5, $"{v3Wd:P0}");
+                Check("real: theme + image - the desktop shows the image", v3Wd > 0.5, $"{v3Wd:P0}");
                 Restart("Design + Bild");
                 var v4Wd = WallpaperReal.ShareOverTime("Design + Bild, nach dem Explorer-Neustart", rot, 1, 4);
-                Check("echt: Design + Bild - nach dem Explorer-Neustart noch da", v4Wd > 0.5, $"{v4Wd:P0}");
+                Check("real: theme + image - still there after the Explorer restart", v4Wd > 0.5, $"{v4Wd:P0}");
             }
             else
             {
-                Console.WriteLine("         (keine Design-Datei - uebersprungen)");
+                Console.WriteLine("         (no theme file - skipped)");
             }
 
             // 6./7. The same through IDesktopWallpaper - the Settings app's interface.
-            Console.WriteLine($"   -- IDesktopWallpaper: {UserWallpaper.ExplorerApi.Snapshot() ?? "nicht erreichbar"} --");
+            Console.WriteLine($"   -- IDesktopWallpaper: {UserWallpaper.ExplorerApi.Snapshot() ?? "not reachable"} --");
             foreach (var abschalten in new[] { false, true })
             {
                 var was = abschalten ? "Farbe + Enable(false)" : "Farbe + SetWallpaper(\"\")";
@@ -2618,7 +2618,7 @@ internal static partial class Program
                 WallpaperReal.ShareOverTime("IDesktopWallpaper Bild, nach dem Explorer-Neustart", gruen, 1, 4, 8);
                 WallpaperReal.State("danach", hgWurzel, hgNutzer?.ProfilePath);
             }
-            catch (Exception ex) { Console.WriteLine($"         IDesktopWallpaper Bild: {ex.GetType().Name}: {ex.Message}"); }
+            catch (Exception ex) { Console.WriteLine($"         IDesktopWallpaper image: {ex.GetType().Name}: {ex.Message}"); }
         }
         finally
         {
@@ -2783,7 +2783,7 @@ internal static class WallpaperReal
             liste.Add($"{k} \"{n}\"{(versteckt != 0 ? " (verborgen)" : "")}");
             return true;
         }, IntPtr.Zero);
-        Console.WriteLine($"         [{wann}] grosse Fenster ({sw} x {sh}): {(liste.Count == 0 ? "keine" : string.Join(" | ", liste))}");
+        Console.WriteLine($"         [{wann}] large windows ({sw} x {sh}): {(liste.Count == 0 ? "none" : string.Join(" | ", liste))}");
     }
 
     [StructLayout(LayoutKind.Sequential)] private struct RECT { public int Left, Top, Right, Bottom; }
@@ -2897,7 +2897,7 @@ internal static class WallpaperReal
             var warten = TimeSpan.FromSeconds(s) - uhr.Elapsed;
             if (warten > TimeSpan.Zero) System.Threading.Thread.Sleep(warten);
             a = Share(f);
-            Console.WriteLine($"         {was}, nach {s} s: {a:P0} erwartete Farbe - meist {MostCommon()}");
+            Console.WriteLine($"         {was}, after {s} s: {a:P0} expected color - mostly {MostCommon()}");
         }
         return a;
     }
@@ -2907,17 +2907,17 @@ internal static class WallpaperReal
     {
         var s = UserWallpaper.Read(wurzel);
         var c = ColorReal.GetSysColor(1);
-        Console.WriteLine($"         [{wann}] Registry: Bild={s.Image ?? "-"}, Farbe={s.Color}, Typ={s.BackgroundType?.ToString() ?? "-"}, Stil={s.Style ?? "-"}; "
-                          + $"Sitzungsfarbe #{c & 0xFF:X2}{(c >> 8) & 0xFF:X2}{(c >> 16) & 0xFF:X2}");
+        Console.WriteLine($"         [{wann}] registry: image={s.Image ?? "-"}, color={s.Color}, type={s.BackgroundType?.ToString() ?? "-"}, style={s.Style ?? "-"}; "
+                          + $"session color #{c & 0xFF:X2}{(c >> 8) & 0xFF:X2}{(c >> 16) & 0xFF:X2}");
         try
         {
             var z = Wallpaper.Cache(profil);
             var fi = z is null ? null : new FileInfo(z);
             using var d = wurzel.OpenSubKey(UserWallpaper.DesktopKey);
-            Console.WriteLine($"         [{wann}] TranscodedWallpaper: {(fi is { Exists: true } ? $"{fi.Length} Bytes, {fi.LastWriteTime:HH:mm:ss}" : "fehlt")}, "
-                              + $"TranscodedImageCache: {(d?.GetValue("TranscodedImageCache") is byte[] tc ? $"{tc.Length} Bytes" : "fehlt")}");
+            Console.WriteLine($"         [{wann}] TranscodedWallpaper: {(fi is { Exists: true } ? $"{fi.Length} bytes, {fi.LastWriteTime:HH:mm:ss}" : "missing")}, "
+                              + $"TranscodedImageCache: {(d?.GetValue("TranscodedImageCache") is byte[] tc ? $"{tc.Length} bytes" : "missing")}");
         }
-        catch (Exception ex) { Console.WriteLine($"         [{wann}] Zwischenspeicher: {ex.Message}"); }
+        catch (Exception ex) { Console.WriteLine($"         [{wann}] cache: {ex.Message}"); }
         try
         {
             using var sp = wurzel.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\DesktopSpotlight\Settings");
@@ -2929,21 +2929,21 @@ internal static class WallpaperReal
                     .Where(z => z.StartsWith("Wallpaper=", StringComparison.OrdinalIgnoreCase)
                              || z.StartsWith("Background=", StringComparison.OrdinalIgnoreCase)
                              || z.StartsWith("MultimonBackgrounds", StringComparison.OrdinalIgnoreCase)));
-            Console.WriteLine($"         [{wann}] Blickpunkt EnabledState={sp?.GetValue("EnabledState")?.ToString() ?? "-"}; Design-Datei {design ?? "-"}: {auszug}");
+            Console.WriteLine($"         [{wann}] Spotlight EnabledState={sp?.GetValue("EnabledState")?.ToString() ?? "-"}; theme file {design ?? "-"}: {auszug}");
         }
-        catch (Exception ex) { Console.WriteLine($"         [{wann}] Blickpunkt/Design: {ex.Message}"); }
-        Console.WriteLine($"         [{wann}] IDesktopWallpaper: {UserWallpaper.ExplorerApi.Snapshot() ?? "nicht erreichbar"}");
+        catch (Exception ex) { Console.WriteLine($"         [{wann}] Spotlight/theme: {ex.Message}"); }
+        Console.WriteLine($"         [{wann}] IDesktopWallpaper: {UserWallpaper.ExplorerApi.Snapshot() ?? "not reachable"}");
         try
         {
             using var vd = wurzel.OpenSubKey(UserWallpaper.VirtualDesktopsKey);
             var namen = vd?.GetSubKeyNames() ?? Array.Empty<string>();
-            Console.WriteLine($"         [{wann}] virtuelle Desktops: {(namen.Length == 0 ? "keine" : string.Join(", ", namen.Select(n =>
+            Console.WriteLine($"         [{wann}] virtual desktops: {(namen.Length == 0 ? "none" : string.Join(", ", namen.Select(n =>
             {
                 using var d = vd!.OpenSubKey(n);
-                return d?.GetValue("Wallpaper") is string b ? $"Wallpaper=\"{b}\"" : "ohne Wallpaper";
+                return d?.GetValue("Wallpaper") is string b ? $"Wallpaper=\"{b}\"" : "without Wallpaper";
             })))}");
         }
-        catch (Exception ex) { Console.WriteLine($"         [{wann}] virtuelle Desktops: {ex.Message}"); }
+        catch (Exception ex) { Console.WriteLine($"         [{wann}] virtual desktops: {ex.Message}"); }
     }
 
     /// <summary>Waits up to 15 seconds until the color dominates - the desktop needs a moment after it is set.</summary>

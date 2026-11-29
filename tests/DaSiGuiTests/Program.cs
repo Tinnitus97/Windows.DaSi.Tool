@@ -73,7 +73,7 @@ internal static class Program
             Dispatcher.UIThread.Post(async () =>
             {
                 try { await RunAll(lifetime, root, server); }
-                catch (Exception ex) { Check("Pruefung lief ohne Ausnahme durch", false, ex.ToString()); }
+                catch (Exception ex) { Check("test ran through without an exception", false, ex.ToString()); }
                 finally { cts.Cancel(); }
             });
             Dispatcher.UIThread.MainLoop(cts.Token);
@@ -85,8 +85,8 @@ internal static class Program
             Environment.SetEnvironmentVariable("DASI_WINGET_FAKE", null);
             try { Directory.Delete(root, true); } catch { }
         }
-        Console.WriteLine($"\nErgebnis: {_passed} bestanden, {_failed} fehlgeschlagen.");
-        foreach (var f in Failures) Console.WriteLine("  fehlgeschlagen: " + f);
+        Console.WriteLine($"\nResult: {_passed} passed, {_failed} failed.");
+        foreach (var f in Failures) Console.WriteLine("  failed: " + f);
         ergebnis = _failed == 0 ? 0 : 1;
         return ergebnis;
     }
@@ -123,20 +123,20 @@ internal static class Program
 
     private static Button FindButton(Visual v, string beschriftung)
         => All<Button>(v).Where(b => b.IsEffectivelyVisible).FirstOrDefault(b => Text(b.Content) == beschriftung)
-           ?? throw new InvalidOperationException($"Knopf \"{beschriftung}\" nicht gefunden: "
+           ?? throw new InvalidOperationException($"button \"{beschriftung}\" not found: "
                                                   + string.Join(" | ", All<Button>(v).Select(b => Text(b.Content))));
 
     private static T Element<T>(Visual v, string beschriftung) where T : ContentControl
         => All<T>(v).FirstOrDefault(b => Text(b.Content) == beschriftung)
-           ?? throw new InvalidOperationException($"{typeof(T).Name} \"{beschriftung}\" nicht gefunden.");
+           ?? throw new InvalidOperationException($"{typeof(T).Name} \"{beschriftung}\" not found.");
 
     /// <summary>Clicks the middle of the control with the mouse - like a human.</summary>
     private static void Click(Control c)
     {
         Render();
-        var top = TopLevel.GetTopLevel(c) ?? throw new InvalidOperationException("kein Fenster");
+        var top = TopLevel.GetTopLevel(c) ?? throw new InvalidOperationException("no window");
         var p = c.TranslatePoint(new Point(c.Bounds.Width / 2, c.Bounds.Height / 2), top)
-                ?? throw new InvalidOperationException("Position unbekannt");
+                ?? throw new InvalidOperationException("position unknown");
         top.MouseMove(p);
         top.MouseDown(p, MouseButton.Left);
         top.MouseUp(p, MouseButton.Left);
@@ -147,7 +147,7 @@ internal static class Program
     {
         await WaitFor(() => owner.OwnedWindows.Count > 0, ms);
         Render();
-        return owner.OwnedWindows.LastOrDefault() ?? throw new TimeoutException("Kein Dialog erschienen.");
+        return owner.OwnedWindows.LastOrDefault() ?? throw new TimeoutException("No dialog appeared.");
     }
 
     private static string DialogText(Window d) => string.Join("\n", All<TextBlock>(d).Select(t => t.Text));
@@ -159,11 +159,11 @@ internal static class Program
         try { d = await Dialog(owner); }
         catch (TimeoutException)
         {
-            Check(pruefung ?? $"Dialog erscheint ({erwartet})", false, "kein Dialog");
+            Check(pruefung ?? $"dialog appears ({erwartet})", false, "no dialog");
             return "";
         }
         var text = d.Title + "\n" + DialogText(d);
-        if (erwartet is not null) Check(pruefung ?? $"Dialog: {erwartet}", text.Contains(erwartet), text);
+        if (erwartet is not null) Check(pruefung ?? $"dialog: {erwartet}", text.Contains(erwartet), text);
         Click(FindButton(d, antwort));
         await WaitFor(() => !owner.OwnedWindows.Contains(d));
         return text;
@@ -185,7 +185,7 @@ internal static class Program
 
     private static async Task RunAll(ClassicDesktopStyleApplicationLifetime life, string root, MiniHttp server)
     {
-        Console.WriteLine("== Start: Fenster, Titel, Begruessung ==");
+        Console.WriteLine("== Start: window, title, greeting ==");
         life.ShutdownMode = ShutdownMode.OnExplicitShutdown;
         var w = (MainWindow)life.MainWindow!;
         var vm = (MainWindowViewModel)w.DataContext!;
@@ -198,25 +198,25 @@ internal static class Program
         if (vm.IsLightTheme) vm.ToggleThemeCommand.Execute(null);
         w.Show();
         Render();
-        Check("Hauptfenster erscheint mit Versionsnummer", w.IsVisible && w.Title == vm.WindowTitle && vm.WindowTitle.StartsWith("Windows DaSi Tool "), w.Title);
-        Check("Begruessungstext im Protokoll", vm.LogText.Contains("Warte auf Eingabe"), vm.LogText);
+        Check("main window appears with the version number", w.IsVisible && w.Title == vm.WindowTitle && vm.WindowTitle.StartsWith("Windows DaSi Tool "), w.Title);
+        Check("greeting text in the log", vm.LogText.Contains("Warte auf Eingabe"), vm.LogText);
         var links = w.FindControl<ScrollViewer>("LeftScroll")!;
-        Check("linke Spalte ohne Rollbalken (1200 x 720)", links.Extent.Height <= links.Viewport.Height + 1, $"{links.Extent.Height} > {links.Viewport.Height}");
+        Check("left column without a scroll bar (1200 x 720)", links.Extent.Height <= links.Viewport.Height + 1, $"{links.Extent.Height} > {links.Viewport.Height}");
         var eigeneKnoepfe = All<Button>(w).Where(b => b.GetType() == typeof(Button) && b.TemplatedParent is null).ToList();
-        Check("alle Knoepfe haben einen Befehl", eigeneKnoepfe.Count >= 12 && eigeneKnoepfe.All(b => b.Command is not null),
+        Check("every button has a command", eigeneKnoepfe.Count >= 12 && eigeneKnoepfe.All(b => b.Command is not null),
             string.Join(", ", eigeneKnoepfe.Where(b => b.Command is null).Select(b => Text(b.Content))));
 
-        Console.WriteLine("\n== Update-Streifen (eigener Server) ==");
-        Check("neuere Version: Streifen erscheint", await WaitFor(() => vm.UpdateAvailable) && vm.UpdateBannerText.Contains("9.9.9"), vm.UpdateBannerText);
+        Console.WriteLine("\n== Update banner (own server) ==");
+        Check("newer version: banner appears", await WaitFor(() => vm.UpdateAvailable) && vm.UpdateBannerText.Contains("9.9.9"), vm.UpdateBannerText);
         Click(FindButton(w, "Was ist neu?"));
-        Check("'Was ist neu?' oeffnet die Seite aus update.json", oeffnen.LastOrDefault() == "https://example.test/notes", string.Join(", ", oeffnen));
+        Check("'Was ist neu?' opens the page from update.json", oeffnen.LastOrDefault() == "https://example.test/notes", string.Join(", ", oeffnen));
         Click(FindButton(w, "Jetzt aktualisieren"));
-        await Answer(w, "Nein", "Version 9.9.9 herunterladen", "Update: erst eine Rueckfrage");
-        Check("Update abgelehnt: nichts geladen", await WaitFor(() => vm.LogText.Contains("Abgebrochen.")) && !server.Requests.ContainsKey("neu.exe"), vm.LogText);
+        await Answer(w, "Nein", "Version 9.9.9 herunterladen", "update: a question first");
+        Check("update declined: nothing downloaded", await WaitFor(() => vm.LogText.Contains("Abgebrochen.")) && !server.Requests.ContainsKey("neu.exe"), vm.LogText);
         Click(FindButton(w, "Jetzt aktualisieren"));
         await Answer(w, "Ja", "herunterladen");
-        await Answer(w, "OK", "Prüfsumme stimmt nicht", "falsche Pruefsumme: Download wird abgelehnt");
-        Check("nach dem Fehlschlag bleibt das Programm bedienbar", await WaitFor(() => vm.UiEnabled) && w.IsVisible);
+        await Answer(w, "OK", "Prüfsumme stimmt nicht", "wrong checksum: download is rejected");
+        Check("after the failure the program stays usable", await WaitFor(() => vm.UiEnabled) && w.IsVisible);
 
         await LanguageAndTheme(w, vm);
         await PathsAndStorage(w, vm, root);
@@ -231,26 +231,26 @@ internal static class Program
 
     private static async Task LanguageAndTheme(MainWindow w, MainWindowViewModel vm)
     {
-        Console.WriteLine("\n== Sprache und Hell/Dunkel ==");
+        Console.WriteLine("\n== Language and light/dark ==");
         Click(FindButton(w, "Log leeren"));
-        Check("Protokoll geleert", await WaitFor(() => vm.LogText == ""), vm.LogText);
+        Check("log cleared", await WaitFor(() => vm.LogText == ""), vm.LogText);
         var sprache = All<ComboBox>(w).First(c => c.ItemsSource == vm.Languages);
         sprache.SelectedIndex = 1;
         Render();
-        Check("Englisch: Beschriftungen wechseln", All<Button>(w).Any(b => Text(b.Content) == "Start selected actions")
+        Check("English: labels change", All<Button>(w).Any(b => Text(b.Content) == "Start selected actions")
             && All<CheckBox>(w).Any(c => Text(c.Content) == "Windows user profile"));
-        Check("Englisch: Begruessung wechselt mit, solange nichts im Protokoll steht",
+        Check("English: the greeting changes too, as long as the log is empty",
             await WaitFor(() => vm.LogText.Contains("Waiting for input")), vm.LogText);
         sprache.SelectedIndex = 0;
         Render();
-        Check("zurueck auf Deutsch", !vm.IsEnglish && All<Button>(w).Any(b => Text(b.Content) == "Ausgewählte Aktionen starten"));
+        Check("back to German", !vm.IsEnglish && All<Button>(w).Any(b => Text(b.Content) == "Ausgewählte Aktionen starten"));
 
         var thema = All<Button>(w).First(b => Text(b.Content) is "☀" or "☽");
         var vorher = Application.Current!.RequestedThemeVariant;
         Click(thema);
-        Check("Hell/Dunkel umgeschaltet", Application.Current.RequestedThemeVariant != vorher && Text(thema.Content) == vm.ThemeIcon);
+        Check("light/dark switched", Application.Current.RequestedThemeVariant != vorher && Text(thema.Content) == vm.ThemeIcon);
         Click(thema);
-        Check("und wieder zurueck", Application.Current.RequestedThemeVariant == vorher);
+        Check("and back again", Application.Current.RequestedThemeVariant == vorher);
 
         // Every label exists in both languages.
         var props = typeof(MainWindowViewModel).GetProperties().Where(p => p.PropertyType == typeof(string) && p.GetIndexParameters().Length == 0).ToList();
@@ -262,32 +262,32 @@ internal static class Program
                                       && p.Name is not ("WindowTitle" or "SourcePath" or "BackupPath" or "LogText" or "ThemeIcon" or "UpdateBannerText"
                                                         or "TgPartScreenshot" or "TgPartDesign" or "ProgressText" or "StorageInfo"))
                           .Select(p => p.Name).ToList();
-        Check("jede Beschriftung ist uebersetzt", gleich.Count == 0, string.Join(", ", gleich));
+        Check("every label is translated", gleich.Count == 0, string.Join(", ", gleich));
 
         Click(FindButton(w, "Log: aus"));
-        await Answer(w, "OK", "Detailliertes Log ist aktiv", "ausfuehrliches Protokoll: Hinweis auf die Geschwindigkeit");
-        Check("ausfuehrliches Protokoll an", vm.DetailedLogging && vm.LoggingLabel == "Log: an" && vm.LogText.Contains("[HINWEIS]"));
+        await Answer(w, "OK", "Detailliertes Log ist aktiv", "detailed log: notice about the speed");
+        Check("detailed log on", vm.DetailedLogging && vm.LoggingLabel == "Log: an" && vm.LogText.Contains("[HINWEIS]"));
         Click(FindButton(w, "Log: an"));
-        Check("ausfuehrliches Protokoll wieder aus", !vm.DetailedLogging);
+        Check("detailed log off again", !vm.DetailedLogging);
         // The same in English: label, notice and log line.
         vm.IsEnglish = true;
         Click(FindButton(w, "Log: off"));
-        await Answer(w, "OK", "Detailed logging is on", "ausfuehrliches Protokoll auf Englisch: Hinweis");
-        Check("ausfuehrliches Protokoll auf Englisch: Beschriftung und [NOTE]-Zeile", vm.LoggingLabel == "Log: on" && vm.LogText.Contains("[NOTE] Detailed logging is on"));
+        await Answer(w, "OK", "Detailed logging is on", "detailed log in English: notice");
+        Check("detailed log in English: label and [NOTE] line", vm.LoggingLabel == "Log: on" && vm.LogText.Contains("[NOTE] Detailed logging is on"));
         Click(FindButton(w, "Log: on"));
         vm.IsEnglish = false;
 
         foreach (var s in new[] { 0, 1, 2, 3 })
         {
             vm.StorageStatus = s;
-            Check($"Ampelfarbe fuer Stufe {s}", vm.StorageBrush is Avalonia.Media.ISolidColorBrush);
+            Check($"traffic light color for level {s}", vm.StorageBrush is Avalonia.Media.ISolidColorBrush);
         }
         vm.StorageStatus = 0;
     }
 
     private static async Task PathsAndStorage(MainWindow w, MainWindowViewModel vm, string root)
     {
-        Console.WriteLine("\n== Pfade waehlen, eigener Ordner, Speicher ==");
+        Console.WriteLine("\n== Choosing paths, own folder, storage ==");
         var profil = Path.Combine(root, "Besitzer");
         WriteFile(Path.Combine(profil, "Documents", "brief.txt"), new string('b', 5000));
         WriteFile(Path.Combine(profil, "OneDrive", "Vertrag.docx"), "cloud");
@@ -298,46 +298,46 @@ internal static class Program
         // Without the hook: the real folder dialog - without a screen it returns nothing.
         var pfadKnoepfe = All<Button>(w).Where(b => Text(b.Content) == "…").ToList();
         Click(pfadKnoepfe[0]);
-        Check("Ordner-Dialog ohne Auswahl: Pfad bleibt leer", await WaitFor(() => !vm.SelectSourceCommand.IsRunning) && vm.SourcePath == "");
+        Check("folder dialog without a choice: path stays empty", await WaitFor(() => !vm.SelectSourceCommand.IsRunning) && vm.SourcePath == "");
 
         var titel = new List<string>();
         vm.FolderDialog = t => { titel.Add(t); return Task.FromResult<string?>(titel.Count == 1 ? profil : ziel); };
         Click(pfadKnoepfe[0]);
-        Check("Quelle gewaehlt", await WaitFor(() => vm.SourcePath == profil) && titel[0].Contains("Quell-Benutzerprofil"), vm.SourcePath);
+        Check("source chosen", await WaitFor(() => vm.SourcePath == profil) && titel[0].Contains("Quell-Benutzerprofil"), vm.SourcePath);
         Click(pfadKnoepfe[1]);
         if (SystemHelpers.IsNtfsDrive(ziel))
         {
             var heute = BackupTarget.Resolve(ziel, true, Environment.MachineName, DateTime.Now);
-            Check("Ziel gewaehlt: Feld zeigt gleich den eigenen Sicherungsordner", await WaitFor(() => vm.BackupPath == heute), vm.BackupPath);
-            Check("Tooltip nennt den Ordner", vm.OwnFolderTip.Contains(heute));
+            Check("target chosen: field shows the own backup folder right away", await WaitFor(() => vm.BackupPath == heute), vm.BackupPath);
+            Check("tooltip names the folder", vm.OwnFolderTip.Contains(heute));
             Click(FindButton(w, "Eigener Ordner: AN"));
-            Check("eigener Ordner aus: direkt ins Ziel", vm.BackupPath == ziel && vm.OwnFolderTip.Contains("direkt in das gewählte Ziel"));
+            Check("own folder off: directly into the target", vm.BackupPath == ziel && vm.OwnFolderTip.Contains("direkt in das gewählte Ziel"));
             Click(FindButton(w, "Eigener Ordner: AUS"));
-            Check("eigener Ordner wieder an", vm.BackupPath == heute);
+            Check("own folder on again", vm.BackupPath == heute);
         }
         else
         {
-            await Answer(w, "OK", "NICHT mit NTFS formatiert", "Ziel ohne NTFS: abgelehnt");
+            await Answer(w, "OK", "NICHT mit NTFS formatiert", "target without NTFS: rejected");
             vm.BackupPath = ziel;
         }
 
         // Check storage: by hand (with a notice window only when tight/red) and automatically.
         vm.SelUser = true;
         Click(FindButton(w, "Speicher prüfen"));
-        Check("Speicher: Datenmenge berechnet", await WaitFor(() => !vm.StorageChecking && vm.StorageInfo.Contains("Datenmenge")), vm.StorageInfo);
-        Check("Speicher: reicht (gruen)", vm.StorageStatus == 1, vm.StorageStatus.ToString());
+        Check("storage: data size calculated", await WaitFor(() => !vm.StorageChecking && vm.StorageInfo.Contains("Datenmenge")), vm.StorageInfo);
+        Check("storage: enough (green)", vm.StorageStatus == 1, vm.StorageStatus.ToString());
         Click(FindButton(w, "Auto-Berechnung: AN"));
-        Check("Auto-Berechnung aus", !vm.AutoStorageCheck && vm.AutoStorageLabel == "Auto-Berechnung: AUS");
+        Check("auto calculation off", !vm.AutoStorageCheck && vm.AutoStorageLabel == "Auto-Berechnung: AUS");
         Click(FindButton(w, "Auto-Berechnung: AUS"));
         vm.SelUserAppData = true;
         vm.SelUserCloud = true;
         vm.SelFirefox = true;
-        Check("Auto-Berechnung nach Auswahl", await WaitFor(() => !vm.StorageChecking && vm.StorageInfo.Contains("Datenmenge")), vm.StorageInfo);
+        Check("auto calculation after a selection", await WaitFor(() => !vm.StorageChecking && vm.StorageInfo.Contains("Datenmenge")), vm.StorageInfo);
         vm.SelUser = false;
         vm.SelFirefox = false;
         await WaitFor(() => !vm.StorageChecking);
         Click(FindButton(w, "Speicher prüfen"));
-        Check("Speicher ohne Profil: AppData und Cloud einzeln", await WaitFor(() => !vm.StorageChecking && vm.StorageInfo.Contains("Datenmenge")), vm.StorageInfo);
+        Check("storage without a profile: AppData and cloud individually", await WaitFor(() => !vm.StorageChecking && vm.StorageInfo.Contains("Datenmenge")), vm.StorageInfo);
         vm.SelUserAppData = vm.SelUserCloud = false;
 
         // Quick selection: a profile from it sets the path.
@@ -345,21 +345,21 @@ internal static class Program
         {
             var schnell = All<ComboBox>(w).First(c => c.ItemsSource == vm.UserProfiles);
             schnell.SelectedIndex = 0;
-            Check("Schnellauswahl setzt das Profil", vm.SourcePath == vm.UserProfiles[0]);
+            Check("quick select sets the profile", vm.SourcePath == vm.UserProfiles[0]);
             vm.SourcePath = vm.UserProfiles[0];
-            Check("Pfad aus der Liste: Schnellauswahl folgt", vm.SelectedProfile == vm.UserProfiles[0]);
+            Check("path from the list: quick select follows", vm.SelectedProfile == vm.UserProfiles[0]);
         }
 
         Click(FindButton(w, "Pfade leeren"));
-        Check("Pfade geleert", vm.SourcePath == "" && vm.BackupPath == "" && vm.LogText.Contains("Pfade wurden geleert"));
+        Check("paths cleared", vm.SourcePath == "" && vm.BackupPath == "" && vm.LogText.Contains("Pfade wurden geleert"));
         Click(FindButton(w, "Speicher prüfen"));
-        Check("Speicher ohne Ziel: Hinweis", await WaitFor(() => vm.StorageInfo.Contains("Bitte zuerst ein Backup-Ziel")), vm.StorageInfo);
+        Check("storage without a target: notice", await WaitFor(() => vm.StorageInfo.Contains("Bitte zuerst ein Backup-Ziel")), vm.StorageInfo);
         vm.FolderDialog = null;
     }
 
     private static async Task ModeSwitch(MainWindow w, MainWindowViewModel vm, string root)
     {
-        Console.WriteLine("\n== Sichern / Wiederherstellen: Beschriftungen und gesperrte Kacheln ==");
+        Console.WriteLine("\n== Backup / restore: labels and locked tiles ==");
         // A backup that contains only a Firefox profile and a desktop picture.
         var sicherung = Path.Combine(root, "NurFirefox");
         WriteFile(Path.Combine(sicherung, "Firefox-Profil", "profiles.ini"), "[Profile0]");
@@ -368,67 +368,67 @@ internal static class Program
         vm.BackupPath = sicherung;
 
         Click(Element<RadioButton>(w, "Wiederherstellen"));
-        Check("Modus Wiederherstellen", vm.IsRestoreMode && !vm.IsBackupMode);
-        Check("Beschriftungen folgen dem Modus", vm.TgWinget == "Programme installieren (Winget)" && vm.TgDesignDesktop == "Design & Desktop wiederherstellen"
+        Check("restore mode", vm.IsRestoreMode && !vm.IsBackupMode);
+        Check("labels follow the mode", vm.TgWinget == "Programme installieren (Winget)" && vm.TgDesignDesktop == "Design & Desktop wiederherstellen"
             && vm.TgDrive.EndsWith("wiederherstellen")
             && vm.TgUserAppData == "AppData wiederherstellen" && All<CheckBox>(w).Any(c => Text(c.Content) == "WLAN Profile importieren"));
-        Check("eigener Ordner wirkt beim Wiederherstellen nicht", !vm.OwnFolderToggleEnabled && !FindButton(w, "Eigener Ordner: AN").IsEffectivelyEnabled);
+        Check("own folder has no effect when restoring", !vm.OwnFolderToggleEnabled && !FindButton(w, "Eigener Ordner: AN").IsEffectivelyEnabled);
         var chrome = Element<CheckBox>(w, "Chrome-Profil");
-        Check("nicht in der Sicherung: Kachel gesperrt, Grund im Tooltip", !chrome.IsEffectivelyEnabled && (vm.TipChrome ?? "").Length > 0, vm.TipChrome);
-        Check("in der Sicherung: Kachel frei", Element<CheckBox>(w, "Firefox-Profil").IsEffectivelyEnabled);
-        Check("Kachel aus: kein Teil angehakt", vm.EnDesignDesktop && !vm.SelDesignDesktop && !vm.PartScreenshot && !vm.PartIcons && !vm.PartDesign,
+        Check("not in the backup: tile locked, reason in the tooltip", !chrome.IsEffectivelyEnabled && (vm.TipChrome ?? "").Length > 0, vm.TipChrome);
+        Check("in the backup: tile enabled", Element<CheckBox>(w, "Firefox-Profil").IsEffectivelyEnabled);
+        Check("tile off: no part ticked", vm.EnDesignDesktop && !vm.SelDesignDesktop && !vm.PartScreenshot && !vm.PartIcons && !vm.PartDesign,
             $"{vm.PartDesign} {vm.PartIcons} {vm.PartScreenshot}");
-        Check("nur ein Foto gesichert: Screenshot bedienbar, Symbole und Design gesperrt",
+        Check("only a screenshot backed up: screenshot usable, icons and design locked",
             vm.EnPartScreenshot && Element<CheckBox>(w, "Screenshot").IsEffectivelyEnabled && !vm.EnPartIcons && !vm.EnPartDesign
             && vm.TipPartIcons.Contains("weder Symbolpositionen"), vm.TipPartIcons);
         Click(Element<CheckBox>(w, "Design & Desktop wiederherstellen"));
-        Check("Kachel angehakt: Vorgabe - nur der Screenshot (mehr ist nicht gesichert)",
+        Check("tile ticked: default - only the screenshot (nothing more is backed up)",
             vm.SelDesignDesktop && vm.PartScreenshot && !vm.PartIcons && !vm.PartDesign, $"{vm.PartDesign} {vm.PartIcons} {vm.PartScreenshot}");
         Click(Element<CheckBox>(w, "Screenshot"));
-        Check("letzten Teil abgehakt: Kachel ab", !vm.PartScreenshot && !vm.SelDesignDesktop);
+        Check("last part unticked: tile off", !vm.PartScreenshot && !vm.SelDesignDesktop);
         Click(Element<CheckBox>(w, "Screenshot"));
-        Check("Teil angehakt: Kachel automatisch mit", vm.PartScreenshot && vm.SelDesignDesktop);
-        Check("Tooltip Screenshot beim Wiederherstellen", vm.TipPartScreenshot.Contains("Öffnet das Foto"));
-        Check("Design nicht in der Sicherung: Grund statt Inhaltsangabe", !vm.EnPartDesign && !(vm.TipPartDesign ?? "").Contains("Mauszeiger"), vm.TipPartDesign);
-        Check("Ordner unter C:\\ nicht in der Sicherung: gesperrt, mit Grund", !vm.EnDrive && (vm.TipDrive ?? "").Contains("keine Ordner von"), vm.TipDrive);
+        Check("part ticked: tile ticked automatically", vm.PartScreenshot && vm.SelDesignDesktop);
+        Check("screenshot tooltip when restoring", vm.TipPartScreenshot.Contains("Öffnet das Foto"));
+        Check("design not in the backup: reason instead of a summary of the contents", !vm.EnPartDesign && !(vm.TipPartDesign ?? "").Contains("Mauszeiger"), vm.TipPartDesign);
+        Check("folders under C:\\ not in the backup: locked, with a reason", !vm.EnDrive && (vm.TipDrive ?? "").Contains("keine Ordner von"), vm.TipDrive);
         Click(Element<CheckBox>(w, "Firefox-Profil"));
-        Check("freie Kachel laesst sich anhaken", vm.SelFirefox);
+        Check("enabled tile can be ticked", vm.SelFirefox);
         vm.SelFirefox = false;
 
         Click(Element<RadioButton>(w, "Sichern"));
-        Check("zurueck zum Sichern", !vm.IsRestoreMode && vm.TgWinget == "Programme exportieren (Winget)" && vm.TipPartScreenshot.Contains("Fotografiert")
+        Check("back to backup", !vm.IsRestoreMode && vm.TgWinget == "Programme exportieren (Winget)" && vm.TipPartScreenshot.Contains("Fotografiert")
             && vm.TgDesignDesktop == "Design & Desktop sichern" && vm.TgDrive.EndsWith("sichern"));
-        Check("Sichern: Design und Symbole vorgewaehlt, Screenshot nicht", vm.PartDesign && vm.PartIcons && !vm.PartScreenshot);
-        Check("Design nennt auch frei, was dazugehoert", vm.EnPartDesign && (vm.TipPartDesign ?? "").Contains("Mauszeiger") && vm.TipPartIcons.Contains("Merkt sich")
+        Check("backup: design and icons preselected, screenshot not", vm.PartDesign && vm.PartIcons && !vm.PartScreenshot);
+        Check("design also says what belongs to it when enabled", vm.EnPartDesign && (vm.TipPartDesign ?? "").Contains("Mauszeiger") && vm.TipPartIcons.Contains("Merkt sich")
             && (vm.TipDesignDesktop ?? "").Contains("Taskleisten-Symbole"), vm.TipPartDesign);
         Click(Element<CheckBox>(w, "Screenshot"));
-        Check("Symbole und Screenshot zusammen moeglich", vm.PartIcons && vm.PartScreenshot);
+        Check("icons and screenshot possible together", vm.PartIcons && vm.PartScreenshot);
         Click(Element<CheckBox>(w, "Symbole + Taskleiste"));
         Click(Element<CheckBox>(w, "Design"));
-        Check("Teile einzeln abwaehlbar", !vm.PartIcons && !vm.PartDesign && vm.PartScreenshot);
+        Check("parts can be unticked one by one", !vm.PartIcons && !vm.PartDesign && vm.PartScreenshot);
         Click(Element<CheckBox>(w, "Design & Desktop sichern"));
-        Check("Kachel ab: alle Teile ab, aber bedienbar", !vm.SelDesignDesktop && !vm.PartScreenshot && !vm.PartDesign && !vm.PartIcons && vm.EnPartIcons);
+        Check("tile off: all parts off, but usable", !vm.SelDesignDesktop && !vm.PartScreenshot && !vm.PartDesign && !vm.PartIcons && vm.EnPartIcons);
         Click(Element<CheckBox>(w, "Symbole + Taskleiste"));
-        Check("nur Symbole angehakt: Kachel automatisch mit, sonst nichts", vm.SelDesignDesktop && vm.PartIcons && !vm.PartDesign && !vm.PartScreenshot);
+        Check("only icons ticked: tile ticked automatically, nothing else", vm.SelDesignDesktop && vm.PartIcons && !vm.PartDesign && !vm.PartScreenshot);
         Click(Element<CheckBox>(w, "Design"));
-        Check("Design dazu: Kachel bleibt an", vm.SelDesignDesktop && vm.PartDesign && vm.PartIcons);
+        Check("design added: tile stays on", vm.SelDesignDesktop && vm.PartDesign && vm.PartIcons);
         Click(Element<CheckBox>(w, "Design & Desktop sichern"));
         Click(Element<CheckBox>(w, "Design & Desktop sichern"));
-        Check("Kachel ab und wieder an: Vorgabe Design und Symbole", vm.SelDesignDesktop && vm.PartDesign && vm.PartIcons && !vm.PartScreenshot);
+        Check("tile off and on again: default design and icons", vm.SelDesignDesktop && vm.PartDesign && vm.PartIcons && !vm.PartScreenshot);
         vm.SelDesignDesktop = false;
-        Check("Ordner unter C:\\: Tooltip sagt, was beim Start kommt", (vm.TipDrive ?? "").Contains("Liste") || !vm.EnDrive, vm.TipDrive);
+        Check("folders under C:\\: tooltip says what comes at the start", (vm.TipDrive ?? "").Contains("Liste") || !vm.EnDrive, vm.TipDrive);
         vm.IsBackupMode = true;
-        Check("IsBackupMode setzen aendert nichts am Sichern", !vm.IsRestoreMode);
+        Check("setting IsBackupMode changes nothing about backing up", !vm.IsRestoreMode);
 
         // Every selection on and off once - each one triggers the size calculation.
         var auswahl = typeof(MainWindowViewModel).GetProperties().Where(p => p.Name.StartsWith("Sel") && p.PropertyType == typeof(bool)).ToList();
         foreach (var p in auswahl) { p.SetValue(vm, true); p.SetValue(vm, false); }
-        Check("jede Kachel laesst sich an- und abwaehlen", auswahl.Count >= 14 && auswahl.All(p => (bool)p.GetValue(vm)! == false), auswahl.Count.ToString());
+        Check("every tile can be ticked and unticked", auswahl.Count >= 14 && auswahl.All(p => (bool)p.GetValue(vm)! == false), auswahl.Count.ToString());
     }
 
     private static async Task Queue(MainWindow w, MainWindowViewModel vm, string root)
     {
-        Console.WriteLine("\n== Starten: Rueckfragen und Warteschlange ==");
+        Console.WriteLine("\n== Starting: questions and queue ==");
         var start = FindButton(w, "Ausgewählte Aktionen starten");
         var profil = Path.Combine(root, "Besitzer");
         foreach (var p in typeof(MainWindowViewModel).GetProperties().Where(p => p.Name.StartsWith("Sel") && p.PropertyType == typeof(bool)))
@@ -437,15 +437,15 @@ internal static class Program
         vm.BackupPath = "";
 
         Click(start);
-        await Answer(w, "OK", "mindestens eine Aktion", "ohne Auswahl: Hinweis");
+        await Answer(w, "OK", "mindestens eine Aktion", "without a selection: notice");
         vm.SelUser = true;
         Click(start);
-        await Answer(w, "OK", "Quell- und Zielverzeichnis", "ohne Pfade: Hinweis");
+        await Answer(w, "OK", "Quell- und Zielverzeichnis", "without paths: notice");
         vm.SourcePath = Path.Combine(root, "GibtEsNicht");
         vm.BackupPath = Path.Combine(root, "Ziel");
         vm.SelUser = true;
         Click(start);
-        await Answer(w, "OK", "gibt es nicht", "Profil fehlt: Hinweis");
+        await Answer(w, "OK", "gibt es nicht", "profile missing: notice");
 
         // Cloud: confirmation prompt, declined.
         vm.SourcePath = profil;
@@ -454,8 +454,8 @@ internal static class Program
         vm.SelUser = true;
         vm.SelUserCloud = true;
         Click(start);
-        await Answer(w, "Nein", "Erkannte Cloud-Anbieter: OneDrive", "Cloud: Rueckfrage nennt den Anbieter");
-        Check("Cloud abgelehnt: nichts gestartet", await Finished(vm) && vm.LogText.Contains("Cloud-Ordner wurden nicht bestätigt") && !Directory.Exists(ziel));
+        await Answer(w, "Nein", "Erkannte Cloud-Anbieter: OneDrive", "cloud: question names the provider");
+        Check("cloud declined: nothing started", await Finished(vm) && vm.LogText.Contains("Cloud-Ordner wurden nicht bestätigt") && !Directory.Exists(ziel));
 
         // Now for real: profile with cloud, desktop picture, design - the folder is created.
         vm.SelUserCloud = true;
@@ -468,17 +468,17 @@ internal static class Program
         vm.PartScreenshot = true;
         Click(start);
         await Answer(w, "Ja", "Erkannte Cloud-Anbieter");
-        Check("Lauf beendet", await Finished(vm), vm.LogText);
-        Check("Sicherungsordner angelegt und gemeldet", Directory.Exists(ziel) && vm.LogText.Contains("Sicherungsordner angelegt"), vm.LogText);
-        Check("Profil samt Cloud gesichert", !OperatingSystem.IsWindows() || File.Exists(Path.Combine(ziel, "Benutzerprofil", "OneDrive", "Vertrag.docx")));
-        Check("Bilanz im Protokoll", vm.LogText.Contains("[BILANZ]") && vm.LogText.Contains("Alle ausgewählten Aktionen abgeschlossen"), vm.LogText);
+        Check("run finished", await Finished(vm), vm.LogText);
+        Check("backup folder created and reported", Directory.Exists(ziel) && vm.LogText.Contains("Sicherungsordner angelegt"), vm.LogText);
+        Check("profile backed up together with the cloud", !OperatingSystem.IsWindows() || File.Exists(Path.Combine(ziel, "Benutzerprofil", "OneDrive", "Vertrag.docx")));
+        Check("summary in the log", vm.LogText.Contains("[BILANZ]") && vm.LogText.Contains("Alle ausgewählten Aktionen abgeschlossen"), vm.LogText);
         var bericht = Directory.GetFiles(ziel, "Sicherung-Protokoll_*.txt").FirstOrDefault();
-        Check("Protokolldatei im Ziel, jede Aktion mit Ergebnis", bericht is not null && File.ReadAllText(bericht).Contains("Windows Benutzerprofil")
+        Check("report file in the target, every action with its result", bericht is not null && File.ReadAllText(bericht).Contains("Windows Benutzerprofil")
             && File.ReadAllText(bericht).Contains("Desktop-Screenshot"), bericht);
         var berichtText = bericht is null ? "" : File.ReadAllText(bericht);
-        Check("Protokolldatei: auch der ganze Ablauf, mit Bilanz", berichtText.Contains("Ablauf" + Environment.NewLine + "=====")
+        Check("report file: also the whole run, with the summary", berichtText.Contains("Ablauf" + Environment.NewLine + "=====")
             && berichtText.Contains("--- Führe Aktion Backup-User aus ---") && berichtText.Contains("[BILANZ]"), berichtText);
-        Check("Oberflaeche nach dem Lauf wieder frei", vm.UiEnabled && !vm.IsActionRunning && !vm.ProgressVisible);
+        Check("UI enabled again after the run", vm.UiEnabled && !vm.IsActionRunning && !vm.ProgressVisible);
 
         // Into an existing backup of another computer: confirmation prompt.
         var fremd = Path.Combine(root, "Ziel", "DASI_ANDERER-PC_01_01_2026");
@@ -488,11 +488,11 @@ internal static class Program
         vm.BackupPath = fremd;
         vm.SelUser = true;
         Click(start);
-        await Answer(w, "Nein", "ANDERER-PC", "fremde Sicherung: Rueckfrage");
-        Check("fremde Sicherung abgelehnt", await Finished(vm) && vm.LogText.Contains("bitte ein anderes Ziel"));
+        await Answer(w, "Nein", "ANDERER-PC", "other computer's backup: question");
+        Check("other computer's backup declined", await Finished(vm) && vm.LogText.Contains("bitte ein anderes Ziel"));
         Click(start);
         await Answer(w, "Ja", "ANDERER-PC");
-        Check("fremde Sicherung bestaetigt: wird aktualisiert", await Finished(vm) && vm.LogText.Contains("Vorhandene Sicherung wird aktualisiert"));
+        Check("other computer's backup confirmed: is updated", await Finished(vm) && vm.LogText.Contains("Vorhandene Sicherung wird aktualisiert"));
 
         if (OperatingSystem.IsWindows())
         {
@@ -500,7 +500,7 @@ internal static class Program
             var frei = "QRSTUVWXYZ".Select(c => c + @":\").First(l => !DriveInfo.GetDrives().Any(d => string.Equals(d.Name, l, StringComparison.OrdinalIgnoreCase)));
             vm.BackupPath = frei + "Sicherung";
             Click(start);
-            await Answer(w, "OK", "konnte nicht angelegt werden", "Ziel nicht anlegbar: Hinweis");
+            await Answer(w, "OK", "konnte nicht angelegt werden", "target cannot be created: notice");
         }
 
         // Restore: missing backup, AppData prompt, then for real.
@@ -508,7 +508,7 @@ internal static class Program
         vm.BackupPath = Path.Combine(root, "GibtEsNicht");
         vm.SelUser = true;
         Click(start);
-        await Answer(w, "OK", "Den Sicherungsordner", "Sicherung fehlt: Hinweis");
+        await Answer(w, "OK", "Den Sicherungsordner", "backup missing: notice");
         var anwender = Path.Combine(root, "Anwender");
         Directory.CreateDirectory(anwender);
         vm.SourcePath = anwender;
@@ -518,20 +518,20 @@ internal static class Program
         vm.SelUserCloud = true;
         Click(start);
         await Answer(w, "Ja", OperatingSystem.IsWindows() ? "Cloud-Anbieter in der Sicherung: OneDrive" : "Cloud-Anbieter in der Sicherung",
-                        "Wiederherstellen: Cloud-Rueckfrage nennt, was in der Sicherung liegt");
-        await Answer(w, "Nein", "AppData wird zurückgeschrieben", "AppData zurueck: Warnung");
-        Check("AppData abgelehnt: nichts gestartet", await Finished(vm) && vm.LogText.Contains("AppData-Wiederherstellung wurde nicht bestätigt"));
+                        "restore: cloud question names what is in the backup");
+        await Answer(w, "Nein", "AppData wird zurückgeschrieben", "AppData restore: warning");
+        Check("AppData declined: nothing started", await Finished(vm) && vm.LogText.Contains("AppData-Wiederherstellung wurde nicht bestätigt"));
         vm.SelUser = true;
         vm.SelDesignDesktop = true;
-        Check("Wiederherstellen: Foto vorgewaehlt, wenn eins da ist; Symbole nicht (keine in der Sicherung)",
+        Check("restore: screenshot preselected if there is one; icons not (none in the backup)",
             vm.PartScreenshot == AppCatalog.HasDesktopScreenshot(ziel) && !vm.PartIcons, $"{vm.PartIcons} {vm.PartScreenshot}");
         Click(start);
         await Answer(w, "Ja", "Cloud-Anbieter");
         await Answer(w, "Ja", "AppData");
-        Check("Wiederherstellung beendet", await Finished(vm), vm.LogText);
-        Check("Profil zurueck, Cloud daneben", !OperatingSystem.IsWindows() || File.Exists(Path.Combine(anwender, "Documents", "brief.txt"))
+        Check("restore finished", await Finished(vm), vm.LogText);
+        Check("profile restored, cloud next to it", !OperatingSystem.IsWindows() || File.Exists(Path.Combine(anwender, "Documents", "brief.txt"))
             && Directory.Exists(Path.Combine(anwender, "OneDrive_wiederhergestellt")), vm.LogText);
-        Check("Protokolldatei der Wiederherstellung", Directory.GetFiles(ziel, "Wiederherstellung-Protokoll_*.txt").Length == 1);
+        Check("report file of the restore", Directory.GetFiles(ziel, "Wiederherstellung-Protokoll_*.txt").Length == 1);
 
         // Without the profile: AppData and cloud on their own - in both directions.
         vm.SelUser = false;
@@ -540,7 +540,7 @@ internal static class Program
         vm.SelUserCloud = false;
         Click(start);
         await Answer(w, "Ja", "AppData");
-        Check("nur AppData zurueck", await Finished(vm) && vm.LogText.Contains("Restore-AppData"), vm.LogText);
+        Check("only AppData restored", await Finished(vm) && vm.LogText.Contains("Restore-AppData"), vm.LogText);
         Click(Element<RadioButton>(w, "Sichern"));
         vm.SourcePath = profil;
         vm.BackupPath = Path.Combine(root, "Ziel", "Teile");
@@ -548,17 +548,17 @@ internal static class Program
         vm.SelUserCloud = true;
         Click(start);
         await Answer(w, "Ja", "Cloud");
-        Check("nur AppData und Cloud gesichert", await Finished(vm) && vm.LogText.Contains("Backup-AppData") && vm.LogText.Contains("Backup-Cloud"), vm.LogText);
+        Check("only AppData and cloud backed up", await Finished(vm) && vm.LogText.Contains("Backup-AppData") && vm.LogText.Contains("Backup-Cloud"), vm.LogText);
         vm.SelUserAppData = vm.SelUserCloud = false;
     }
 
     private static async Task WingetInUi(MainWindow w, MainWindowViewModel vm, string root)
     {
-        Console.WriteLine("\n== winget in der Oberflaeche (Attrappe) ==");
+        Console.WriteLine("\n== winget in the UI (fake) ==");
         var attrappe = Fakes.WingetFake();
         if (attrappe is null || !OperatingSystem.IsWindows())
         {
-            Console.WriteLine("         (nur unter Windows mit gebauter Attrappe)");
+            Console.WriteLine("         (only on Windows with the fake built)");
             return;
         }
         var start = FindButton(w, "Ausgewählte Aktionen starten");
@@ -575,23 +575,23 @@ internal static class Program
         vm.SelWinget = true;
         vm.SelUser = true;
         Click(start);
-        await Answer(w, "Ja", "Ohne den winget-Schritt fortfahren?", "winget kaputt, andere Aktion: weiter ohne winget");
-        Check("ohne winget weiter: Profil gesichert, winget uebersprungen", await Finished(vm) && vm.LogText.Contains("winget-Schritt wurde übersprungen")
+        await Answer(w, "Ja", "Ohne den winget-Schritt fortfahren?", "winget broken, other action: continue without winget");
+        Check("continue without winget: profile backed up, winget skipped", await Finished(vm) && vm.LogText.Contains("winget-Schritt wurde übersprungen")
             && !vm.LogText.Contains("Aktion Export-Winget"), vm.LogText);
         vm.SelUser = false;
         Click(start);
-        await Answer(w, "OK", "winget nicht einsatzbereit", "winget allein und kaputt: Schluss");
-        Check("winget allein und kaputt: nichts gestartet", await Finished(vm));
+        await Answer(w, "OK", "winget nicht einsatzbereit", "winget alone and broken: stop");
+        Check("winget alone and broken: nothing started", await Finished(vm));
         vm.SelUser = true;
         Click(start);
         await Answer(w, "Nein", "Ohne den winget-Schritt fortfahren?");
-        Check("ohne winget weiter? Nein: nichts gestartet", await Finished(vm) && vm.LogText.Contains("[INFO] Start abgebrochen."));
+        Check("continue without winget? No: nothing started", await Finished(vm) && vm.LogText.Contains("[INFO] Start abgebrochen."));
         vm.SelUser = false;
 
         // winget healthy: export through the fake.
         Fakes.WingetScenario(root, new Dictionary<string, string> { ["export.datei"] = roh });
         Click(start);
-        Check("Export ueber die Oberflaeche", await Finished(vm) && File.Exists(Path.Combine(sicherung, "Winget", "Export.json")), vm.LogText);
+        Check("export through the UI", await Finished(vm) && File.Exists(Path.Combine(sicherung, "Winget", "Export.json")), vm.LogText);
 
         // Import: list missing, broken, empty - then the selection.
         Click(Element<RadioButton>(w, "Wiederherstellen"));
@@ -601,31 +601,31 @@ internal static class Program
         vm.BackupPath = leer;
         vm.SelWinget = true;
         Click(start);
-        await Answer(w, "OK", "Exportdatei nicht gefunden", "Import ohne Liste");
+        await Answer(w, "OK", "Exportdatei nicht gefunden", "import without a list");
         File.WriteAllText(Path.Combine(leer, "Winget", "Export.json"), "{ kaputt");
         vm.SelWinget = true;
         Click(start);
-        await Answer(w, "OK", "nicht als JSON", "Import mit kaputter Liste");
+        await Answer(w, "OK", "nicht als JSON", "import with a broken list");
         File.WriteAllText(Path.Combine(leer, "Winget", "Export.json"), """{ "Sources": [] }""");
         vm.SelWinget = true;
         Click(start);
-        await Answer(w, "OK", "keine gültigen Programme", "Import mit leerer Liste");
+        await Answer(w, "OK", "keine gültigen Programme", "import with an empty list");
 
         vm.BackupPath = sicherung;
         vm.SelWinget = true;
         Click(start);
         var auswahl = await Dialog(w);
-        Check("Auswahl zeigt jedes Programm, alle angehakt", All<CheckBox>(auswahl).Count() == 2 && All<CheckBox>(auswahl).All(c => c.IsChecked == true));
+        Check("selection shows every program, all ticked", All<CheckBox>(auswahl).Count() == 2 && All<CheckBox>(auswahl).All(c => c.IsChecked == true));
         Click(FindButton(auswahl, "Keine"));
-        Check("'Keine' hakt alles ab", All<CheckBox>(auswahl).All(c => c.IsChecked == false));
+        Check("'Keine' unticks everything", All<CheckBox>(auswahl).All(c => c.IsChecked == false));
         Click(FindButton(auswahl, "Alle"));
         Click(FindButton(auswahl, "Abbrechen"));
-        Check("Auswahl abgebrochen: nichts installiert", await Finished(vm) && !vm.LogText.Contains("Installiere Notepad"));
+        Check("selection cancelled: nothing installed", await Finished(vm) && !vm.LogText.Contains("Installiere Notepad"));
         Click(start);
         auswahl = await Dialog(w);
         Click(All<CheckBox>(auswahl).First(c => Text(c.Content) == "7zip.7zip"));
         Click(FindButton(auswahl, "Installieren"));
-        Check("Import: nur das Ausgewaehlte installiert", await Finished(vm) && vm.LogText.Contains("Installiere Notepad++.Notepad++") && !vm.LogText.Contains("Installiere 7zip"), vm.LogText);
+        Check("import: only the selection installed", await Finished(vm) && vm.LogText.Contains("Installiere Notepad++.Notepad++") && !vm.LogText.Contains("Installiere 7zip"), vm.LogText);
         Click(Element<RadioButton>(w, "Sichern"));
         vm.SelWinget = false;
         Environment.SetEnvironmentVariable("DASI_WINGET_FAKE", null);
@@ -637,7 +637,7 @@ internal static class Program
     /// </summary>
     private static async Task DriveFoldersInUi(MainWindow w, MainWindowViewModel vm, string root)
     {
-        Console.WriteLine("\n== Ordner unter C:\\ (Auswahlfenster) ==");
+        Console.WriteLine("\n== Folders under C:\\ (selection window) ==");
         var c = Path.Combine(root, "LaufwerkC");
         foreach (var n in new[] { "Windows", "Users", "Program Files", "$Recycle.Bin" }) Directory.CreateDirectory(Path.Combine(c, n));
         WriteFile(Path.Combine(c, "Daten", "Kunden", "liste.txt"), new string('d', 2048));
@@ -655,66 +655,66 @@ internal static class Program
                 p.SetValue(vm, false);
             vm.SourcePath = Path.Combine(root, "Besitzer");
             vm.BackupPath = ziel;
-            Check("Kachel frei, Beschriftung nennt das Laufwerk", vm.EnDrive && vm.TgDrive == $"Ordner unter {DriveFolders.Root} sichern", vm.TgDrive);
+            Check("tile enabled, label names the drive", vm.EnDrive && vm.TgDrive == $"Ordner unter {DriveFolders.Root} sichern", vm.TgDrive);
             var kachel = All<CheckBox>(w).First(cb => Text(cb.Content) == vm.TgDrive);
-            Check("Tooltip: Liste beim Anhaken, gesichert wird beim Start", (vm.TipDrive ?? "").Contains("Beim Anhaken") && vm.TipDrive!.Contains("Ausgewählte Aktionen starten"), vm.TipDrive);
+            Check("tooltip: list when ticking, backed up at the start", (vm.TipDrive ?? "").Contains("Beim Anhaken") && vm.TipDrive!.Contains("Ausgewählte Aktionen starten"), vm.TipDrive);
 
             // Checking the box opens the list. Cancel: box unchecked again.
             Click(kachel);
             var d = await Dialog(w);
             CheckBox Row(string name) => All<CheckBox>(d).First(cb => cb.Tag is DriveFolders.Entry e && e.Name == name);
             var sichtbar = All<CheckBox>(d).Where(cb => cb.IsVisible && cb.Tag is DriveFolders.Entry).Select(cb => ((DriveFolders.Entry)cb.Tag!).Name).ToList();
-            Check("Anhaken oeffnet die Liste: eigene Ordner sichtbar, Windows-Ordner und Sicherungsziel nicht", string.Join(",", sichtbar) == "Daten,Scans"
+            Check("ticking opens the list: own folders visible, Windows folders and backup target not", string.Join(",", sichtbar) == "Daten,Scans"
                 && !All<CheckBox>(d).Any(cb => cb.Tag is DriveFolders.Entry e && e.Name == "DaSi"), string.Join(",", sichtbar));
-            Check("Liste: nichts vorgewaehlt, Uebernehmen erst nach Wahl", All<CheckBox>(d).Where(cb => cb.Tag is DriveFolders.Entry).All(cb => cb.IsChecked != true)
+            Check("list: nothing preselected, apply only after a choice", All<CheckBox>(d).Where(cb => cb.Tag is DriveFolders.Entry).All(cb => cb.IsChecked != true)
                 && !FindButton(d, "Übernehmen").IsEffectivelyEnabled);
-            Check("Liste: Groesse erscheint", await WaitFor(() => DialogText(d).Contains("2 KB") || DialogText(d).Contains("2.0 KB") || DialogText(d).Contains("2,0 KB")), DialogText(d));
-            Check("Liste sagt: erst vormerken, gestartet wird im Hauptfenster", DialogText(d).Contains("merkt sie vor"), DialogText(d));
+            Check("list: size appears", await WaitFor(() => DialogText(d).Contains("2 KB") || DialogText(d).Contains("2.0 KB") || DialogText(d).Contains("2,0 KB")), DialogText(d));
+            Check("list says: only mark now, started in the main window", DialogText(d).Contains("merkt sie vor"), DialogText(d));
             Click(FindButton(d, "Abbrechen"));
-            Check("Abgebrochen: Haken wieder weg, nichts vorgemerkt", await WaitFor(() => !vm.SelDrive) && vm.ChosenDriveFolders.Count == 0 && !vm.DriveButtonVisible);
+            Check("cancelled: tick removed, nothing marked", await WaitFor(() => !vm.SelDrive) && vm.ChosenDriveFolders.Count == 0 && !vm.DriveButtonVisible);
 
             // Show Windows folders, choose one, hide them again: it drops out.
             Click(kachel);
             d = await Dialog(w);
             var ausblenden = All<CheckBox>(d).First(cb => Text(cb.Content).StartsWith("Windows-Standardordner ausblenden"));
-            Check("Haken 'Windows-Standardordner ausblenden' steht", ausblenden.IsChecked == true);
+            Check("tick 'Windows-Standardordner ausblenden' is set", ausblenden.IsChecked == true);
             Click(ausblenden);
-            Check("ohne Haken: Windows-Ordner sichtbar", Row("Windows").IsVisible && Row("Users").IsVisible && Row("$Recycle.Bin").IsVisible);
+            Check("without the tick: Windows folders visible", Row("Windows").IsVisible && Row("Users").IsVisible && Row("$Recycle.Bin").IsVisible);
             Click(Row("Windows"));
             Click(ausblenden);
-            Check("wieder ausgeblendet: Windows-Ordner abgewaehlt", !Row("Windows").IsVisible && Row("Windows").IsChecked != true);
+            Check("hidden again: Windows folders deselected", !Row("Windows").IsVisible && Row("Windows").IsChecked != true);
             Click(FindButton(d, "Alle"));
-            Check("'Alle' waehlt nur Sichtbares", Row("Daten").IsChecked == true && Row("Scans").IsChecked == true && Row("Users").IsChecked != true);
+            Check("'Alle' selects only what is visible", Row("Daten").IsChecked == true && Row("Scans").IsChecked == true && Row("Users").IsChecked != true);
             Click(FindButton(d, "Keine"));
             Click(Row("Daten"));
-            Check("Summe nennt die Wahl", DialogText(d).Contains("1 gewählt"), DialogText(d));
+            Check("total names the selection", DialogText(d).Contains("1 gewählt"), DialogText(d));
             Click(FindButton(d, "Übernehmen"));
-            Check("Uebernommen: vorgemerkt, Knopf zeigt die Zahl, noch nichts gesichert",
+            Check("applied: marked, button shows the number, nothing backed up yet",
                 await WaitFor(() => vm.DriveButtonVisible) && vm.SelDrive && vm.DriveButtonText == "1 Ordner …" && vm.LogText.Contains("Vorgemerkt")
                 && !vm.LogText.Contains("Backup-Laufwerk") && !Directory.Exists(ziel) && (vm.TipDrive ?? "").Contains("Vorgemerkt: Daten"), vm.LogText);
 
             // Change through the button: pre-selected folders are checked.
             Click(FindButton(w, "1 Ordner …"));
             d = await Dialog(w);
-            Check("Aendern: Vorgemerktes angehakt", Row("Daten").IsChecked == true && Row("Scans").IsChecked != true);
+            Check("change: marked folders ticked", Row("Daten").IsChecked == true && Row("Scans").IsChecked != true);
             Click(Row("Scans"));
             Click(FindButton(d, "Übernehmen"));
-            Check("Aendern: jetzt zwei", await WaitFor(() => vm.DriveButtonText == "2 Ordner …") && vm.ChosenDriveFolders.Select(e => e.Name).SequenceEqual(new[] { "Daten", "Scans" }), vm.DriveButtonText);
+            Check("change: now two", await WaitFor(() => vm.DriveButtonText == "2 Ordner …") && vm.ChosenDriveFolders.Select(e => e.Name).SequenceEqual(new[] { "Daten", "Scans" }), vm.DriveButtonText);
             Click(FindButton(w, "2 Ordner …"));
             d = await Dialog(w);
             Click(FindButton(d, "Abbrechen"));
-            Check("Aendern abgebrochen: Wahl bleibt", await WaitFor(() => w.OwnedWindows.Count == 0) && vm.SelDrive && vm.ChosenDriveFolders.Count == 2);
+            Check("change cancelled: selection stays", await WaitFor(() => w.OwnedWindows.Count == 0) && vm.SelDrive && vm.ChosenDriveFolders.Count == 2);
 
             // Only now: Start - without another list.
             Click(start);
             await Task.Delay(300);
             Render();
-            Check("Start fragt nicht noch einmal", w.OwnedWindows.Count == 0);
-            Check("Lauf mit den vorgemerkten Ordnern", await Finished(vm) && vm.LogText.Contains(": Daten, Scans") && vm.LogText.Contains("Backup-Laufwerk"), vm.LogText);
-            Check("Daten in der Sicherung (Windows)", !OperatingSystem.IsWindows() || File.Exists(Path.Combine(ziel, DriveFolders.BackupFolder, "Daten", "Kunden", "liste.txt")), vm.LogText);
+            Check("start does not ask again", w.OwnedWindows.Count == 0);
+            Check("run with the marked folders", await Finished(vm) && vm.LogText.Contains(": Daten, Scans") && vm.LogText.Contains("Backup-Laufwerk"), vm.LogText);
+            Check("data in the backup (Windows)", !OperatingSystem.IsWindows() || File.Exists(Path.Combine(ziel, DriveFolders.BackupFolder, "Daten", "Kunden", "liste.txt")), vm.LogText);
             var bericht = Directory.GetFiles(ziel, "Sicherung-Protokoll_*.txt").FirstOrDefault();
-            Check("Protokolldatei nennt die Aktion", bericht is not null && File.ReadAllText(bericht).Contains("Ordner unter"), bericht);
-            Check("nach dem Lauf bleibt die Wahl vorgemerkt", vm.SelDrive && vm.ChosenDriveFolders.Count == 2);
+            Check("report file names the action", bericht is not null && File.ReadAllText(bericht).Contains("Ordner unter"), bericht);
+            Check("after the run the selection stays marked", vm.SelDrive && vm.ChosenDriveFolders.Count == 2);
 
             // Restore: onto an empty new drive.
             if (!OperatingSystem.IsWindows()) WriteFile(Path.Combine(ziel, DriveFolders.BackupFolder, "Daten", "Kunden", "liste.txt"), "d");
@@ -722,28 +722,28 @@ internal static class Program
             Directory.CreateDirectory(neu);
             DriveFolders.Root = neu + Path.DirectorySeparatorChar;
             Click(Element<RadioButton>(w, "Wiederherstellen"));
-            Check("Richtung gewechselt: Wahl verworfen", !vm.SelDrive && vm.ChosenDriveFolders.Count == 0);
+            Check("direction changed: selection discarded", !vm.SelDrive && vm.ChosenDriveFolders.Count == 0);
             vm.BackupPath = ziel;
-            Check("Wiederherstellen: Kachel frei", vm.EnDrive && vm.TgDrive.EndsWith("wiederherstellen"), vm.TipDrive);
+            Check("restore: tile enabled", vm.EnDrive && vm.TgDrive.EndsWith("wiederherstellen"), vm.TipDrive);
             Click(All<CheckBox>(w).First(cb => Text(cb.Content) == vm.TgDrive));
             d = await Dialog(w);
-            Check("Wiederherstellen: Gesichertes vorgewaehlt", d.Title?.Contains("wiederherstellen") == true && Row("Daten").IsChecked == true && FindButton(d, "Übernehmen").IsEffectivelyEnabled, d.Title);
+            Check("restore: backed-up folders preselected", d.Title?.Contains("wiederherstellen") == true && Row("Daten").IsChecked == true && FindButton(d, "Übernehmen").IsEffectivelyEnabled, d.Title);
             Click(FindButton(d, "Übernehmen"));
-            Check("Wiederherstellen: vorgemerkt", await WaitFor(() => vm.DriveButtonVisible) && vm.LogText.Contains("Vorgemerkt - Ordner nach"), vm.LogText);
+            Check("restore: marked", await WaitFor(() => vm.DriveButtonVisible) && vm.LogText.Contains("Vorgemerkt - Ordner nach"), vm.LogText);
             Click(start);
-            Check("Wiederherstellung gelaufen", await Finished(vm) && vm.LogText.Contains("Restore-Laufwerk"), vm.LogText);
-            Check("Daten auf dem neuen Laufwerk (Windows)", !OperatingSystem.IsWindows() || File.Exists(Path.Combine(neu, "Daten", "Kunden", "liste.txt")), vm.LogText);
+            Check("restore ran", await Finished(vm) && vm.LogText.Contains("Restore-Laufwerk"), vm.LogText);
+            Check("data on the new drive (Windows)", !OperatingSystem.IsWindows() || File.Exists(Path.Combine(neu, "Daten", "Kunden", "liste.txt")), vm.LogText);
             vm.BackupPath = Path.Combine(root, "Ziel", "Lauf1");
-            Check("andere Sicherung gewaehlt: Wahl verworfen", !vm.SelDrive && vm.ChosenDriveFolders.Count == 0);
+            Check("different backup chosen: selection discarded", !vm.SelDrive && vm.ChosenDriveFolders.Count == 0);
             vm.BackupPath = ziel;
 
             // Without a window: an empty choice, a cancel.
             vm.PickDriveFolders = (_, _, _) => Task.FromResult<List<DriveFolders.Entry>?>(new List<DriveFolders.Entry>());
             vm.SelDrive = true;
-            Check("leere Wahl: Haken wieder weg", await WaitFor(() => !vm.SelDrive));
+            Check("empty selection: tick removed", await WaitFor(() => !vm.SelDrive));
             vm.PickDriveFolders = (_, _, _) => Task.FromResult<List<DriveFolders.Entry>?>(null);
             vm.SelDrive = true;
-            Check("Wahl abgebrochen: Haken wieder weg", await WaitFor(() => !vm.SelDrive));
+            Check("selection cancelled: tick removed", await WaitFor(() => !vm.SelDrive));
         }
         finally
         {
@@ -756,65 +756,65 @@ internal static class Program
 
     private static async Task Dialogs(MainWindow w)
     {
-        Console.WriteLine("\n== Dialoge: per Fenster-X geschlossen ==");
+        Console.WriteLine("\n== Dialogs: closed with the window X ==");
         var frage = MessageBox.ShowYesNo(w, "Titel", "Frage?");
         var d = await Dialog(w);
         d.Close();
-        Check("Ja/Nein per X geschlossen: gilt als Nein", await frage == false);
+        Check("yes/no closed with X: counts as no", await frage == false);
         var info = MessageBox.ShowInfo(w, "Titel", "Info");
         d = await Dialog(w);
         d.Close();
         await info;
-        Check("Hinweis per X geschlossen", w.OwnedWindows.Count == 0);
+        Check("notice closed with X", w.OwnedWindows.Count == 0);
         var auswahl = WingetSelectionDialog.Show(w, new[] { new WingetPackage { PackageIdentifier = "" } });
         d = await Dialog(w);
-        Check("Paket ohne Kennung: 'Unbekanntes Paket'", All<CheckBox>(d).Any(c => Text(c.Content) == "Unbekanntes Paket"));
+        Check("package without an ID: 'Unbekanntes Paket'", All<CheckBox>(d).Any(c => Text(c.Content) == "Unbekanntes Paket"));
         d.Close();
-        Check("Winget-Auswahl per X geschlossen: Abbruch", await auswahl is null);
+        Check("winget selection closed with X: cancel", await auswahl is null);
         var ordner = FolderSelectionDialog.Show(w, new[] { new DriveFolders.Entry("Windows", Path.GetTempPath(), true) }, false);
         d = await Dialog(w);
-        Check("Ordner-Auswahl: nur Windows-Ordner - Hinweis statt leerer Liste", DialogText(d).Contains("außer den Windows-Ordnern keine Ordner"), DialogText(d));
+        Check("folder selection: only Windows folders - notice instead of an empty list", DialogText(d).Contains("außer den Windows-Ordnern keine Ordner"), DialogText(d));
         d.Close();
-        Check("Ordner-Auswahl per X geschlossen: Abbruch", await ordner is null);
+        Check("folder selection closed with X: cancel", await ordner is null);
     }
 
     private static void MoreFeatures(string root)
     {
-        Console.WriteLine("\n== Sprache von Windows, zweites Fenster, Absturzbericht ==");
+        Console.WriteLine("\n== Language of Windows, second window, crash report ==");
         var vorher = CultureInfo.CurrentUICulture;
         try
         {
             CultureInfo.CurrentUICulture = new CultureInfo("en-US");
-            Check("Windows englisch -> Englisch", SystemHelpers.GetWindowsLanguage() == "en");
+            Check("Windows English -> English", SystemHelpers.GetWindowsLanguage() == "en");
             var englisch = new MainWindowViewModel();
-            Check("neues Fenster in englischer Umgebung startet englisch", englisch.IsEnglish && englisch.SelectedLanguageIndex == 1 && englisch.LogText.Contains("Waiting for input"));
-            Check("englisch von Anfang an: auch der Log-Knopf", englisch.LoggingLabel == "Log: off", englisch.LoggingLabel);
+            Check("new window in an English environment starts in English", englisch.IsEnglish && englisch.SelectedLanguageIndex == 1 && englisch.LogText.Contains("Waiting for input"));
+            Check("English from the start: the log button too", englisch.LoggingLabel == "Log: off", englisch.LoggingLabel);
             englisch.IsEnglish = false;
             CultureInfo.CurrentUICulture = new CultureInfo("de-DE");
-            Check("Windows deutsch -> Deutsch", SystemHelpers.GetWindowsLanguage() == "de");
+            Check("Windows German -> German", SystemHelpers.GetWindowsLanguage() == "de");
             CultureInfo.CurrentUICulture = new CultureInfo("fr-FR");
-            Check("andere Sprache -> Deutsch", SystemHelpers.GetWindowsLanguage() == "de");
+            Check("other language -> German", SystemHelpers.GetWindowsLanguage() == "de");
         }
         finally { CultureInfo.CurrentUICulture = vorher; }
 
         // Crash report: ends up on the desktop (or in the temp folder).
         var desktop = Environment.GetFolderPath(Environment.SpecialFolder.Desktop);
-        if (string.IsNullOrEmpty(desktop) || !Directory.Exists(desktop)) { Console.WriteLine("         (kein Desktop-Ordner)"); return; }
+        if (string.IsNullOrEmpty(desktop) || !Directory.Exists(desktop)) { Console.WriteLine("         (no desktop folder)"); return; }
         var bericht = Path.Combine(desktop, "WindowsDaSiTool_Absturz.log");
         var vorherLaenge = File.Exists(bericht) ? new FileInfo(bericht).Length : -1;
         try
         {
             WindowsDaSiTool.Program.WriteCrashLog("Pruefung", new InvalidOperationException("aussen", new ArgumentException("innen")));
             var text = File.Exists(bericht) ? File.ReadAllText(bericht) : "";
-            Check("Absturzbericht mit Quelle, Meldung und innerer Ausnahme",
+            Check("crash report with source, message and inner exception",
                 text.Contains("Quelle:  Pruefung") && text.Contains("aussen") && text.Contains("InnerException") && text.Contains("innen"), bericht);
             WindowsDaSiTool.Program.WriteCrashLog("ohne Ausnahme", null);
-            Check("Absturzbericht auch ohne Ausnahme", File.ReadAllText(bericht).Contains("(unbekannt)"));
+            Check("crash report also without an exception", File.ReadAllText(bericht).Contains("(unbekannt)"));
             // In English: the same report with English field names.
             Localizer.I.Lang = AppLang.En;
             WindowsDaSiTool.Program.WriteCrashLog("Pruefung-EN", new InvalidOperationException("outer"));
             Localizer.I.Lang = AppLang.De;
-            Check("Absturzbericht auf Englisch", File.ReadAllText(bericht).Contains("Source:  Pruefung-EN") && File.ReadAllText(bericht).Contains("Message: outer"));
+            Check("crash report in English", File.ReadAllText(bericht).Contains("Source:  Pruefung-EN") && File.ReadAllText(bericht).Contains("Message: outer"));
         }
         finally
         {
@@ -829,14 +829,14 @@ internal static class Program
 
     private static async Task Closing(MainWindow w, MainWindowViewModel vm)
     {
-        Console.WriteLine("\n== Schliessen: Rueckfrage nur, wenn etwas laeuft ==");
+        Console.WriteLine("\n== Closing: question only while something runs ==");
         vm.IsActionRunning = true;
         w.Close();
-        await Answer(w, "Nein", "Es läuft gerade eine Aktion", "laufende Aktion: Rueckfrage vor dem Schliessen");
-        Check("Nein: Fenster bleibt offen", w.IsVisible);
+        await Answer(w, "Nein", "Es läuft gerade eine Aktion", "running action: question before closing");
+        Check("no: window stays open", w.IsVisible);
         w.Close();
         await Answer(w, "Ja", "hart abgebrochen");
-        Check("Ja: Fenster geschlossen", await WaitFor(() => !w.IsVisible));
+        Check("yes: window closed", await WaitFor(() => !w.IsVisible));
 
         // Without a running action: closes without asking.
         var life = (ClassicDesktopStyleApplicationLifetime)Application.Current!.ApplicationLifetime!;
@@ -845,7 +845,7 @@ internal static class Program
         w2.Show();
         Render();
         w2.Close();
-        Check("ohne laufende Aktion: schliesst ohne Rueckfrage", await WaitFor(() => !w2.IsVisible) && w2.OwnedWindows.Count == 0);
+        Check("without a running action: closes without a question", await WaitFor(() => !w2.IsVisible) && w2.OwnedWindows.Count == 0);
     }
 
     /// <summary>
@@ -855,9 +855,9 @@ internal static class Program
     private static void ProgramStartCheck()
     {
         if (!OperatingSystem.IsWindows()) return;
-        Console.WriteLine("\n== Das Programm selbst starten und schliessen ==");
+        Console.WriteLine("\n== Starting and closing the program itself ==");
         var exe = Path.Combine(AppContext.BaseDirectory, "WindowsDaSiTool.exe");
-        if (!File.Exists(exe)) { Check("WindowsDaSiTool.exe liegt neben der Pruefung", false, exe); return; }
+        if (!File.Exists(exe)) { Check("WindowsDaSiTool.exe is next to the test", false, exe); return; }
         using var p = Process.Start(new ProcessStartInfo(exe) { UseShellExecute = false, WorkingDirectory = AppContext.BaseDirectory })!;
         var uhr = Stopwatch.StartNew();
         while (uhr.Elapsed.TotalSeconds < 60 && !p.HasExited)
@@ -866,11 +866,11 @@ internal static class Program
             if (p.MainWindowHandle != IntPtr.Zero) break;
             Thread.Sleep(250);
         }
-        Check("Programm startet und zeigt sein Fenster", !p.HasExited && p.MainWindowHandle != IntPtr.Zero, $"{uhr.Elapsed.TotalSeconds:F1} s");
+        Check("program starts and shows its window", !p.HasExited && p.MainWindowHandle != IntPtr.Zero, $"{uhr.Elapsed.TotalSeconds:F1} s");
         Thread.Sleep(1500);
         p.CloseMainWindow();
         var zu = p.WaitForExit(30_000);
         if (!zu) try { p.Kill(true); } catch { }
-        Check("Programm schliesst sich sauber", zu && p.ExitCode == 0, zu ? $"ExitCode {p.ExitCode}" : "haengt");
+        Check("program closes cleanly", zu && p.ExitCode == 0, zu ? $"ExitCode {p.ExitCode}" : "hangs");
     }
 }
