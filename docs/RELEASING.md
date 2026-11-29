@@ -22,8 +22,8 @@ Ein Stand, ein Etikett, ein `update.json`.
 
 **a) Im Browser, ganz ohne Etikett** (am wenigsten Handgriffe)
 
-> Reiter **Actions** → links *Veröffentlichen* → rechts **Run workflow** →
-> Nummer: `1.0.6` → **Run workflow**
+> Reiter **Actions** → links *Release* → rechts **Run workflow** →
+> Feld *Version number*: `1.0.6` → **Run workflow**
 
 Das Etikett `1.0.6` legt der Workflow selbst an.
 
@@ -106,7 +106,7 @@ tests/DaSiGuiTests/           Prüfungen der Oberfläche (ohne Bildschirm)
 tests/WingetFake/             antwortet in den Prüfungen wie winget
 tests/coverage-exceptions.txt begründete Ausnahmen (derzeit keine)
 update.json                   was das Programm abfragt
-.github/workflows/            Bauen, Prüfen, Veröffentlichen
+.github/workflows/            Bauen und Prüfen (build.yml), Veröffentlichen (release.yml)
 ```
 
 Die `.csproj` liegt im Wurzelverzeichnis und würde von sich aus **jede**

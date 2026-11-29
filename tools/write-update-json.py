@@ -12,17 +12,17 @@ same address - it would stop after 60 program starts.
 raw.githubusercontent serves through a content delivery network and has no
 such limit.
 
-Usage (normally from the "Veröffentlichen" workflow):
+Usage (normally from the release workflow, .github/workflows/release.yml):
 
   python tools/write-update-json.py \\
       --repo Tinnitus97/Windows.DaSi.Tool \\
       --tag v1.1.0 \\
       --version 1.1.0 \\
       --sha256 3f8a... \\
-      [--datei WindowsDaSiTool.exe] \\
-      [--datum 2026-08-17]
+      [--file WindowsDaSiTool.exe] \\
+      [--date 2026-08-17]
 
-Without --datum, today's date is used. --datei is only needed if the EXE in
+Without --date, today's date is used. --file is only needed if the EXE in
 the release should ever have a different name.
 """
 
@@ -34,48 +34,48 @@ import re
 from datetime import date
 from pathlib import Path
 
-ZIEL = Path("update.json")
+TARGET = Path("update.json")
 
-NUMMER = re.compile(r"^\d+(\.\d+){1,3}$")
-PRUEFSUMME = re.compile(r"^[0-9a-f]{64}$")
+VERSION_NUMBER = re.compile(r"^\d+(\.\d+){1,3}$")
+CHECKSUM = re.compile(r"^[0-9a-f]{64}$")
 
 
 def main() -> int:
-    p = argparse.ArgumentParser(description="update.json fuer das Windows DaSi Tool schreiben")
-    p.add_argument("--repo", required=True, help="z.B. Tinnitus97/Windows.DaSi.Tool")
-    p.add_argument("--tag", required=True, help="Etikett der Veroeffentlichung, z.B. v1.1.0")
-    p.add_argument("--version", required=True, help="Nummer ohne v, z.B. 1.1.0")
-    p.add_argument("--sha256", required=True, help="SHA256 der EXE, 64 Zeichen")
-    p.add_argument("--datei", default="WindowsDaSiTool.exe", help="Name der EXE an der Veroeffentlichung")
-    p.add_argument("--datum", default="", help="Freigabedatum JJJJ-MM-TT, sonst heute")
+    p = argparse.ArgumentParser(description="Write update.json for Windows DaSi Tool")
+    p.add_argument("--repo", required=True, help="e.g. Tinnitus97/Windows.DaSi.Tool")
+    p.add_argument("--tag", required=True, help="tag of the release, e.g. v1.1.0")
+    p.add_argument("--version", required=True, help="number without v, e.g. 1.1.0")
+    p.add_argument("--sha256", required=True, help="SHA256 of the EXE, 64 characters")
+    p.add_argument("--file", default="WindowsDaSiTool.exe", help="name of the EXE attached to the release")
+    p.add_argument("--date", default="", help="release date YYYY-MM-DD, otherwise today")
 
     args = p.parse_args()
 
-    if not NUMMER.match(args.version):
-        p.error(f"--version sieht nicht nach einer Nummer aus: {args.version!r}")
+    if not VERSION_NUMBER.match(args.version):
+        p.error(f"--version does not look like a version number: {args.version!r}")
 
-    pruefsumme = args.sha256.strip().lower()
-    if not PRUEFSUMME.match(pruefsumme):
-        p.error("--sha256 muss aus genau 64 Zeichen 0-9/a-f bestehen")
+    checksum = args.sha256.strip().lower()
+    if not CHECKSUM.match(checksum):
+        p.error("--sha256 must consist of exactly 64 characters 0-9/a-f")
 
-    if args.datum and not re.match(r"^\d{4}-\d{2}-\d{2}$", args.datum):
-        p.error("--datum muss die Form JJJJ-MM-TT haben")
+    if args.date and not re.match(r"^\d{4}-\d{2}-\d{2}$", args.date):
+        p.error("--date must have the form YYYY-MM-DD")
 
-    basis = f"https://github.com/{args.repo}/releases"
+    base = f"https://github.com/{args.repo}/releases"
 
-    inhalt = {
+    content = {
         "schema": 1,
         "program": {
             "version": args.version,
-            "released": args.datum or date.today().isoformat(),
-            "url": f"{basis}/download/{args.tag}/{args.datei}",
-            "sha256": pruefsumme,
-            "notes": f"{basis}/tag/{args.tag}",
+            "released": args.date or date.today().isoformat(),
+            "url": f"{base}/download/{args.tag}/{args.file}",
+            "sha256": checksum,
+            "notes": f"{base}/tag/{args.tag}",
         },
     }
 
-    ZIEL.write_text(json.dumps(inhalt, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
-    print(ZIEL.read_text(encoding="utf-8"))
+    TARGET.write_text(json.dumps(content, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+    print(TARGET.read_text(encoding="utf-8"))
     return 0
 
 

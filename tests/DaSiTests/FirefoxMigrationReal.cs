@@ -14,13 +14,13 @@ namespace DaSiTests;
 /// in two steps; in between, the workflow uninstalls Firefox ESR; the
 /// current 64-bit release is installed on the Windows runner:
 ///
-///  DASI_NUR=firefox-alt: Firefox ESR (32 bit) creates its profile, plus a
+///  DASI_ONLY=firefox-old: Firefox ESR (32 bit) creates its profile, plus a
 ///    setting as a marker. Then the tool backs it up.
-///  DASI_NUR=firefox-neu: data folder gone (new PC). Cross-check for
+///  DASI_ONLY=firefox-new: data folder gone (new PC). Cross-check for
 ///    information: the backup only copied back - which profile does Firefox
 ///    open? Then with the tool: Firefox (64 bit) opens the old PC's profile.
 ///
-/// The backup lives in DASI_SICHERUNG.
+/// The backup lives in DASI_BACKUP.
 /// </summary>
 internal static partial class Program
 {
@@ -66,7 +66,7 @@ internal static partial class Program
     private static void FirefoxOldPc()
     {
         Console.WriteLine("\n== Firefox echt, alter PC: ESR 32 Bit, Profil anlegen, sichern ==");
-        var sicherung = Environment.GetEnvironmentVariable("DASI_SICHERUNG") ?? throw new InvalidOperationException("DASI_SICHERUNG fehlt");
+        var sicherung = Environment.GetEnvironmentVariable("DASI_BACKUP") ?? throw new InvalidOperationException("DASI_BACKUP is not set");
         var esr = MozillaProfile.InstalledVersion(FxEsr32);
         Check("alter PC: Firefox ESR 32 Bit installiert", File.Exists(Path.Combine(FxEsr32, "firefox.exe")), $"{FxEsr32}: {esr?.Version}");
         if (!File.Exists(Path.Combine(FxEsr32, "firefox.exe"))) return;
@@ -99,7 +99,7 @@ internal static partial class Program
     private static void FirefoxNewPc()
     {
         Console.WriteLine("\n== Firefox echt, neuer PC: aktuelle Fassung 64 Bit, wiederherstellen ==");
-        var sicherung = Environment.GetEnvironmentVariable("DASI_SICHERUNG") ?? throw new InvalidOperationException("DASI_SICHERUNG fehlt");
+        var sicherung = Environment.GetEnvironmentVariable("DASI_BACKUP") ?? throw new InvalidOperationException("DASI_BACKUP is not set");
         var aktuell = MozillaProfile.InstalledVersion(FxCurrent64);
         Check("neuer PC: aktuelles Firefox 64 Bit da, ESR 32 Bit nicht mehr",
             File.Exists(Path.Combine(FxCurrent64, "firefox.exe")) && !File.Exists(Path.Combine(FxEsr32, "firefox.exe")), $"{FxCurrent64}: {aktuell?.Version}");

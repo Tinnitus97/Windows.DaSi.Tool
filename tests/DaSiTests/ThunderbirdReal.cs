@@ -14,16 +14,16 @@ namespace DaSiTests;
 /// steps; in between, the workflow uninstalls the 32-bit version and
 /// installs the 64-bit version:
 ///
-///  DASI_NUR=thunderbird-alt: Thunderbird (32 bit) creates its profile, plus
+///  DASI_ONLY=thunderbird-old: Thunderbird (32 bit) creates its profile, plus
 ///    two accounts - "Local Folders" inside the profile and an archive
 ///    outside it (C:\DaSi-Mail\Archiv) - with one mail each. Then the tool
 ///    backs it up.
-///  DASI_NUR=thunderbird-neu: profile folder and archive are gone (new PC).
+///  DASI_ONLY=thunderbird-new: profile folder and archive are gone (new PC).
 ///    Cross-check (for information only): the backup only copied back -
 ///    which profile does Thunderbird open? Then with the tool: Thunderbird
 ///    (64 bit) takes the old profile, and the archive is back.
 ///
-/// The backup lives in DASI_SICHERUNG.
+/// The backup lives in DASI_BACKUP.
 /// </summary>
 internal static partial class Program
 {
@@ -106,7 +106,7 @@ internal static partial class Program
     private static void ThunderbirdOldPc()
     {
         Console.WriteLine("\n== Thunderbird echt, alter PC: 32 Bit, Profil anlegen, sichern ==");
-        var sicherung = Environment.GetEnvironmentVariable("DASI_SICHERUNG") ?? throw new InvalidOperationException("DASI_SICHERUNG fehlt");
+        var sicherung = Environment.GetEnvironmentVariable("DASI_BACKUP") ?? throw new InvalidOperationException("DASI_BACKUP is not set");
         Check("alter PC: Thunderbird 32 Bit installiert", File.Exists(Path.Combine(Tb32, "thunderbird.exe")), Tb32);
         if (!File.Exists(Path.Combine(Tb32, "thunderbird.exe"))) return;
         DeleteFolder(TbData);
@@ -168,7 +168,7 @@ internal static partial class Program
     private static void ThunderbirdNewPc()
     {
         Console.WriteLine("\n== Thunderbird echt, neuer PC: 64 Bit, wiederherstellen ==");
-        var sicherung = Environment.GetEnvironmentVariable("DASI_SICHERUNG") ?? throw new InvalidOperationException("DASI_SICHERUNG fehlt");
+        var sicherung = Environment.GetEnvironmentVariable("DASI_BACKUP") ?? throw new InvalidOperationException("DASI_BACKUP is not set");
         Check("neuer PC: Thunderbird 64 Bit installiert, 32 Bit nicht mehr",
             File.Exists(Path.Combine(Tb64, "thunderbird.exe")) && !File.Exists(Path.Combine(Tb32, "thunderbird.exe")));
         if (!File.Exists(Path.Combine(Tb64, "thunderbird.exe"))) return;

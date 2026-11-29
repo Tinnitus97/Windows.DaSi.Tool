@@ -80,11 +80,11 @@ internal static partial class Program
         var root = Path.Combine(Path.GetTempPath(), "dasi-test-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(root);
 
-        // DASI_NUR=hintergrund: only the real wallpaper test - for the Windows 11
+        // DASI_ONLY=wallpaper: only the real wallpaper test - for the Windows 11
         // runner, where that is exactly what matters.
 #if WITH_UIA
-        // DASI_NUR=taskleiste: only the trial with the real taskbar.
-        if (Environment.GetEnvironmentVariable("DASI_NUR") == "taskleiste")
+        // DASI_ONLY=taskbar: only the trial with the real taskbar.
+        if (Environment.GetEnvironmentVariable("DASI_ONLY") == "taskbar")
         {
             TaskbarTrial(root);
             Console.WriteLine($"\nErgebnis: {_passed} bestanden, {_failed} fehlgeschlagen.");
@@ -92,21 +92,21 @@ internal static partial class Program
             return _failed == 0 ? 0 : 1;
         }
 #endif
-        // DASI_NUR=thunderbird-alt/-neu, firefox-alt/-neu: migration with a real Thunderbird or Firefox (CI).
-        if (Environment.GetEnvironmentVariable("DASI_NUR") is "thunderbird-alt" or "thunderbird-neu" or "firefox-alt" or "firefox-neu" && OperatingSystem.IsWindows())
+        // DASI_ONLY=thunderbird-old/-new, firefox-old/-new: migration with a real Thunderbird or Firefox (CI).
+        if (Environment.GetEnvironmentVariable("DASI_ONLY") is "thunderbird-old" or "thunderbird-new" or "firefox-old" or "firefox-new" && OperatingSystem.IsWindows())
         {
-            switch (Environment.GetEnvironmentVariable("DASI_NUR"))
+            switch (Environment.GetEnvironmentVariable("DASI_ONLY"))
             {
-                case "thunderbird-alt": ThunderbirdOldPc(); break;
-                case "thunderbird-neu": ThunderbirdNewPc(); break;
-                case "firefox-alt": FirefoxOldPc(); break;
+                case "thunderbird-old": ThunderbirdOldPc(); break;
+                case "thunderbird-new": ThunderbirdNewPc(); break;
+                case "firefox-old": FirefoxOldPc(); break;
                 default: FirefoxNewPc(); break;
             }
             Console.WriteLine($"\nErgebnis: {_passed} bestanden, {_failed} fehlgeschlagen.");
             try { Directory.Delete(root, true); } catch { }
             return _failed == 0 ? 0 : 1;
         }
-        if (Environment.GetEnvironmentVariable("DASI_NUR") == "hintergrund")
+        if (Environment.GetEnvironmentVariable("DASI_ONLY") == "wallpaper")
         {
             if (OperatingSystem.IsWindows()) WallpaperRealCheck(root);
             Console.WriteLine($"\nErgebnis: {_passed} bestanden, {_failed} fehlgeschlagen.");

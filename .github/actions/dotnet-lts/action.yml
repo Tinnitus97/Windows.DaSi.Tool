@@ -1,8 +1,8 @@
-name: '.NET einrichten (neueste LTS-Version)'
+name: 'Set up .NET (latest LTS version)'
 description: >-
-  Ermittelt aus der Versionsliste von Microsoft die neueste unterstützte
-  LTS-Version von .NET und installiert deren SDK. Eine neuere STS-Version
-  (kurzer Support) wird bewusst nicht genommen.
+  Determines the latest supported LTS version of .NET from Microsoft's
+  version list and installs its SDK. A newer STS version (short support)
+  is deliberately not used.
 
 # Why no fixed number in the workflows: when a new LTS version comes out
 # (.NET 12 in November 2027), all workflows build with it from then on by
@@ -15,54 +15,54 @@ description: >-
 
 outputs:
   version:
-    description: 'Die verwendete LTS-Version, z. B. 10.0'
+    description: 'The LTS version used, e.g. 10.0'
     value: ${{ steps.lts.outputs.version }}
 
 runs:
   using: composite
   steps:
-    - name: Neueste LTS-Version von .NET ermitteln
+    - name: Determine the latest LTS version of .NET
       id: lts
       shell: pwsh
       run: |
-        $quellen = @(
+        $sources = @(
           'https://builds.dotnet.microsoft.com/dotnet/release-metadata/releases-index.json',
           'https://dotnetcli.blob.core.windows.net/dotnet/release-metadata/releases-index.json'
         )
-        $liste = $null
-        $fehler = ''
+        $list = $null
+        $lastError = ''
         # To try it without network access: RELEASES_INDEX=path/to/file.json
-        if ($env:RELEASES_INDEX) { $liste = Get-Content $env:RELEASES_INDEX -Raw | ConvertFrom-Json }
-        foreach ($versuch in 1..3) {
-          if ($liste) { break }
-          foreach ($url in $quellen) {
-            try { $liste = Invoke-RestMethod -Uri $url -TimeoutSec 30; break }
-            catch { $fehler = "${url}: $($_.Exception.Message)" }
+        if ($env:RELEASES_INDEX) { $list = Get-Content $env:RELEASES_INDEX -Raw | ConvertFrom-Json }
+        foreach ($attempt in 1..3) {
+          if ($list) { break }
+          foreach ($url in $sources) {
+            try { $list = Invoke-RestMethod -Uri $url -TimeoutSec 30; break }
+            catch { $lastError = "${url}: $($_.Exception.Message)" }
           }
-          if ($liste) { break }
-          Start-Sleep -Seconds (10 * $versuch)
+          if ($list) { break }
+          Start-Sleep -Seconds (10 * $attempt)
         }
-        if (-not $liste) {
-          Write-Host "::error::Die Liste der .NET-Versionen war nicht abrufbar ($fehler)."
+        if (-not $list) {
+          Write-Host "::error::The list of .NET versions could not be retrieved ($lastError)."
           exit 1
         }
 
-        $alle = $liste.'releases-index'
-        $lts = $alle |
+        $all = $list.'releases-index'
+        $lts = $all |
           Where-Object { $_.'release-type' -eq 'lts' -and $_.'support-phase' -in @('active', 'maintenance') } |
           Sort-Object { [version]$_.'channel-version' } -Descending |
           Select-Object -First 1
         if (-not $lts) {
-          Write-Host '::error::In der Liste von Microsoft steht keine unterstützte LTS-Version.'
+          Write-Host "::error::Microsoft's list contains no supported LTS version."
           exit 1
         }
         $version = $lts.'channel-version'
-        Write-Host ".NET $version ist die neueste LTS-Version (SDK $($lts.'latest-sdk'), Support bis $($lts.'eol-date'))."
+        Write-Host ".NET $version is the latest LTS version (SDK $($lts.'latest-sdk'), supported until $($lts.'eol-date'))."
 
-        $neuer = $alle |
+        $newer = $all |
           Where-Object { $_.'support-phase' -in @('active', 'maintenance') -and [version]$_.'channel-version' -gt [version]$version }
-        foreach ($n in $neuer) {
-          Write-Host ".NET $($n.'channel-version') ist neuer, aber $($n.'release-type'.ToUpper()) (kurzer Support) - wird bewusst nicht verwendet."
+        foreach ($n in $newer) {
+          Write-Host ".NET $($n.'channel-version') is newer, but $($n.'release-type'.ToUpper()) (short support) - deliberately not used."
         }
         "version=$version" >> $env:GITHUB_OUTPUT
 

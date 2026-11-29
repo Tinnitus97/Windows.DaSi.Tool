@@ -44,6 +44,11 @@ die Versionierung folgt [Semantic Versioning](https://semver.org/lang/de/).
   Sicherungsdateien von 1.2.8 und verlangt, dass sie Zeichen für Zeichen gleich
   zurückgeschrieben werden. Sicherungen bleiben so in beide Richtungen lesbar: alte
   mit der neuen Version, neue mit älteren Versionen.
+- Die Entwicklerwerkzeuge melden sich auf Englisch: `build.ps1`, `tools/coverage.py`
+  (Schalter jetzt `--strict`), `tools/write-update-json.py` (`--file`, `--date`) und
+  die Workflows samt Job-Namen (`build`, `firefox-real` …). Der Workflow zum
+  Veröffentlichen heißt in GitHub jetzt *Release*, sein Eingabefeld *Version number*.
+  Die Umschalter der echten Tests heißen `DASI_ONLY` und `DASI_BACKUP`.
 
 ---
 

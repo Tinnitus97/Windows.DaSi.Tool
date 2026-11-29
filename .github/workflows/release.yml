@@ -1,4 +1,4 @@
-name: Veröffentlichen
+name: Release
 
 # Builds WindowsDaSiTool.exe, attaches it with its checksum to a release and
 # then updates update.json - the file the program checks.
@@ -27,8 +27,8 @@ on:
 
   workflow_dispatch:
     inputs:
-      nummer:
-        description: 'Versionsnummer, z.B. 1.0.6'
+      version:
+        description: 'Version number, e.g. 1.0.6'
         type: string
         required: true
 
@@ -36,7 +36,7 @@ permissions:
   contents: write
 
 jobs:
-  programm:
+  program:
     runs-on: windows-latest
     # A hanging runner should not keep a release open for hours. A few minutes
     # are usual.
@@ -49,35 +49,35 @@ jobs:
 
       - uses: ./.github/actions/dotnet-lts
 
-      - name: Version und Etikett bestimmen
+      - name: Determine version and tag
         id: version
         shell: pwsh
         run: |
-          $istKnopf = '${{ github.event_name }}' -eq 'workflow_dispatch'
-          $roh = if ($istKnopf) { '${{ inputs.nummer }}' } else { '${{ github.ref_name }}' }
+          $isButton = '${{ github.event_name }}' -eq 'workflow_dispatch'
+          $raw = if ($isButton) { '${{ inputs.version }}' } else { '${{ github.ref_name }}' }
 
           # The number is EXTRACTED from the name instead of just cutting off a "v".
           # That way "1.0.6", "v1.0.6" and "Version-1.0.6" all work.
-          $treffer = [regex]::Match($roh.Trim(), '\d+\.\d+\.\d+(\.\d+)?')
-          if (-not $treffer.Success) {
-            Write-Host "::error::Aus '$roh' lässt sich keine Versionsnummer der Form 1.2.3 lesen."
+          $match = [regex]::Match($raw.Trim(), '\d+\.\d+\.\d+(\.\d+)?')
+          if (-not $match.Success) {
+            Write-Host "::error::No version number of the form 1.2.3 can be read from '$raw'."
             exit 1
           }
-          $version = $treffer.Value
+          $version = $match.Value
 
           # For a tag keep using its name unchanged - otherwise a second tag with a
           # different name would appear next to the one that was pushed.
           # For the button the usual spelling here: the bare number.
-          $tag = if ($istKnopf) { $version } else { '${{ github.ref_name }}' }
+          $tag = if ($isButton) { $version } else { '${{ github.ref_name }}' }
 
           # Cross-check: does the project file carry the same number?
           $csproj = Get-ChildItem -Recurse -Filter 'WindowsDaSiTool.csproj' | Select-Object -First 1
-          if (-not $csproj) { throw 'WindowsDaSiTool.csproj nicht gefunden.' }
+          if (-not $csproj) { throw 'WindowsDaSiTool.csproj not found.' }
 
           $inFile = ([xml](Get-Content $csproj.FullName)).Project.PropertyGroup.Version |
                     Where-Object { $_ }
           if ($inFile -ne $version) {
-            Write-Host "::error::Nummer $version passt nicht zu <Version>$inFile</Version> in $($csproj.Name). Bitte erst die Projektdatei anpassen."
+            Write-Host "::error::Number $version does not match <Version>$inFile</Version> in $($csproj.Name). Please update the project file first."
             exit 1
           }
 
@@ -85,7 +85,7 @@ jobs:
           "tag=$tag"                   >> $env:GITHUB_OUTPUT
           "csproj=$($csproj.FullName)" >> $env:GITHUB_OUTPUT
 
-      - name: Kompilieren
+      - name: Compile
         shell: pwsh
         run: |
           dotnet publish '${{ steps.version.outputs.csproj }}' `
@@ -95,9 +95,9 @@ jobs:
             -p:IncludeNativeLibrariesForSelfExtract=true `
             -p:EnableCompressionInSingleFile=true `
             -p:DebugType=none -p:DebugSymbols=false
-          if (-not (Test-Path 'publish/WindowsDaSiTool.exe')) { throw 'EXE wurde nicht erzeugt.' }
+          if (-not (Test-Path 'publish/WindowsDaSiTool.exe')) { throw 'The EXE was not created.' }
 
-      - name: Prüfsumme bilden
+      - name: Compute the checksum
         id: hash
         shell: pwsh
         run: |
@@ -106,7 +106,7 @@ jobs:
           "$hash *WindowsDaSiTool.exe" | Out-File publish/SHA256SUMS.txt -Encoding ascii
 
       # Creates the tag as well if it does not exist yet (button path).
-      - name: Veröffentlichung anlegen
+      - name: Create the release
         uses: softprops/action-gh-release@v3
         with:
           tag_name: ${{ steps.version.outputs.tag }}
@@ -121,23 +121,23 @@ jobs:
       # name is deliberately NOT hard-coded but comes from the repository
       # itself: if the default branch is ever renamed, the workflow keeps
       # running instead of failing on the name.
-      - name: update.json fortschreiben
+      - name: Update update.json
         shell: pwsh
         env:
-          ZWEIG: ${{ github.event.repository.default_branch }}
+          BRANCH: ${{ github.event.repository.default_branch }}
         run: |
           git config user.name  'github-actions[bot]'
           git config user.email 'github-actions[bot]@users.noreply.github.com'
-          git fetch origin $env:ZWEIG
-          git checkout -B $env:ZWEIG origin/$env:ZWEIG
+          git fetch origin $env:BRANCH
+          git checkout -B $env:BRANCH origin/$env:BRANCH
 
           python tools/write-update-json.py `
             --repo    '${{ github.repository }}' `
             --tag     '${{ steps.version.outputs.tag }}' `
             --version '${{ steps.version.outputs.version }}' `
             --sha256  '${{ steps.hash.outputs.sha256 }}' `
-            --datei   'WindowsDaSiTool.exe'
-          if ($LASTEXITCODE -ne 0) { throw 'update.json konnte nicht geschrieben werden.' }
+            --file    'WindowsDaSiTool.exe'
+          if ($LASTEXITCODE -ne 0) { throw 'update.json could not be written.' }
 
           git add update.json
 
@@ -146,9 +146,9 @@ jobs:
           # nothing - so check $LASTEXITCODE explicitly.
           git diff --cached --quiet
           if ($LASTEXITCODE -eq 0) {
-            Write-Host 'update.json war bereits aktuell.'
+            Write-Host 'update.json was already up to date.'
             exit 0
           }
 
           git commit -m "update.json: Version ${{ steps.version.outputs.version }} [skip ci]"
-          git push origin $env:ZWEIG
+          git push origin $env:BRANCH

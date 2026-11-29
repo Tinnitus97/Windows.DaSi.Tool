@@ -56,7 +56,7 @@ internal static partial class Program
             new BackupService(new ProcessRunner(c), c, log.Write) { SourcePath = profil, BackupPath = sicherung }.BackupDesktopIcons().Wait();
             foreach (var z in log.Lines.Where(z => z.Contains("Taskleiste", StringComparison.OrdinalIgnoreCase))) Console.WriteLine("         Dienst: " + z.Trim());
             // Keep it for another runner: restore on another PC.
-            if (Environment.GetEnvironmentVariable("DASI_TASKLEISTE_ABLAGE") is { Length: > 0 } ablage && Directory.Exists(sicherung))
+            if (Environment.GetEnvironmentVariable("DASI_TASKBAR_KEEP") is { Length: > 0 } ablage && Directory.Exists(sicherung))
             {
                 foreach (var datei in Directory.GetFiles(sicherung, "*", SearchOption.AllDirectories))
                 {
@@ -223,7 +223,7 @@ internal static partial class Program
             }
 
             // 5. The backup of another PC (another runner, another Windows).
-            if (Environment.GetEnvironmentVariable("DASI_TASKLEISTE_FREMD") is { Length: > 0 } fremd && Directory.Exists(fremd))
+            if (Environment.GetEnvironmentVariable("DASI_TASKBAR_FOREIGN") is { Length: > 0 } fremd && Directory.Exists(fremd))
             {
                 Console.WriteLine($"   == Sicherung eines anderen PCs: {fremd} ==");
                 var tl = Taskbar.Load(fremd);

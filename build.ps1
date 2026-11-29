@@ -43,16 +43,16 @@ $ErrorActionPreference = 'Stop'
 function Write-Step($msg) { Write-Host "==> $msg" -ForegroundColor Cyan }
 function Write-Ok($msg)   { Write-Host "[OK] $msg"  -ForegroundColor Green }
 function Write-Warn($msg) { Write-Host "[!] $msg"   -ForegroundColor Yellow }
-function Fail($msg)       { Write-Host "[FEHLER] $msg" -ForegroundColor Red; exit 1 }
+function Fail($msg)       { Write-Host "[ERROR] $msg" -ForegroundColor Red; exit 1 }
 
 # ---------------------------------------------------------------------
 # 1. Find the project file
 # ---------------------------------------------------------------------
 $projectFile = Get-ChildItem -Path $PSScriptRoot -Filter '*.csproj' -File | Select-Object -First 1
 if (-not $projectFile) {
-    Fail "Keine .csproj-Datei neben build.ps1 gefunden. Skript bitte in den Projektordner legen."
+    Fail "No .csproj file found next to build.ps1. Please put the script into the project folder."
 }
-Write-Step "Projekt: $($projectFile.Name)"
+Write-Step "Project: $($projectFile.Name)"
 
 # ---------------------------------------------------------------------
 # 2. Check the .NET SDK (10.0)
@@ -60,43 +60,43 @@ Write-Step "Projekt: $($projectFile.Name)"
 #    .NET 11, the EXE did not start on Windows 10 computers. A .NET 11 SDK
 #    installed alongside does no harm - dotnet still picks 10 here.
 # ---------------------------------------------------------------------
-Write-Step "Pruefe .NET SDK..."
+Write-Step "Checking the .NET SDK..."
 $dotnet = Get-Command dotnet -ErrorAction SilentlyContinue
 if (-not $dotnet) {
     Fail @"
-.NET SDK wurde nicht gefunden.
-Bitte das .NET 10 SDK installieren: https://dotnet.microsoft.com/download/dotnet/10.0
-(Nach der Installation eine neue PowerShell oeffnen, damit 'dotnet' im PATH ist.)
+The .NET SDK was not found.
+Please install the .NET 10 SDK: https://dotnet.microsoft.com/download/dotnet/10.0
+(Open a new PowerShell after installing, so that 'dotnet' is on the PATH.)
 "@
 }
 
 $sdks = (& dotnet --list-sdks) 2>$null
 $hasSdk = $sdks | Where-Object { $_ -match '^\s*10\.' }
 if (-not $hasSdk) {
-    Write-Warn "Installierte SDKs:"
+    Write-Warn "Installed SDKs:"
     $sdks | ForEach-Object { Write-Host "    $_" }
-    Write-Warn "Das Projekt ist per global.json auf .NET 10 festgelegt - ein neueres SDK (z. B. .NET 11) wird dafuer nicht verwendet."
-    Fail ".NET 10 SDK nicht gefunden. Bitte .NET 10 SDK installieren: https://dotnet.microsoft.com/download/dotnet/10.0"
+    Write-Warn "global.json pins the project to .NET 10 - a newer SDK (e.g. .NET 11) is not used for it."
+    Fail ".NET 10 SDK not found. Please install the .NET 10 SDK: https://dotnet.microsoft.com/download/dotnet/10.0"
 }
-Write-Ok "SDK vorhanden: $(($hasSdk | Select-Object -First 1).Trim())"
+Write-Ok "SDK found: $(($hasSdk | Select-Object -First 1).Trim())"
 
 # ---------------------------------------------------------------------
 # 3b. Check the package sources (cause of NU1100 = no nuget.org source)
 # ---------------------------------------------------------------------
-Write-Step "Pruefe NuGet-Paketquellen..."
+Write-Step "Checking the NuGet package sources..."
 $localConfig = Join-Path $PSScriptRoot 'NuGet.config'
 if (Test-Path $localConfig) {
-    Write-Ok "Lokale NuGet.config gefunden - nuget.org wird erzwungen."
+    Write-Ok "Local NuGet.config found - nuget.org is enforced."
 } else {
     $sources = (& dotnet nuget list source) 2>$null
     $hasNuget = $sources | Where-Object { $_ -match 'nuget\.org' -and $_ -notmatch '\[Disabled\]|\[Deaktiviert\]' }
     if (-not $hasNuget) {
-        Write-Warn "Es ist keine aktive nuget.org-Quelle konfiguriert."
-        Write-Warn "Fuege sie einmalig hinzu mit:"
+        Write-Warn "No active nuget.org source is configured."
+        Write-Warn "Add it once with:"
         Write-Host  "    dotnet nuget add source https://api.nuget.org/v3/index.json -n nuget.org" -ForegroundColor Yellow
-        Write-Warn "Oder lege die mitgelieferte NuGet.config neben die .csproj (empfohlen)."
+        Write-Warn "Or put the supplied NuGet.config next to the .csproj (recommended)."
     } else {
-        Write-Ok "nuget.org ist als Quelle vorhanden."
+        Write-Ok "nuget.org is configured as a source."
     }
 }
 
@@ -104,11 +104,11 @@ if (Test-Path $localConfig) {
 # 3. Optional clean-up
 # ---------------------------------------------------------------------
 if ($Clean) {
-    Write-Step "Raeume bin/ und obj/ auf..."
+    Write-Step "Cleaning bin/ and obj/..."
     Get-ChildItem -Path $PSScriptRoot -Include 'bin', 'obj' -Directory -Recurse -ErrorAction SilentlyContinue |
         ForEach-Object { Remove-Item $_.FullName -Recurse -Force -ErrorAction SilentlyContinue }
     if (Test-Path $OutputDir) { Remove-Item $OutputDir -Recurse -Force -ErrorAction SilentlyContinue }
-    Write-Ok "Aufgeraeumt."
+    Write-Ok "Cleaned."
 }
 
 # ---------------------------------------------------------------------
@@ -122,21 +122,21 @@ if ($Clean) {
 #    switched off for restore and publish - only for this run; the
 #    variable is reset afterwards in any case (even on abort).
 # ---------------------------------------------------------------------
-$workloadVorher = $env:MSBuildEnableWorkloadResolver
+$workloadResolverBefore = $env:MSBuildEnableWorkloadResolver
 try {
-    Write-Step "Stelle NuGet-Pakete wieder her (restore)..."
-    & dotnet restore $projectFile.FullName | Tee-Object -Variable restoreAusgabe
-    if ($LASTEXITCODE -ne 0 -and ($restoreAusgabe -match 'WorkloadAutoImportPropsLocator')) {
-        Write-Warn "Die .NET-Installation kann ihre Workloads nicht aufloesen (MSB4236)."
-        Write-Warn "Dieses Projekt braucht keine - zweiter Versuch ohne Workload-Aufloesung..."
+    Write-Step "Restoring NuGet packages..."
+    & dotnet restore $projectFile.FullName | Tee-Object -Variable restoreOutput
+    if ($LASTEXITCODE -ne 0 -and ($restoreOutput -match 'WorkloadAutoImportPropsLocator')) {
+        Write-Warn "The .NET installation cannot resolve its workloads (MSB4236)."
+        Write-Warn "This project needs none - second attempt without workload resolution..."
         $env:MSBuildEnableWorkloadResolver = 'false'
         & dotnet restore $projectFile.FullName
         if ($LASTEXITCODE -eq 0) {
-            Write-Warn "Ohne Workload-Aufloesung geklappt; die EXE ist dieselbe. Dauerhaft beheben: siehe README, 'Selbst bauen'."
+            Write-Warn "Worked without workload resolution; the EXE is the same. Permanent fix: see README, section 'Selbst bauen'."
         }
     }
-    if ($LASTEXITCODE -ne 0) { Fail "dotnet restore fehlgeschlagen." }
-    Write-Ok "Restore abgeschlossen."
+    if ($LASTEXITCODE -ne 0) { Fail "dotnet restore failed." }
+    Write-Ok "Restore finished."
 
     # -----------------------------------------------------------------
     # 5. Publish
@@ -160,13 +160,13 @@ try {
         $publishArgs += "-p:EnableCompressionInSingleFile=true"
     }
 
-    Write-Step "Kompiliere ($Mode, $Runtime, $Configuration)..."
+    Write-Step "Compiling ($Mode, $Runtime, $Configuration)..."
     Write-Host "    dotnet $($publishArgs -join ' ')" -ForegroundColor DarkGray
     & dotnet @publishArgs
-    if ($LASTEXITCODE -ne 0) { Fail "dotnet publish fehlgeschlagen." }
+    if ($LASTEXITCODE -ne 0) { Fail "dotnet publish failed." }
 } finally {
     # Assigning $null removes the variable completely again.
-    $env:MSBuildEnableWorkloadResolver = $workloadVorher
+    $env:MSBuildEnableWorkloadResolver = $workloadResolverBefore
 }
 
 # ---------------------------------------------------------------------
@@ -180,9 +180,9 @@ $pdbFiles = Get-ChildItem -Path $OutputDir -Filter '*.pdb' -File -ErrorAction Si
 if ($pdbFiles) {
     foreach ($pdb in $pdbFiles) {
         try { Remove-Item $pdb.FullName -Force -ErrorAction Stop }
-        catch { Write-Warn "Konnte $($pdb.Name) nicht loeschen: $($_.Exception.Message)" }
+        catch { Write-Warn "Could not delete $($pdb.Name): $($_.Exception.Message)" }
     }
-    Write-Ok "Debug-Symbole entfernt: $($pdbFiles.Count) .pdb-Datei(en)."
+    Write-Ok "Debug symbols removed: $($pdbFiles.Count) .pdb file(s)."
 }
 
 # ---------------------------------------------------------------------
@@ -190,16 +190,16 @@ if ($pdbFiles) {
 # ---------------------------------------------------------------------
 $exePath = Join-Path $OutputDir 'WindowsDaSiTool.exe'
 if (-not (Test-Path $exePath)) {
-    Fail "Kompilierung meldete Erfolg, aber $exePath wurde nicht gefunden."
+    Fail "The build reported success, but $exePath was not found."
 }
 $sizeMb = [math]::Round((Get-Item $exePath).Length / 1MB, 1)
-Write-Ok "EXE erstellt: $exePath ($sizeMb MB)"
+Write-Ok "EXE created: $exePath ($sizeMb MB)"
 
 # ---------------------------------------------------------------------
 # 7. Optional signing
 # ---------------------------------------------------------------------
 if ($Sign) {
-    Write-Step "Signiere die EXE..."
+    Write-Step "Signing the EXE..."
 
     # Find signtool (Windows SDK)
     $signtool = Get-Command signtool.exe -ErrorAction SilentlyContinue
@@ -209,11 +209,11 @@ if ($Sign) {
         if ($candidates) { $signtool = $candidates[0] }
     }
     if (-not $signtool) {
-        Write-Warn "signtool.exe nicht gefunden (Teil des Windows 10/11 SDK). Signierung uebersprungen."
+        Write-Warn "signtool.exe not found (part of the Windows 10/11 SDK). Signing skipped."
     } else {
         $stArgs = @('sign', '/fd', 'SHA256', '/tr', $TimestampUrl, '/td', 'SHA256')
         if ($PfxPath) {
-            if (-not (Test-Path $PfxPath)) { Fail "PFX-Datei nicht gefunden: $PfxPath" }
+            if (-not (Test-Path $PfxPath)) { Fail "PFX file not found: $PfxPath" }
             $stArgs += @('/f', $PfxPath)
             if ($PfxPassword) { $stArgs += @('/p', $PfxPassword) }
         } else {
@@ -223,8 +223,8 @@ if ($Sign) {
         $stArgs += $exePath
 
         & $signtool.Source @stArgs
-        if ($LASTEXITCODE -ne 0) { Fail "Signierung fehlgeschlagen." }
-        Write-Ok "EXE signiert und zeitgestempelt."
+        if ($LASTEXITCODE -ne 0) { Fail "Signing failed." }
+        Write-Ok "EXE signed and timestamped."
     }
 }
 
@@ -232,13 +232,13 @@ if ($Sign) {
 # 8. Done
 # ---------------------------------------------------------------------
 Write-Host ""
-Write-Ok "Fertig."
-Write-Host "Ausgabe: $exePath" -ForegroundColor Green
+Write-Ok "Done."
+Write-Host "Output: $exePath" -ForegroundColor Green
 if ($Mode -eq 'framework') {
-    Write-Warn "Framework-abhaengig: Zielrechner benoetigt das .NET 10 Desktop Runtime."
+    Write-Warn "Framework-dependent: the target computer needs the .NET 10 Desktop Runtime."
 } else {
-    Write-Host "Self-contained: laeuft auch ohne installiertes .NET." -ForegroundColor DarkGray
+    Write-Host "Self-contained: runs without an installed .NET as well." -ForegroundColor DarkGray
 }
 if (-not $Sign) {
-    Write-Host "Tipp: Mit -Sign (und ggf. -PfxPath) signieren, um SmartScreen-/Scanner-Warnungen zu reduzieren." -ForegroundColor DarkGray
+    Write-Host "Tip: sign with -Sign (and -PfxPath if needed) to reduce SmartScreen/scanner warnings." -ForegroundColor DarkGray
 }
