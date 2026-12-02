@@ -841,8 +841,13 @@ internal static class Program
         await Answer(w, "Ja", "hart abgebrochen");
         Check("yes: window closed", await WaitFor(() => !w.IsVisible));
 
-        // Without a running action: closes without asking.
-        var life = (ClassicDesktopStyleApplicationLifetime)Application.Current!.ApplicationLifetime!;
+        // Without a running action: closes without asking. (A type check, no
+        // plain cast - Avalonia 12.2 reports that as AVA2003.)
+        if (Application.Current?.ApplicationLifetime is not ClassicDesktopStyleApplicationLifetime life)
+        {
+            Check("the application runs with the desktop lifetime", false, Application.Current?.ApplicationLifetime?.GetType().Name);
+            return;
+        }
         var w2 = new MainWindow { DataContext = new MainWindowViewModel() };
         life.MainWindow = w2;
         w2.Show();

@@ -21,6 +21,12 @@ die Versionierung folgt [Semantic Versioning](https://semver.org/lang/de/).
   Der Arbeitsordner wird danach sofort gelöscht, denn die Profile enthalten die
   WLAN-Schlüssel im Klartext.
 
+### Geändert
+
+- **Avalonia 12.2.0** (vorher 12.1.6) für die Oberfläche, auch `Avalonia.Headless` in den
+  GUI-Prüfungen. Die neue Codeprüfung von Avalonia (AVA2003) fand dort eine Typumwandlung
+  ohne Prüfung – jetzt mit Prüfung.
+
 ---
 
 ## [1.3.0] - 2026-11-29
