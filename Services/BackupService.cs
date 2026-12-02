@@ -990,35 +990,85 @@ public sealed class BackupService
 
     // ------------------------------------------------------------ Wi-Fi
 
+    /// <summary>
+    /// The folder netsh writes to and reads from - without blanks.
+    ///
+    /// Seen on 2026-12-02: with the backup in "E:\Neuer Ordner\..." netsh
+    /// refused the export with "Die Syntax für den Dateinamen, Verzeichnisnamen
+    /// oder die Datenträgerbezeichnung ist falsch" (error 123), although the path
+    /// was quoted. The same command into a folder without blanks worked. PrintBrm
+    /// reacts the same way (0x8007007B) and goes through the temp folder too.
+    /// The Windows folder never contains blanks; the user's temp folder can
+    /// ("C:\Users\Max Muster\...").
+    /// </summary>
+    internal static string WlanWorkFolder()
+    {
+        var windows = Environment.GetFolderPath(Environment.SpecialFolder.Windows);
+        var windowsTemp = windows.Length > 0 ? Path.Combine(windows, "Temp") : "";
+        var baseFolder = windowsTemp.Length > 0 && Directory.Exists(windowsTemp) && !windowsTemp.Contains(' ') ? windowsTemp : Path.GetTempPath();
+        return Path.Combine(baseFolder, "DaSi-WLAN");
+    }
+
+    /// <summary>
+    /// An empty work folder for netsh. The profiles in it carry the keys in
+    /// clear text - so it is emptied before and removed after each use.
+    /// </summary>
+    private static string FreshWlanWorkFolder()
+    {
+        var folder = WlanWorkFolder();
+        RemoveWlanWorkFolder(folder);
+        Directory.CreateDirectory(folder);
+        return folder;
+    }
+
+    private static void RemoveWlanWorkFolder(string folder)
+    {
+        try { if (Directory.Exists(folder)) Directory.Delete(folder, recursive: true); } catch { /* ignore */ }
+    }
+
     public async Task ExportWlan()
     {
         var destDir = Path.Combine(BackupPath, "WLAN-Profile");
         Directory.CreateDirectory(destDir);
         _log(Loc.Tr("[INFO] Exportiere WLAN Profile...", "[INFO] Exporting WiFi profiles..."));
-        var r = await _runner.RunAsync("netsh", $"wlan export profile folder=\"{destDir}\" key=clear",
-                                       SystemHelpers.ConsoleEncoding);
 
-        // This used to say "[ERFOLG]" every time - even if netsh did not run at
-        // all or refused. Typical on a PC without a Wi-Fi adapter: "The Wireless
-        // AutoConfig Service (wlansvc) is not running."
-        if (!r.Started)
+        // netsh writes into a work folder without blanks, the tool copies the
+        // files into the backup afterwards (see WlanWorkFolder).
+        var work = FreshWlanWorkFolder();
+        try
         {
-            _log(Loc.Tr($"[FEHLER] netsh konnte nicht gestartet werden: {r.StartError}",
-                        $"[ERROR] netsh could not be started: {r.StartError}"));
-            return;
+            var r = await _runner.RunAsync("netsh", $"wlan export profile folder=\"{work}\" key=clear",
+                                           SystemHelpers.ConsoleEncoding);
+
+            // This used to say "[ERFOLG]" every time - even if netsh did not run at
+            // all or refused. Typical on a PC without a Wi-Fi adapter: "The Wireless
+            // AutoConfig Service (wlansvc) is not running."
+            if (!r.Started)
+            {
+                _log(Loc.Tr($"[FEHLER] netsh konnte nicht gestartet werden: {r.StartError}",
+                            $"[ERROR] netsh could not be started: {r.StartError}"));
+                return;
+            }
+            if (r.ExitCode != 0)
+            {
+                _log(Loc.Tr($"[FEHLER] WLAN-Export fehlgeschlagen (ExitCode {r.ExitCode}): {r.Output.Trim()}",
+                            $"[ERROR] WiFi export failed (ExitCode {r.ExitCode}): {r.Output.Trim()}"));
+                return;
+            }
+            var files = Directory.GetFiles(work, "*.xml");
+            foreach (var f in files) File.Copy(f, Path.Combine(destDir, Path.GetFileName(f)), overwrite: true);
+            _log(files.Length > 0
+                ? Loc.Tr($"[ERFOLG] {files.Length} WLAN-Profile exportiert. Sie enthalten die Schlüssel im Klartext - den Sicherungsordner entsprechend schützen.",
+                         $"[SUCCESS] {files.Length} WiFi profiles exported. They contain the keys in clear text - protect the backup folder accordingly.")
+                : Loc.Tr("[WARNUNG] Auf diesem Rechner sind keine WLAN-Profile gespeichert.",
+                         "[WARNING] No WiFi profiles are stored on this computer."));
         }
-        var count = Directory.GetFiles(destDir, "*.xml").Length;
-        if (r.ExitCode != 0)
+        catch (Exception ex)
         {
-            _log(Loc.Tr($"[FEHLER] WLAN-Export fehlgeschlagen (ExitCode {r.ExitCode}): {r.Output.Trim()}",
-                        $"[ERROR] WiFi export failed (ExitCode {r.ExitCode}): {r.Output.Trim()}"));
-            return;
+            _log(Loc.Tr($"[FEHLER] WLAN-Profile konnten nicht in die Sicherung kopiert werden: {ex.Message}",
+                        $"[ERROR] The WiFi profiles could not be copied into the backup: {ex.Message}"));
         }
-        _log(count > 0
-            ? Loc.Tr($"[ERFOLG] {count} WLAN-Profile exportiert. Sie enthalten die Schlüssel im Klartext - den Sicherungsordner entsprechend schützen.",
-                     $"[SUCCESS] {count} WiFi profiles exported. They contain the keys in clear text - protect the backup folder accordingly.")
-            : Loc.Tr("[WARNUNG] Auf diesem Rechner sind keine WLAN-Profile gespeichert.",
-                     "[WARNING] No WiFi profiles are stored on this computer."));
+        finally { RemoveWlanWorkFolder(work); }
     }
 
     public async Task ImportWlan()
@@ -1027,15 +1077,33 @@ public sealed class BackupService
         if (!Directory.Exists(srcDir)) { _log(Loc.Tr("[FEHLER] WLAN Ordner nicht gefunden.", "[ERROR] WiFi folder not found.")); return; }
         _log(Loc.Tr("[INFO] Importiere WLAN Profile...", "[INFO] Importing WiFi profiles..."));
         int ok = 0, error = 0;
-        foreach (var xml in Directory.GetFiles(srcDir, "*.xml"))
+
+        // Like the export: netsh reads a copy with a plain name from a folder
+        // without blanks - not the backup's path and not the file name, which
+        // carries the network name ("WLAN-FRITZ!Box 7590 XY.xml"). The profile's
+        // name is inside the file, the file name does not matter to netsh.
+        var work = FreshWlanWorkFolder();
+        try
         {
-            var r = await _runner.RunAsync("netsh", $"wlan add profile filename=\"{xml}\"",
-                                           SystemHelpers.ConsoleEncoding);
-            if (r.Started && r.ExitCode == 0) { ok++; continue; }
-            error++;
-            _log(Loc.Tr($"    -> [FEHLER] {Path.GetFileNameWithoutExtension(xml)}: {(r.StartError ?? r.Output).Trim()}",
-                        $"    -> [ERROR] {Path.GetFileNameWithoutExtension(xml)}: {(r.StartError ?? r.Output).Trim()}"));
+            int number = 0;
+            foreach (var xml in Directory.GetFiles(srcDir, "*.xml"))
+            {
+                var copy = Path.Combine(work, $"{++number}.xml");
+                ProcessResult r;
+                try
+                {
+                    File.Copy(xml, copy, overwrite: true);
+                    r = await _runner.RunAsync("netsh", $"wlan add profile filename=\"{copy}\"", SystemHelpers.ConsoleEncoding);
+                }
+                catch (Exception ex) { r = new ProcessResult(-1, "", ex.Message); }
+                finally { try { File.Delete(copy); } catch { /* ignore */ } }
+                if (r.Started && r.ExitCode == 0) { ok++; continue; }
+                error++;
+                _log(Loc.Tr($"    -> [FEHLER] {Path.GetFileNameWithoutExtension(xml)}: {(r.StartError ?? r.Output).Trim()}",
+                            $"    -> [ERROR] {Path.GetFileNameWithoutExtension(xml)}: {(r.StartError ?? r.Output).Trim()}"));
+            }
         }
+        finally { RemoveWlanWorkFolder(work); }
         _log(error == 0
             ? Loc.Tr($"[ERFOLG] {ok} WLAN-Profile importiert.", $"[SUCCESS] {ok} WiFi profiles imported.")
             : Loc.Tr($"[FEHLER] WLAN-Import: {ok} importiert, {error} fehlgeschlagen.",

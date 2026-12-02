@@ -7,6 +7,22 @@ die Versionierung folgt [Semantic Versioning](https://semver.org/lang/de/).
 
 ---
 
+## [Unveröffentlicht]
+
+### Behoben
+
+- **WLAN-Export scheiterte bei einem Leerzeichen im Sicherungspfad.** Lag die Sicherung
+  etwa unter `E:\Neuer Ordner\…`, brach netsh mit „Die Syntax für den Dateinamen,
+  Verzeichnisnamen oder die Datenträgerbezeichnung ist falsch“ ab – obwohl der Pfad in
+  Anführungszeichen stand. Von Hand in einen Ordner ohne Leerzeichen klappte derselbe
+  Befehl. Jetzt exportiert netsh in einen eigenen Arbeitsordner ohne Leerzeichen unter
+  `C:\Windows\Temp`, das Tool kopiert die Profile danach in die Sicherung. Beim Import
+  ebenso: netsh liest eine Kopie mit schlichtem Namen statt der Datei im Sicherungspfad.
+  Der Arbeitsordner wird danach sofort gelöscht, denn die Profile enthalten die
+  WLAN-Schlüssel im Klartext.
+
+---
+
 ## [1.3.0] - 2026-11-29
 
 Diese Version wertet echte Protokolle eines Umzugs von Windows 10 auf Windows 11 aus:

@@ -127,6 +127,13 @@ internal static partial class Program
 
         PrintBrmPartialRestore();
 
+        Console.WriteLine("\n== WiFi: netsh works in a folder without blanks ==");
+        var wlanWork = BackupService.WlanWorkFolder();
+        Check("work folder without blanks, of its own",
+            !wlanWork.Contains(' ') && Path.GetFileName(wlanWork) == "DaSi-WLAN"
+            && (!OperatingSystem.IsWindows() || wlanWork.StartsWith(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "Temp"), StringComparison.OrdinalIgnoreCase)),
+            wlanWork);
+
         if (!OperatingSystem.IsWindows()) return;
 
         // ---- Profile, AppData, cloud with real robocopy ----
@@ -342,21 +349,29 @@ internal static partial class Program
     private static void WifiAndPrintersCheck(string baseFolder, CancellationTokenState c, ProcessRunner runner, CapturedLog log)
     {
         Console.WriteLine("\n== Backup service: WiFi (netsh) and printers (PrintBrm) ==");
-        var backup = Path.Combine(baseFolder, "Netz");
+        // A blank in the path, as on 2026-12-02 ("E:\Neuer Ordner\..."): netsh
+        // refused it with "Die Syntax für den Dateinamen ... ist falsch".
+        var backup = Path.Combine(baseFolder, "Neuer Ordner", "Netz");
         var d = new BackupService(runner, c, log.Write) { SourcePath = baseFolder, BackupPath = backup };
+        var work = BackupService.WlanWorkFolder();
 
         log.Clear();
         d.ExportWlan().Wait();
         Check("WiFi export: folder created, result reported (without the WLAN service: error with a reason)",
             Directory.Exists(Path.Combine(backup, "WLAN-Profile")) && (log.Has("[FEHLER] WLAN-Export") || log.Has("WLAN-Profile exportiert") || log.Has("keine WLAN-Profile")), log.Text);
+        Check("WiFi export: a blank in the backup path is no syntax error, the work folder with the keys is gone",
+            !log.Has("Syntax für den Dateinamen") && !log.Has("syntax is incorrect") && !Directory.Exists(work), log.Text);
 
         log.Clear();
         d.ImportWlan().Wait();
         Check("WiFi import without profiles: 0 imported", log.Has("[ERFOLG] 0 WLAN-Profile importiert"), log.Text);
-        File.WriteAllText(Path.Combine(backup, "WLAN-Profile", "WLAN-Testnetz.xml"), "<WLANProfile>kaputt</WLANProfile>");
+        File.WriteAllText(Path.Combine(backup, "WLAN-Profile", "WLAN-Test Netz 7590.xml"), "<WLANProfile>kaputt</WLANProfile>");
         log.Clear();
         d.ImportWlan().Wait();
-        Check("WiFi import: unusable profile counts as an error", log.Has("-> [FEHLER] WLAN-Testnetz") && log.Has("0 importiert, 1 fehlgeschlagen"), log.Text);
+        Check("WiFi import: unusable profile counts as an error, named by its file",
+            log.Has("-> [FEHLER] WLAN-Test Netz 7590:") && log.Has("0 importiert, 1 fehlgeschlagen"), log.Text);
+        Check("WiFi import: no copy left in the work folder, the backup keeps its file",
+            !Directory.Exists(work) && File.Exists(Path.Combine(backup, "WLAN-Profile", "WLAN-Test Netz 7590.xml")), log.Text);
 
         log.Clear();
         var clock = Stopwatch.StartNew();
