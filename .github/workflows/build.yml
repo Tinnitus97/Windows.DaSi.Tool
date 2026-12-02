@@ -60,6 +60,10 @@ jobs:
       # The UI: the real main window without a screen (Avalonia.Headless),
       # operated with mouse clicks. Built with debug symbols - only for the
       # measurement; the shipped EXE (release.yml) stays without them.
+      # The code compiled from the .axaml files is left out of the measurement:
+      # Avalonia 12.2 names a helper class in it "_\x01\x01\x01\x01", and coverlet
+      # cannot write that control character into the XML report. tools/coverage.py
+      # only counts .cs files anyway.
       - name: UI tests
         if: success() || failure()
         shell: pwsh
@@ -68,7 +72,7 @@ jobs:
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           $bin = 'tests/DaSiGuiTests/bin/Release/net10.0-windows'
           dotnet coverlet "$bin/DaSiGuiTests.dll" --target "$bin/DaSiGuiTests.exe" `
-            --include "[WindowsDaSiTool]*" --format cobertura --output coverage/gui.xml
+            --include "[WindowsDaSiTool]*" --exclude-by-file "**/*.axaml" --format cobertura --output coverage/gui.xml
 
       # Every function of the program must be executed by a test - exceptions
       # only with a reason in tests/coverage-exceptions.txt.

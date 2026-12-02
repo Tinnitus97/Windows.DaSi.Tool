@@ -25,7 +25,9 @@ die Versionierung folgt [Semantic Versioning](https://semver.org/lang/de/).
 
 - **Avalonia 12.2.0** (vorher 12.1.6) für die Oberfläche, auch `Avalonia.Headless` in den
   GUI-Prüfungen. Die neue Codeprüfung von Avalonia (AVA2003) fand dort eine Typumwandlung
-  ohne Prüfung – jetzt mit Prüfung.
+  ohne Prüfung – jetzt mit Prüfung. Die Abdeckungsmessung der GUI-Prüfungen lässt den aus
+  den `.axaml`-Dateien erzeugten Code aus: Avalonia 12.2 gibt einer Hilfsklasse darin einen
+  Namen mit Steuerzeichen, an dem der XML-Bericht von coverlet scheiterte.
 
 ---
 
