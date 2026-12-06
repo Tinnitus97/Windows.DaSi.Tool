@@ -61,6 +61,10 @@ die Versionierung folgt [Semantic Versioning](https://semver.org/lang/de/).
   ebenso: netsh liest eine Kopie mit schlichtem Namen statt der Datei im Sicherungspfad.
   Der Arbeitsordner wird danach sofort gelöscht, denn die Profile enthalten die
   WLAN-Schlüssel im Klartext.
+- **Englische Oberfläche: letzte deutsche Reste.** Zwei Warnungen (Ordner-Dialog lässt sich
+  nicht öffnen; eine Richtlinie gibt den Hintergrund vor) begannen auch auf Englisch mit
+  „[WARNUNG]“, und das Protokoll zeigte „Running action Backup-Laufwerk“. Jetzt „[WARNING]“
+  und englische Aktionsnamen (`Backup-DriveFolders`, `Restore-DriveFolders`).
 
 ### Geändert
 
@@ -75,6 +79,19 @@ die Versionierung folgt [Semantic Versioning](https://semver.org/lang/de/).
   ohne Prüfung – jetzt mit Prüfung. Die Abdeckungsmessung der GUI-Prüfungen lässt den aus
   den `.axaml`-Dateien erzeugten Code aus: Avalonia 12.2 gibt einer Hilfsklasse darin einen
   Namen mit Steuerzeichen, an dem der XML-Bericht von coverlet scheiterte.
+
+### Intern
+
+- **Deutsche Namen im Quelltext nur noch, wo sie nötig sind.** Die Ordner- und Dateinamen
+  einer Sicherung (`Benutzerprofil`, `WLAN-Profile`, `Drucker`, `Hintergrundbild`, die
+  Protokolldateien …) bleiben deutsch – sonst ließen sich ältere Sicherungen nicht mehr
+  lesen. Sie stehen jetzt gesammelt in `Services/BackupFolders.cs` statt als lose Literale
+  in ViewModel und Diensten. Alles andere ist englisch; jeder angezeigte Text kommt über
+  `Tr(deutsch, englisch)` in beiden Sprachen. Zwei neue Prüfungen sichern das ab: Die
+  Sicherungsnamen tauchen außerhalb von `BackupFolders.cs` nicht mehr als Ordner- oder
+  Dateiname auf, und nach Deutsch → Englisch → Deutsch steht jede Beschriftung wieder
+  genau auf Deutsch da. Die Beschriftung „Log: an/aus“ wird jetzt immer in der aktuellen
+  Sprache berechnet statt mit einem deutschen Startwert.
 
 ---
 

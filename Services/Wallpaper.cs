@@ -158,9 +158,9 @@ public static class Wallpaper
     public static string BackupName(string path, ReadOnlySpan<byte> header)
     {
         var extension = ImageExtension(header);
-        if (IsWindowsCache(path)) return "Hintergrundbild" + (extension ?? ".jpg");
+        if (IsWindowsCache(path)) return BackupFolders.WallpaperImage + (extension ?? ".jpg");
         var name = FileName(path.Replace('/', '\\'));
-        if (name.Length == 0) return "Hintergrundbild" + (extension ?? ".jpg");
+        if (name.Length == 0) return BackupFolders.WallpaperImage + (extension ?? ".jpg");
         return name.Contains('.') || extension is null ? name : name + extension;
     }
 

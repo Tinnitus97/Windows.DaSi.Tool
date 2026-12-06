@@ -78,7 +78,7 @@ public sealed class BackupService
     public async Task BackupUserProfile()
     {
         var userDir = SourcePath;
-        var backupTargetDir = Path.Combine(BackupPath, "Benutzerprofil");
+        var backupTargetDir = Path.Combine(BackupPath, BackupFolders.Profile);
 
         // This used to be a plain prefix comparison: profile "C:\Users\Max" and
         // target "C:\Users\Maximilian\Backup" counted as "target inside the
@@ -184,7 +184,7 @@ public sealed class BackupService
     public async Task RestoreUserProfile()
     {
         var destDir = SourcePath;
-        var backupSourceDir = Path.Combine(BackupPath, "Benutzerprofil");
+        var backupSourceDir = Path.Combine(BackupPath, BackupFolders.Profile);
         if (!Directory.Exists(backupSourceDir)) { _log(Loc.Tr("[FEHLER] Backup-Ordner nicht gefunden.", "[ERROR] Backup folder not found.")); return; }
 
         _log(Loc.Tr("[INFO] Starte Restore Benutzerprofil...", "[INFO] Starting user profile restore..."));
@@ -310,7 +310,7 @@ public sealed class BackupService
             _log(Loc.Tr($"[FEHLER] AppData nicht gefunden: {source}", $"[ERROR] AppData not found: {source}"));
             return;
         }
-        var target = Path.Combine(BackupPath, "Benutzerprofil", "AppData");
+        var target = Path.Combine(BackupPath, BackupFolders.Profile, "AppData");
         if (ProfileExcludes.IsInside(target, source))
         {
             _log(Loc.Tr("[FEHLER] Ziel liegt im Quellverzeichnis. Abbruch.", "[ERROR] Target is inside the source directory. Aborting."));
@@ -354,7 +354,7 @@ public sealed class BackupService
         {
             if (_cancel.IsCancelled) return;
             var name = Path.GetFileName(cloud.Path);
-            var target = Path.Combine(BackupPath, "Benutzerprofil", name);
+            var target = Path.Combine(BackupPath, BackupFolders.Profile, name);
             if (ProfileExcludes.IsInside(target, cloud.Path))
             {
                 _log(Loc.Tr($"[FEHLER] {cloud.Provider}: Ziel liegt im Cloud-Ordner selbst. Übersprungen.",
@@ -372,7 +372,7 @@ public sealed class BackupService
     /// <summary>Restores only AppData - from the backup, however it was created.</summary>
     public async Task RestoreAppDataOnly()
     {
-        var source = Path.Combine(BackupPath, "Benutzerprofil", "AppData");
+        var source = Path.Combine(BackupPath, BackupFolders.Profile, "AppData");
         if (!Directory.Exists(source))
         {
             _log(Loc.Tr($"[FEHLER] In der Sicherung liegt kein AppData: {source}", $"[ERROR] The backup contains no AppData: {source}"));
@@ -387,7 +387,7 @@ public sealed class BackupService
         // The same excludes as for the profile: caches and the machine-bound
         // state of winget and the Windows shell - even if an older backup still
         // contains them.
-        foreach (var ex in ProfileExcludes.Build(Path.Combine(BackupPath, "Benutzerprofil"), includeAppData: true, includeCloud: true))
+        foreach (var ex in ProfileExcludes.Build(Path.Combine(BackupPath, BackupFolders.Profile), includeAppData: true, includeCloud: true))
             if (ProfileExcludes.IsInside(ex, source) && Directory.Exists(ex)) { args.Add("/XD"); args.Add(Quote(ex)); }
 
         var skips = new RobocopySkips(source, isRestore: true);
@@ -441,7 +441,7 @@ public sealed class BackupService
     /// <summary>Restores only the cloud folders - as always, next to the original.</summary>
     public async Task RestoreCloudOnly()
     {
-        var backup = Path.Combine(BackupPath, "Benutzerprofil");
+        var backup = Path.Combine(BackupPath, BackupFolders.Profile);
         if (!Directory.Exists(backup))
         {
             _log(Loc.Tr("[FEHLER] Backup-Ordner nicht gefunden.", "[ERROR] Backup folder not found."));
@@ -1035,7 +1035,7 @@ public sealed class BackupService
 
     public async Task ExportWlan()
     {
-        var destDir = Path.Combine(BackupPath, "WLAN-Profile");
+        var destDir = Path.Combine(BackupPath, BackupFolders.Wifi);
         Directory.CreateDirectory(destDir);
         _log(Loc.Tr("[INFO] Exportiere WLAN Profile...", "[INFO] Exporting WiFi profiles..."));
 
@@ -1080,7 +1080,7 @@ public sealed class BackupService
 
     public async Task ImportWlan()
     {
-        var srcDir = Path.Combine(BackupPath, "WLAN-Profile");
+        var srcDir = Path.Combine(BackupPath, BackupFolders.Wifi);
         if (!Directory.Exists(srcDir)) { _log(Loc.Tr("[FEHLER] WLAN Ordner nicht gefunden.", "[ERROR] WiFi folder not found.")); return; }
         _log(Loc.Tr("[INFO] Importiere WLAN Profile...", "[INFO] Importing WiFi profiles..."));
         int ok = 0, error = 0;
@@ -1135,8 +1135,6 @@ public sealed class BackupService
         return null;
     }
 
-    private const string PrinterFileName = "Drucker.printerExport";
-
     /// <summary>
     /// The error PrintBrm names in its output - null if none.
     ///
@@ -1164,9 +1162,9 @@ public sealed class BackupService
             return;
         }
 
-        var destDir = Path.Combine(BackupPath, "Drucker");
+        var destDir = Path.Combine(BackupPath, BackupFolders.Printers);
         Directory.CreateDirectory(destDir);
-        var finalFile = Path.Combine(destDir, PrinterFileName);
+        var finalFile = Path.Combine(destDir, BackupFolders.PrinterExport);
 
         // PrintBrm does not reliably cope with paths containing special characters
         // (e.g. '#') or with network/removable drives (error 0x8007007b). So back
@@ -1231,7 +1229,7 @@ public sealed class BackupService
             return;
         }
 
-        var file = Path.Combine(BackupPath, "Drucker", PrinterFileName);
+        var file = Path.Combine(BackupPath, BackupFolders.Printers, BackupFolders.PrinterExport);
         if (!File.Exists(file))
         {
             _log(Loc.Tr("[FEHLER] Keine Druckersicherung gefunden.", "[ERROR] No printer backup found."));
@@ -1304,12 +1302,10 @@ public sealed class BackupService
 
     // ------------------------------------------------------------ Wallpaper
 
-    // Remembers the image's original path as well ...
-    private const string WallpaperPathFile = "Hintergrundbild-Pfad.txt";
-    // ... and the backed-up profile, so the path can be carried over when
-    // restoring into a DIFFERENT profile (owner -> user).
-    // A separate file, so older versions can still read the path file.
-    private const string WallpaperProfileFile = "Hintergrundbild-Profil.txt";
+    // Old format (up to 1.2.6): the image's original path and the backed-up
+    // profile next to it - see BackupFolders.
+    private const string WallpaperPathFile = BackupFolders.LegacyWallpaperPathFile;
+    private const string WallpaperProfileFile = BackupFolders.LegacyWallpaperProfileFile;
 
     /// <summary>
     /// Backs up the wallpaper into the "Design" folder: an image (the file next
@@ -1404,7 +1400,7 @@ public sealed class BackupService
     /// <returns>The setting (kind, color, fit mode, original path, profile) and the backed-up image - (null, null) if nothing usable is there.</returns>
     private async Task<(WallpaperSetting? Setting, string? Image)> ReadLegacyBackup()
     {
-        var srcDir = Path.Combine(BackupPath, "Hintergrundbild");
+        var srcDir = Path.Combine(BackupPath, BackupFolders.LegacyWallpaper);
         var pathFile = Path.Combine(srcDir, WallpaperPathFile);
 
         if (!Directory.Exists(srcDir))
@@ -1768,7 +1764,7 @@ public sealed class BackupService
         // If a policy dictates the wallpaper, the policy wins - say so up front.
         if (OperatingSystem.IsWindows())
             foreach (var e in UserWallpaper.Influences(target.Root, withChange: false, Loc.Tr))
-                _log("[WARNUNG] " + e + ".");
+                _log(Loc.Tr("[WARNUNG] ", "[WARNING] ") + e + ".");
 
         // 1. Prepare the wallpaper: a color or an image (copied into the profile) -
         //    from Design.json or from a backup in the old format
@@ -2757,7 +2753,7 @@ public sealed class BackupService
         var coverage = DesktopFiles.Check(desktop, profile, profileInRun,
             GetProfileExcludes(profile, includeAppData, includeCloud),
             includeCloud ? CloudProviders.Detect(profile).Select(c => c.Path) : Enumerable.Empty<string>(),
-            relative is not null && backup.Length > 0 && Directory.Exists(Path.Combine(backup, "Benutzerprofil", relative)));
+            relative is not null && backup.Length > 0 && Directory.Exists(Path.Combine(backup, BackupFolders.Profile, relative)));
         return (coverage, desktop);
     }
 
@@ -2982,7 +2978,7 @@ public sealed class BackupService
                 string.Join(", ", l.Take(10).Select(f => string.IsNullOrWhiteSpace(f.DisplayName) ? f.Name : f.DisplayName))
                 + (l.Count > 10 ? ", ..." : "");
             // Where the desktop's files are in the backup: with the profile - or with the icons.
-            var backedUpDesktop = Path.Combine(BackupPath, "Benutzerprofil", "Desktop");
+            var backedUpDesktop = Path.Combine(BackupPath, BackupFolders.Profile, "Desktop");
             if (!Directory.Exists(backedUpDesktop)) backedUpDesktop = DesktopFiles.BackupFolder(BackupPath);
             var (inProfile, foreign) = DesktopIcons.ByOrigin(result.Missing, backedUpDesktop);
             if (inProfile.Count > 0)

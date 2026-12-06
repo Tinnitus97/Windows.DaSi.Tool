@@ -1836,6 +1836,39 @@ internal static partial class Program
                 brokenLinks.SequenceEqual(new[] { "Rechnung.pdf", "Firefox" }), string.Join(", ", brokenLinks));
         }
 
+        Console.WriteLine("\n== German names only where they must be ==");
+        {
+            // The names in a backup stay German for good (BackupFolders). Used as a
+            // folder or file name, they appear nowhere else as a bare literal -
+            // texts for the user come through Tr in both languages.
+            var repo = DaSiTesting.Fakes.Repository();
+            var fixedNames = new[]
+            {
+                BackupFolders.Profile, BackupFolders.Wifi, BackupFolders.Printers, BackupFolders.PrinterExport,
+                BackupFolders.LegacyWallpaper, BackupFolders.LegacyWallpaperPathFile, BackupFolders.LegacyWallpaperProfileFile,
+                BackupFolders.WallpaperImage, BackupFolders.BackupReportPrefix, BackupFolders.RestoreReportPrefix,
+            };
+            var asName = new[] { "Path.Combine(", "EnumerateFiles(", ".Add(", "== ", "const string", "return " };
+            var offenders = new List<string>();
+            var sources = Directory.EnumerateFiles(Path.Combine(repo, "Services"), "*.cs")
+                .Concat(Directory.EnumerateFiles(Path.Combine(repo, "ViewModels"), "*.cs"));
+            foreach (var source in sources.Where(f => Path.GetFileName(f) != "BackupFolders.cs"))
+            {
+                var lines = File.ReadAllLines(source);
+                for (int i = 0; i < lines.Length; i++)
+                {
+                    var code = lines[i].TrimStart();
+                    if (code.StartsWith("//", StringComparison.Ordinal)) continue;
+                    if (fixedNames.Any(n => code.Contains("\"" + n)) && asName.Any(code.Contains))
+                        offenders.Add($"{Path.GetFileName(source)}:{i + 1}");
+                }
+            }
+            Check("names of the backup (German for good) only in BackupFolders.cs, nowhere else as a bare folder or file name",
+                offenders.Count == 0, string.Join(", ", offenders));
+            Check("internal action names of the queue are English",
+                !File.ReadAllText(Path.Combine(repo, "ViewModels", "MainWindowViewModel.cs")).Contains("-Laufwerk\""));
+        }
+
         Console.WriteLine("\n== Taskbar icons ==");
         {
             var taskbarProfile = Path.Combine(root, "taskleiste", "Users", "Anwender");

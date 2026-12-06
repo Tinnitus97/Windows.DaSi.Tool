@@ -261,6 +261,10 @@ internal static class Program
         vm.IsEnglish = true;
         var en = props.ToDictionary(p => p.Name, p => (string?)p.GetValue(vm));
         vm.IsEnglish = false;
+        // And back: German -> English -> German gives exactly the German texts again.
+        var deAgain = props.ToDictionary(p => p.Name, p => (string?)p.GetValue(vm));
+        var notBack = props.Where(p => de[p.Name] != deAgain[p.Name] && p.Name is not "LogText").Select(p => $"{p.Name}: {deAgain[p.Name]}").ToList();
+        Check("every label back in German after English - the translation works both ways", notBack.Count == 0, string.Join(" | ", notBack));
         var same = props.Where(p => de[p.Name] == en[p.Name] && !string.IsNullOrEmpty(de[p.Name])
                                       && p.Name is not ("WindowTitle" or "SourcePath" or "BackupPath" or "LogText" or "ThemeIcon" or "UpdateBannerText"
                                                         or "ProgressText" or "StorageInfo"))
@@ -711,7 +715,7 @@ internal static class Program
             Click(FindButton(d, "Übernehmen"));
             Check("applied: marked, button shows the number, nothing backed up yet",
                 await WaitFor(() => vm.DriveButtonVisible) && vm.SelDrive && vm.DriveButtonText == "1 Ordner …" && vm.LogText.Contains("Vorgemerkt")
-                && !vm.LogText.Contains("Backup-Laufwerk") && !Directory.Exists(target) && (vm.TipDrive ?? "").Contains("Vorgemerkt: Daten"), vm.LogText);
+                && !vm.LogText.Contains("Backup-DriveFolders") && !Directory.Exists(target) && (vm.TipDrive ?? "").Contains("Vorgemerkt: Daten"), vm.LogText);
 
             // Change through the button: pre-selected folders are checked.
             Click(FindButton(w, "1 Ordner …"));
@@ -730,7 +734,7 @@ internal static class Program
             await Task.Delay(300);
             Render();
             Check("start does not ask again", w.OwnedWindows.Count == 0);
-            Check("run with the marked folders", await Finished(vm) && vm.LogText.Contains(": Daten, Scans") && vm.LogText.Contains("Backup-Laufwerk"), vm.LogText);
+            Check("run with the marked folders", await Finished(vm) && vm.LogText.Contains(": Daten, Scans") && vm.LogText.Contains("Backup-DriveFolders"), vm.LogText);
             Check("data in the backup (Windows)", !OperatingSystem.IsWindows() || File.Exists(Path.Combine(target, DriveFolders.BackupFolder, "Daten", "Kunden", "liste.txt")), vm.LogText);
             var report = Directory.GetFiles(target, "Sicherung-Protokoll_*.txt").FirstOrDefault();
             Check("report file names the action", report is not null && File.ReadAllText(report).Contains("Ordner unter"), report);
@@ -751,7 +755,7 @@ internal static class Program
             Click(FindButton(d, "Übernehmen"));
             Check("restore: marked", await WaitFor(() => vm.DriveButtonVisible) && vm.LogText.Contains("Vorgemerkt - Ordner nach"), vm.LogText);
             Click(start);
-            Check("restore ran", await Finished(vm) && vm.LogText.Contains("Restore-Laufwerk"), vm.LogText);
+            Check("restore ran", await Finished(vm) && vm.LogText.Contains("Restore-DriveFolders"), vm.LogText);
             Check("data on the new drive (Windows)", !OperatingSystem.IsWindows() || File.Exists(Path.Combine(fresh, "Daten", "Kunden", "liste.txt")), vm.LogText);
             vm.BackupPath = Path.Combine(root, "Ziel", "Lauf1");
             Check("different backup chosen: selection discarded", !vm.SelDrive && vm.ChosenDriveFolders.Count == 0);

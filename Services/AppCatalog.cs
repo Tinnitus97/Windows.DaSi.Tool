@@ -213,8 +213,8 @@ public static class AppCatalog
         {
             if (string.IsNullOrWhiteSpace(folder) || !Directory.Exists(folder)) return false;
             if (Enum.GetValues<BackupItem>().Any(p => Contains(folder, p))) return true;
-            return Directory.EnumerateFiles(folder, "Sicherung-Protokoll_*.txt").Any()
-                || Directory.EnumerateFiles(folder, "Wiederherstellung-Protokoll_*.txt").Any();
+            return Directory.EnumerateFiles(folder, BackupFolders.BackupReportPrefix + "*.txt").Any()
+                || Directory.EnumerateFiles(folder, BackupFolders.RestoreReportPrefix + "*.txt").Any();
         }
         catch { return false; }
     }
@@ -251,12 +251,12 @@ public static class AppCatalog
 
     /// <summary>Is there a wallpaper image in the backup?</summary>
     public static bool HasWallpaper(string backup)
-        => HasFiles(Path.Combine(backup, "Hintergrundbild"), "*", without: ".txt");
+        => HasFiles(Path.Combine(backup, BackupFolders.LegacyWallpaper), "*", without: ".txt");
 
     /// <summary>Is the item in the backup?</summary>
     private static bool Contains(string backup, BackupItem p)
     {
-        var profile = Path.Combine(backup, "Benutzerprofil");
+        var profile = Path.Combine(backup, BackupFolders.Profile);
         return p switch
         {
             BackupItem.Profile => Directory.Exists(profile),
@@ -265,8 +265,8 @@ public static class AppCatalog
             BackupItem.Opera => Opera.Variants(Path.Combine(backup, Opera.BackupFolder)).Count > 0,
             BackupItem.Winget => File.Exists(Path.Combine(backup, "Winget", "Export.json"))
                             || File.Exists(Path.Combine(backup, "Export.json")),
-            BackupItem.Wlan => HasFiles(Path.Combine(backup, "WLAN-Profile"), "*.xml"),
-            BackupItem.Printer => File.Exists(Path.Combine(backup, "Drucker", "Drucker.printerExport")),
+            BackupItem.Wlan => HasFiles(Path.Combine(backup, BackupFolders.Wifi), "*.xml"),
+            BackupItem.Printer => File.Exists(Path.Combine(backup, BackupFolders.Printers, BackupFolders.PrinterExport)),
             BackupItem.Design => HasWallpaper(backup) || DesignSettings.Exists(backup),
             BackupItem.DesktopShot => HasDesktopScreenshot(backup) || HasDesktopIcons(backup),
             BackupItem.Drive => DriveFolders.Exists(backup),

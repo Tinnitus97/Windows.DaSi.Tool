@@ -280,7 +280,8 @@ public partial class MainWindowViewModel : ObservableObject
     }
 
     [ObservableProperty] private bool _detailedLogging;
-    [ObservableProperty] private string _loggingLabel = "Log: aus";
+    /// <summary>The label of the log switch - in the current language.</summary>
+    public string LoggingLabel => DetailedLogging ? Tr("Log: an", "Log: on") : Tr("Log: aus", "Log: off");
 
     [ObservableProperty] private bool _updateAvailable;
     // The offered version; the notice text is built from it in the current
@@ -311,8 +312,6 @@ public partial class MainWindowViewModel : ObservableObject
         // Have all localized labels re-evaluated.
         OnPropertyChanged(string.Empty);
         // Update the dynamic labels as well.
-        LoggingLabel = Tr(DetailedLogging ? "Log: an" : "Log: aus",
-                          DetailedLogging ? "Log: on" : "Log: off");
         StorageInfo = Tr(_storageInfoDe, _storageInfoEn);
 
         // Switch the welcome text along as long as the log has no real lines yet.
@@ -800,9 +799,6 @@ public partial class MainWindowViewModel : ObservableObject
         _isEnglish = lang == "en";
         _selectedLanguageIndex = _isEnglish ? 1 : 0;
         Localizer.I.Lang = _isEnglish ? AppLang.En : AppLang.De;
-        // This used to keep saying "Log: aus" - even in an English environment,
-        // until the language was switched once.
-        _loggingLabel = Tr("Log: aus", "Log: off");
 
         // Take light/dark mode from Windows.
         _isLightTheme = SystemHelpers.IsWindowsLightTheme();
@@ -825,8 +821,7 @@ public partial class MainWindowViewModel : ObservableObject
     // ---- Toggle labels ----
     partial void OnDetailedLoggingChanged(bool value)
     {
-        LoggingLabel = Tr(value ? "Log: an" : "Log: aus",
-                          value ? "Log: on" : "Log: off");
+        OnPropertyChanged(nameof(LoggingLabel));
         // When switching ON, point out the performance impact: both in the log and
         // as a message on screen.
         if (value)
@@ -908,16 +903,16 @@ public partial class MainWindowViewModel : ObservableObject
     private System.Collections.Generic.List<string> SelectedBackupSubdirs()
     {
         var list = new System.Collections.Generic.List<string>();
-        if (SelUser)        list.Add("Benutzerprofil");
-        if (SelFirefox)     list.Add("Firefox-Profil");
-        if (SelEdge)        list.Add("Edge-Profil");
-        if (SelChrome)      list.Add("Chrome-Profil");
-        if (SelBrave)       list.Add("Brave-Profil");
+        if (SelUser)        list.Add(BackupFolders.Profile);
+        if (SelFirefox)     list.Add(AppCatalog.Firefox.BackupFolder);
+        if (SelEdge)        list.Add(AppCatalog.Edge.BackupFolder);
+        if (SelChrome)      list.Add(AppCatalog.Chrome.BackupFolder);
+        if (SelBrave)       list.Add(AppCatalog.Brave.BackupFolder);
         if (SelOpera)       list.Add(AppCatalog.Opera.BackupFolder);
-        if (SelThunderbird) list.Add("Thunderbird-Profil");
-        if (SelWlan)        list.Add("WLAN-Profile");
-        if (SelPrinter)     list.Add("Drucker");
-        if (SelDesignDesktop && PartDesign) { list.Add("Hintergrundbild"); list.Add(DesignSettings.FolderName); }
+        if (SelThunderbird) list.Add(AppCatalog.Thunderbird.BackupFolder);
+        if (SelWlan)        list.Add(BackupFolders.Wifi);
+        if (SelPrinter)     list.Add(BackupFolders.Printers);
+        if (SelDesignDesktop && PartDesign) { list.Add(BackupFolders.LegacyWallpaper); list.Add(DesignSettings.FolderName); }
         // With the desktop's files, if they were backed up without the profile.
         if (SelDesignDesktop && PartIcons) list.Add(DesktopIcons.FolderName);
         // The winget list is just a small text file; negligible.
@@ -993,7 +988,7 @@ public partial class MainWindowViewModel : ObservableObject
                         // For the user profile, the same excludes as for the restore itself:
                         // unchecked, AppData and the cloud folders stay out - then they do not
                         // count here either.
-                        if (sub == "Benutzerprofil" && System.IO.Directory.Exists(full))
+                        if (sub == BackupFolders.Profile && System.IO.Directory.Exists(full))
                             size += SystemHelpers.GetDirectorySize(full,
                                         ProfileExcludes.Build(full, selAppData, selCloud), ct);
                         else if (System.IO.Directory.Exists(full))
@@ -1006,7 +1001,7 @@ public partial class MainWindowViewModel : ObservableObject
                     // Without the profile: AppData and cloud folders from the backup on their own.
                     if (!selUser)
                     {
-                        var profileBackup = System.IO.Path.Combine(backupPath, "Benutzerprofil");
+                        var profileBackup = System.IO.Path.Combine(backupPath, BackupFolders.Profile);
                         var appData = System.IO.Path.Combine(profileBackup, "AppData");
                         if (selAppData && System.IO.Directory.Exists(appData))
                             size += SystemHelpers.GetDirectorySize(appData, ct: ct);
@@ -1259,7 +1254,7 @@ public partial class MainWindowViewModel : ObservableObject
         // written back. This used to search the target profile; on a fresh
         // computer it has no cloud folders yet, and the prompt said "none
         // detected" while OneDrive was about to be restored.
-        var location = IsRestoreMode ? Path.Combine(BackupPath, "Benutzerprofil") : SourcePath;
+        var location = IsRestoreMode ? Path.Combine(BackupPath, BackupFolders.Profile) : SourcePath;
         var found = CloudProviders.Detect(location);
         var list = found.Count > 0
             ? CloudProviders.Summarize(found)
@@ -1487,7 +1482,7 @@ public partial class MainWindowViewModel : ObservableObject
         // Folders under C:\: pre-selected when the item was checked. If the choice
         // is missing (item checked without a list), ask once more now.
         _driveFoldersThisRun = null;
-        if (tasks.Contains("Backup-Laufwerk") || tasks.Contains("Restore-Laufwerk"))
+        if (tasks.Contains("Backup-DriveFolders") || tasks.Contains("Restore-DriveFolders"))
         {
             if (_driveFoldersChosen.Count == 0) await ChooseDriveFolders();
             if (_driveFoldersChosen.Count == 0)
@@ -1602,7 +1597,7 @@ public partial class MainWindowViewModel : ObservableObject
             if (SelWinget)      t.Add("Import-Winget");
             if (SelWlan)        t.Add("Import-Wlan");
             if (SelPrinter)     t.Add("Import-Printer");
-            if (SelDrive)    t.Add("Restore-Laufwerk");
+            if (SelDrive)    t.Add("Restore-DriveFolders");
             // Icons and taskbar BEFORE the design: Explorer is restarted for the
             // taskbar. On Windows 11, an Explorer that was killed restores its last
             // saved wallpaper at startup - set before that, the restored color was
@@ -1639,7 +1634,7 @@ public partial class MainWindowViewModel : ObservableObject
             if (SelWinget)      t.Add("Export-Winget");
             if (SelWlan)        t.Add("Export-Wlan");
             if (SelPrinter)     t.Add("Export-Printer");
-            if (SelDrive)    t.Add("Backup-Laufwerk");
+            if (SelDrive)    t.Add("Backup-DriveFolders");
             if (SelDesignDesktop && PartDesign) t.Add("Export-Design");
         }
         return t;
@@ -1688,7 +1683,7 @@ public partial class MainWindowViewModel : ObservableObject
                     case "Export-Wlan":        await _backup.ExportWlan(); break;
                     case "Export-Printer":     await _backup.ExportPrinters(); break;
                     case "Export-Design":      await _backup.ExportDesign(); break;
-                    case "Backup-Laufwerk":    await _backup.BackupDriveFolders((_driveFoldersThisRun ?? new()).Select(e => e.Path).ToList()); break;
+                    case "Backup-DriveFolders": await _backup.BackupDriveFolders((_driveFoldersThisRun ?? new()).Select(e => e.Path).ToList()); break;
                     case "Capture-DesktopShot":
                         await _backup.CaptureDesktop();
                         await BringMainWindowToFront();
@@ -1708,7 +1703,7 @@ public partial class MainWindowViewModel : ObservableObject
                     case "Import-Wlan":         await _backup.ImportWlan(); break;
                     case "Import-Printer":      await _backup.ImportPrinters(); break;
                     case "Import-Design":       await _backup.ImportDesign(); break;
-                    case "Restore-Laufwerk":    await _backup.RestoreDriveFolders((_driveFoldersThisRun ?? new()).Select(e => e.Name).ToList()); break;
+                    case "Restore-DriveFolders": await _backup.RestoreDriveFolders((_driveFoldersThisRun ?? new()).Select(e => e.Name).ToList()); break;
                     case "Show-DesktopShot":    await _backup.ShowDesktopScreenshot(); break;
                     case "Restore-DesktopIcons": await _backup.RestoreDesktopIcons(); break;
                 }
@@ -1741,7 +1736,7 @@ public partial class MainWindowViewModel : ObservableObject
 
     /// <summary>
     /// Writes a short summary to the log and puts a log file into the backup
-    /// target (Sicherungs-Protokoll_YYYY-MM-DD_HH-MM.txt).
+    /// target (Sicherung-Protokoll_&lt;computer&gt;_YYYY-MM-DD_HH-MM.txt, see <see cref="BackupFolders"/>).
     /// </summary>
     private void WriteRunSummaryAndReport(DateTime start, TimeSpan duration,
                                          List<(string action, bool ok)> results)
@@ -1770,7 +1765,8 @@ public partial class MainWindowViewModel : ObservableObject
             var pcName = Environment.MachineName;
             foreach (var ch in Path.GetInvalidFileNameChars())
                 pcName = pcName.Replace(ch, '_');
-            var fileName = $"{(restore ? "Wiederherstellung" : "Sicherung")}-Protokoll_{pcName}_{start:yyyy-MM-dd_HH-mm}.txt";
+            // The name stays German in both languages - the tool recognizes a backup folder by it (BackupFolders).
+            var fileName = $"{(restore ? BackupFolders.RestoreReportPrefix : BackupFolders.BackupReportPrefix)}{pcName}_{start:yyyy-MM-dd_HH-mm}.txt";
             var path = Path.Combine(_runTarget, fileName);
 
             var sb = new System.Text.StringBuilder();
@@ -1837,7 +1833,7 @@ public partial class MainWindowViewModel : ObservableObject
             "Export-Design" or "Import-Design"            => Tr("Design (Hintergrund, Farben, Mauszeiger, Taskleiste, Ordneroptionen, Schriftarten)", "Design (wallpaper, colors, pointer, taskbar, folder options, fonts)"),
             "Capture-DesktopShot" or "Show-DesktopShot"   => Tr("Desktop-Foto", "Desktop picture"),
             "Backup-DesktopIcons" or "Restore-DesktopIcons" => Tr("Desktop-Symbole und Taskleiste", "Desktop icons and taskbar"),
-            "Backup-Laufwerk" or "Restore-Laufwerk"       => Tr($"Ordner unter {DriveFolders.Root}", $"Folders under {DriveFolders.Root}"),
+            "Backup-DriveFolders" or "Restore-DriveFolders" => Tr($"Ordner unter {DriveFolders.Root}", $"Folders under {DriveFolders.Root}"),
             _ => choice
         };
     }
@@ -2040,7 +2036,7 @@ public partial class MainWindowViewModel : ObservableObject
                          + "Bleibt der Fehler, steht die Ursache in WindowsDaSiTool_Absturz.log auf dem Desktop.",
                          "The folder dialog could not be opened. Please try again. "
                          + "If the error persists, the cause is in WindowsDaSiTool_Absturz.log on the desktop.");
-            Log("[WARNUNG] " + msg);
+            Log(Tr("[WARNUNG] ", "[WARNING] ") + msg);
             await ShowInfo(Tr("Ordner-Dialog", "Folder dialog"), msg);
         }
         return null;
