@@ -10,17 +10,20 @@ namespace WindowsDaSiTool.Services;
 /// Works on the file format of a shortcut (.lnk, Microsoft's [MS-SHLLINK])
 /// directly - without Windows, so it can be tested anywhere.
 ///
-/// Why: a shortcut remembers the computer it was made on ("distributed link
-/// tracking", the TrackerDataBlock with the computer's name). If its target is
-/// missing - a program not installed yet on the new computer - Windows asks
-/// that old computer over the network where the file went, and wants network
-/// credentials for it ("Netzwerkanmeldeinformationen eingeben ... TINNITUS-PC").
-/// A shortcut put on a new computer therefore loses that reference and gets
-/// link tracking switched off. Windows also searches the target's original
-/// place (LinkInfo) - which on a copied shortcut can lead to the old computer
-/// too; if the shortcut knows its target from its ID list as well, LinkInfo is
-/// ignored from then on. Its target stays as it is: once the program is
-/// installed, the shortcut works.
+/// Why: a shortcut can refer to the computer it was made on, in two places.
+/// The TrackerDataBlock names that computer for "distributed link tracking".
+/// And LinkInfo, the original place of the target, holds the network path too
+/// if the folder was shared there - C:\Users shared as \\TINNITUS-PC\Users, for
+/// instance. If the target is missing on the new computer (a program not
+/// installed yet), Windows looks for it on the old computer over the network
+/// and asks for network credentials ("Netzwerkanmeldeinformationen eingeben
+/// ... TINNITUS-PC"). Found with a real shortcut of Spotify, installed below
+/// AppData.
+///
+/// A shortcut put on a new computer therefore loses both references - only
+/// those to the OLD computer: a shortcut to a NAS or another server keeps its
+/// network path, Windows needs it to reconnect a network drive. Its target
+/// stays as it is: once the program is installed, the shortcut works.
 /// </summary>
 public static class ShortcutFile
 {
@@ -30,6 +33,7 @@ public static class ShortcutFile
     // LinkFlags of the header.
     private const uint HasLinkTargetIdList = 0x00000001, HasLinkInfo = 0x00000002, IsUnicode = 0x00000080;
     private static readonly uint[] StringFlags = { 0x04, 0x08, 0x10, 0x20, 0x40 };   // name, relative path, working dir, arguments, icon
+
     /// <summary>"ForceNoLinkTrack": Windows does not track the target across computers.</summary>
     public const uint ForceNoLinkTrack = 0x00040000;
 
@@ -39,82 +43,88 @@ public static class ShortcutFile
     /// <summary>Signature of the TrackerDataBlock - the one with the computer's name.</summary>
     private const uint TrackerSignature = 0xA0000003;
 
-    /// <summary>
-    /// The shortcut without a reference to the computer it was made on: link
-    /// tracking off, the TrackerDataBlock removed - everything else as it was.
-    /// null if the file is not a shortcut in the known format (then it stays as it is).
-    /// </summary>
-    public static byte[]? WithoutLinkTracking(byte[] lnk)
-    {
-        var start = ExtraDataStart(lnk);
-        if (start < 0) return null;
-        var blocks = ExtraDataBlocks(lnk, start);
-        if (blocks is null) return null;
+    /// <summary>The parts of a shortcut file: where LinkInfo is, where the ExtraData blocks are.</summary>
+    private sealed record Layout(uint Flags, int LinkInfoOffset, int LinkInfoSize, int ExtraDataStart,
+                                 List<(int Offset, int Size, uint Signature)> Blocks, int End);
 
-        // Everything up to the ExtraData blocks, with link tracking switched off - and
-        // the original place ignored if the ID list names the target as well (without
-        // it, LinkInfo may be all the shortcut knows of its target).
-        var head = lnk.AsSpan(0, start).ToArray();
-        var flags = BitConverter.ToUInt32(lnk, FlagsOffset) | ForceNoLinkTrack;
-        if ((flags & HasLinkTargetIdList) != 0) flags |= ForceNoLinkInfo;
-        BitConverter.GetBytes(flags).CopyTo(head, FlagsOffset);
+    /// <summary>
+    /// The shortcut for the new computer: without the references to
+    /// <paramref name="oldComputer"/> - the TrackerDataBlock naming it (link
+    /// tracking switched off) and the original place if it is a network path on
+    /// it (only if the ID list names the target as well; without it, LinkInfo may
+    /// be all the shortcut knows of its target). Everything else as it was; a
+    /// shortcut not referring to the old computer comes back unchanged. null if
+    /// the file is not a shortcut in the known format (then it stays as it is).
+    /// </summary>
+    public static byte[]? ForNewComputer(byte[] lnk, string oldComputer)
+    {
+        if (Parse(lnk) is not { } p) return null;
+        bool trackerOld = SameComputer(TrackedComputer(lnk, p), oldComputer);
+        bool linkInfoOld = (p.Flags & HasLinkTargetIdList) != 0 && SameComputer(LinkInfoComputer(lnk, p), oldComputer);
+        if (!trackerOld && !linkInfoOld) return (byte[])lnk.Clone();
+
+        var flags = p.Flags;
+        if (trackerOld) flags |= ForceNoLinkTrack;
+        if (linkInfoOld) flags = (flags & ~HasLinkInfo) | ForceNoLinkInfo;
+
         var result = new List<byte>(lnk.Length);
-        result.AddRange(head);
-        // The blocks without the one naming the computer.
-        foreach (var (offset, size, signature) in blocks.Value.Blocks)
-            if (signature != TrackerSignature)
+        var header = lnk.AsSpan(0, HeaderSize).ToArray();
+        BitConverter.GetBytes(flags).CopyTo(header, FlagsOffset);
+        result.AddRange(header);
+        // ID list, LinkInfo (unless it goes) and the strings.
+        if (linkInfoOld)
+        {
+            result.AddRange(lnk.AsSpan(HeaderSize, p.LinkInfoOffset - HeaderSize).ToArray());
+            result.AddRange(lnk.AsSpan(p.LinkInfoOffset + p.LinkInfoSize, p.ExtraDataStart - p.LinkInfoOffset - p.LinkInfoSize).ToArray());
+        }
+        else
+            result.AddRange(lnk.AsSpan(HeaderSize, p.ExtraDataStart - HeaderSize).ToArray());
+        // The blocks - without the one naming the old computer.
+        foreach (var (offset, size, signature) in p.Blocks)
+            if (!(trackerOld && signature == TrackerSignature))
                 result.AddRange(lnk.AsSpan(offset, size).ToArray());
         // The terminal block (and anything after it) unchanged.
-        result.AddRange(lnk.AsSpan(blocks.Value.End).ToArray());
+        result.AddRange(lnk.AsSpan(p.End).ToArray());
         return result.ToArray();
     }
 
+    /// <summary>Does the shortcut refer to this computer - for link tracking or with a network path on it?</summary>
+    public static bool RefersTo(byte[] lnk, string computer)
+        => Parse(lnk) is { } p && (SameComputer(TrackedComputer(lnk, p), computer) || SameComputer(LinkInfoComputer(lnk, p), computer));
+
     /// <summary>The name of the computer the shortcut refers to for link tracking - null if none (or not readable).</summary>
-    public static string? TrackedComputer(byte[] lnk)
-    {
-        var start = ExtraDataStart(lnk);
-        if (start < 0 || ExtraDataBlocks(lnk, start) is not { } blocks) return null;
-        foreach (var (offset, size, signature) in blocks.Blocks)
-        {
-            // BlockSize, Signature, Length, Version - then the computer's NetBIOS name, 16 bytes.
-            if (signature != TrackerSignature || size < 32) continue;
-            var name = Encoding.ASCII.GetString(lnk, offset + 16, 16).TrimEnd('\0');
-            return name.Length > 0 ? name : null;
-        }
-        return null;
-    }
+    public static string? TrackedComputer(byte[] lnk) => Parse(lnk) is { } p ? TrackedComputer(lnk, p) : null;
+
+    /// <summary>The computer of the network path in the original place ("\\TINNITUS-PC\Users" -> "TINNITUS-PC") - null if none.</summary>
+    public static string? LinkInfoComputer(byte[] lnk) => Parse(lnk) is { } p ? LinkInfoComputer(lnk, p) : null;
 
     /// <summary>
-    /// Removes the reference to ANOTHER computer from the shortcuts directly in
-    /// <paramref name="folder"/> - also from those already there, e.g. put there
-    /// by an earlier restore or with the user profile. Shortcuts that refer to
-    /// this computer stay as they are. Their date stays as well.
+    /// Removes the references to <paramref name="oldComputer"/> from the
+    /// shortcuts directly in <paramref name="folder"/> - also from those already
+    /// there, e.g. put there by an earlier restore or with the user profile.
+    /// Their date stays.
     /// </summary>
-    /// <returns>The shortcuts cleaned (file names) and the computers they referred to.</returns>
-    public static (List<string> Cleaned, List<string> Computers) CleanFolder(string folder, string thisComputer)
+    /// <returns>The shortcuts cleaned (file names).</returns>
+    public static List<string> CleanFolder(string folder, string oldComputer)
     {
         var cleaned = new List<string>();
-        var computers = new List<string>();
         IEnumerable<string> files;
         try { files = Directory.EnumerateFiles(folder, "*.lnk").ToList(); }
-        catch { return (cleaned, computers); }
+        catch { return cleaned; }
         foreach (var file in files)
         {
             try
             {
                 var bytes = File.ReadAllBytes(file);
-                var computer = TrackedComputer(bytes);
-                if (computer is null || computer.Equals(thisComputer, StringComparison.OrdinalIgnoreCase)) continue;
-                if (WithoutLinkTracking(bytes) is not { } clean) continue;
+                if (!RefersTo(bytes, oldComputer) || ForNewComputer(bytes, oldComputer) is not { } clean || clean.SequenceEqual(bytes)) continue;
                 var written = File.GetLastWriteTimeUtc(file);
                 File.WriteAllBytes(file, clean);
                 File.SetLastWriteTimeUtc(file, written);
                 cleaned.Add(Path.GetFileName(file));
-                if (!computers.Contains(computer, StringComparer.OrdinalIgnoreCase)) computers.Add(computer);
             }
             catch { /* locked or not writable - that one stays */ }
         }
-        return (cleaned, computers);
+        return cleaned;
     }
 
     /// <summary>
@@ -125,18 +135,16 @@ public static class ShortcutFile
     public static List<string> PlacesNaming(byte[] lnk, string computer)
     {
         var places = new List<string>();
-        if (string.IsNullOrWhiteSpace(computer)) return places;
-        var start = ExtraDataStart(lnk);
-        if (start < 0 || ExtraDataBlocks(lnk, start) is not { } blocks) return places;
-        var flags = BitConverter.ToUInt32(lnk, FlagsOffset);
+        if (string.IsNullOrWhiteSpace(computer) || Parse(lnk) is not { } p) return places;
 
         // The parts in the order of the file.
         var parts = new List<(string Name, int Offset, int Length)> { ("Header", 0, HeaderSize) };
-        int pos = HeaderSize;
-        if ((flags & HasLinkTargetIdList) != 0) { int n = 2 + BitConverter.ToUInt16(lnk, pos); parts.Add(("IDList", pos, n)); pos += n; }
-        if ((flags & HasLinkInfo) != 0) { int n = (int)BitConverter.ToUInt32(lnk, pos); parts.Add(("LinkInfo", pos, n)); pos += n; }
-        if (start > pos) parts.Add(("StringData", pos, start - pos));
-        foreach (var (offset, size, signature) in blocks.Blocks)
+        int afterIdList = p.LinkInfoOffset >= 0 ? p.LinkInfoOffset : StringDataStart(lnk, p);
+        if (afterIdList > HeaderSize) parts.Add(("IDList", HeaderSize, afterIdList - HeaderSize));
+        if (p.LinkInfoOffset >= 0) parts.Add(("LinkInfo", p.LinkInfoOffset, p.LinkInfoSize));
+        int strings = StringDataStart(lnk, p);
+        if (p.ExtraDataStart > strings) parts.Add(("StringData", strings, p.ExtraDataStart - strings));
+        foreach (var (offset, size, signature) in p.Blocks)
             parts.Add((BlockName(signature), offset, size));
 
         foreach (var (name, offset, length) in parts)
@@ -149,6 +157,94 @@ public static class ShortcutFile
                 places.Add(name);
         }
         return places;
+    }
+
+    // ------------------------------------------------------------ Reading the format
+
+    private static bool SameComputer(string? a, string? b)
+        => !string.IsNullOrWhiteSpace(a) && !string.IsNullOrWhiteSpace(b) && a.Equals(b, StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>Header, ID list, LinkInfo, strings and ExtraData blocks - null if they do not add up.</summary>
+    private static Layout? Parse(byte[] lnk)
+    {
+        if (lnk.Length < HeaderSize + 4 || BitConverter.ToUInt32(lnk, 0) != HeaderSize) return null;
+        var flags = BitConverter.ToUInt32(lnk, FlagsOffset);
+        long pos = HeaderSize;
+        if ((flags & HasLinkTargetIdList) != 0)
+        {
+            if (pos + 2 > lnk.Length) return null;
+            pos += 2 + BitConverter.ToUInt16(lnk, (int)pos);
+        }
+        int linkInfoOffset = -1, linkInfoSize = 0;
+        if ((flags & HasLinkInfo) != 0)
+        {
+            if (pos + 4 > lnk.Length) return null;
+            linkInfoOffset = (int)pos;
+            linkInfoSize = (int)BitConverter.ToUInt32(lnk, (int)pos);
+            if (linkInfoSize < 4) return null;
+            pos += linkInfoSize;
+        }
+        int charSize = (flags & IsUnicode) != 0 ? 2 : 1;
+        foreach (var flag in StringFlags)
+        {
+            if ((flags & flag) == 0) continue;
+            if (pos + 2 > lnk.Length) return null;
+            pos += 2 + BitConverter.ToUInt16(lnk, (int)pos) * charSize;
+        }
+        if (pos > lnk.Length) return null;
+
+        var blocks = new List<(int, int, uint)>();
+        int start = (int)pos;
+        while (true)
+        {
+            // No terminal block at all is allowed - then the file just ends.
+            if (pos + 4 > lnk.Length)
+                return pos == lnk.Length ? new Layout(flags, linkInfoOffset, linkInfoSize, start, blocks, (int)pos) : null;
+            var size = BitConverter.ToUInt32(lnk, (int)pos);
+            if (size < 4) return new Layout(flags, linkInfoOffset, linkInfoSize, start, blocks, (int)pos);
+            if (size < 8 || pos + size > lnk.Length) return null;
+            blocks.Add(((int)pos, (int)size, BitConverter.ToUInt32(lnk, (int)pos + 4)));
+            pos += size;
+        }
+    }
+
+    private static int StringDataStart(byte[] lnk, Layout p)
+    {
+        if (p.LinkInfoOffset >= 0) return p.LinkInfoOffset + p.LinkInfoSize;
+        return (p.Flags & HasLinkTargetIdList) != 0 ? HeaderSize + 2 + BitConverter.ToUInt16(lnk, HeaderSize) : HeaderSize;
+    }
+
+    private static string? TrackedComputer(byte[] lnk, Layout p)
+    {
+        foreach (var (offset, size, signature) in p.Blocks)
+        {
+            // BlockSize, Signature, Length, Version - then the computer's NetBIOS name, 16 bytes.
+            if (signature != TrackerSignature || size < 32) continue;
+            var name = Encoding.ASCII.GetString(lnk, offset + 16, 16).Split('\0')[0];
+            return name.Length > 0 ? name : null;
+        }
+        return null;
+    }
+
+    /// <summary>The computer of LinkInfo's network path (CommonNetworkRelativeLink, NetName "\\computer\share").</summary>
+    private static string? LinkInfoComputer(byte[] lnk, Layout p)
+    {
+        // LinkInfoSize, LinkInfoHeaderSize, LinkInfoFlags, VolumeIDOffset, LocalBasePathOffset,
+        // CommonNetworkRelativeLinkOffset, CommonPathSuffixOffset.
+        int li = p.LinkInfoOffset;
+        if (li < 0 || p.LinkInfoSize < 28) return null;
+        var linkInfoFlags = BitConverter.ToUInt32(lnk, li + 8);
+        if ((linkInfoFlags & 0x2) == 0) return null;   // CommonNetworkRelativeLinkAndPathSuffix
+        int network = li + (int)BitConverter.ToUInt32(lnk, li + 20);
+        if (network + 12 > li + p.LinkInfoSize) return null;
+        int netName = network + (int)BitConverter.ToUInt32(lnk, network + 8);
+        if (netName >= li + p.LinkInfoSize) return null;
+        int end = Array.IndexOf(lnk, (byte)0, netName, li + p.LinkInfoSize - netName);
+        if (end < 0) return null;
+        var path = Encoding.Latin1.GetString(lnk, netName, end - netName);
+        if (!path.StartsWith(@"\\", StringComparison.Ordinal)) return null;
+        var computer = path[2..].Split('\\')[0];
+        return computer.Length > 0 ? computer : null;
     }
 
     /// <summary>The ExtraData blocks by their name in [MS-SHLLINK].</summary>
@@ -167,51 +263,4 @@ public static class ShortcutFile
         0xA000000C => "VistaAndAboveIDListDataBlock",
         _ => $"0x{signature:X8}",
     };
-
-    /// <summary>Is link tracking switched off - and no computer named any more?</summary>
-    public static bool IsLinkTrackingOff(byte[] lnk)
-        => ExtraDataStart(lnk) >= 0 && (BitConverter.ToUInt32(lnk, FlagsOffset) & ForceNoLinkTrack) != 0 && TrackedComputer(lnk) is null;
-
-    /// <summary>Where the ExtraData blocks begin - after header, ID list, LinkInfo and the strings; -1 if the file is not a shortcut.</summary>
-    private static int ExtraDataStart(byte[] lnk)
-    {
-        if (lnk.Length < HeaderSize + 4 || BitConverter.ToUInt32(lnk, 0) != HeaderSize) return -1;
-        var flags = BitConverter.ToUInt32(lnk, FlagsOffset);
-        long pos = HeaderSize;
-        if ((flags & HasLinkTargetIdList) != 0)
-        {
-            if (pos + 2 > lnk.Length) return -1;
-            pos += 2 + BitConverter.ToUInt16(lnk, (int)pos);
-        }
-        if ((flags & HasLinkInfo) != 0)
-        {
-            if (pos + 4 > lnk.Length) return -1;
-            pos += BitConverter.ToUInt32(lnk, (int)pos);
-        }
-        int charSize = (flags & IsUnicode) != 0 ? 2 : 1;
-        foreach (var flag in StringFlags)
-        {
-            if ((flags & flag) == 0) continue;
-            if (pos + 2 > lnk.Length) return -1;
-            pos += 2 + BitConverter.ToUInt16(lnk, (int)pos) * charSize;
-        }
-        return pos <= lnk.Length ? (int)pos : -1;
-    }
-
-    /// <summary>The ExtraData blocks (offset, size, signature) and where the terminal block begins; null if they do not add up.</summary>
-    private static (List<(int Offset, int Size, uint Signature)> Blocks, int End)? ExtraDataBlocks(byte[] lnk, int start)
-    {
-        var blocks = new List<(int, int, uint)>();
-        long pos = start;
-        while (true)
-        {
-            // No terminal block at all is allowed - then the file just ends.
-            if (pos + 4 > lnk.Length) return pos == lnk.Length ? (blocks, (int)pos) : null;
-            var size = BitConverter.ToUInt32(lnk, (int)pos);
-            if (size < 4) return (blocks, (int)pos);
-            if (size < 8 || pos + size > lnk.Length) return null;
-            blocks.Add(((int)pos, (int)size, BitConverter.ToUInt32(lnk, (int)pos + 4)));
-            pos += size;
-        }
-    }
 }

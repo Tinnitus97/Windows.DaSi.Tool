@@ -1878,8 +1878,10 @@ internal static partial class Program
         Console.WriteLine("\n== Shortcut file: no reference to the old computer ==");
         {
             // A shortcut as Windows writes it ([MS-SHLLINK]): header, optional ID list and
-            // LinkInfo, the strings, then the ExtraData blocks - among them the one with
-            // the name of the computer it was made on.
+            // LinkInfo (the original place, with the network path if the folder was
+            // shared), the strings, then the ExtraData blocks - among them the one with
+            // the computer for link tracking. Built like the real Spotify shortcut of a
+            // test PC, whose C:\Users was shared as \\TINNITUS-PC\Users.
             static byte[] Lnk(uint flags, byte[] middle, params byte[][] blocks)
             {
                 var b = new List<byte>();
@@ -1900,53 +1902,69 @@ internal static partial class Program
                 for (int i = 32; i < size; i++) block[i] = (byte)i;   // the IDs of the tracked file
                 return block;
             }
+            static byte[] LinkInfo(string? netName)
+            {
+                var volume = new List<byte>();
+                volume.AddRange(BitConverter.GetBytes(0x11)); volume.AddRange(BitConverter.GetBytes(3));
+                volume.AddRange(BitConverter.GetBytes(0x1234)); volume.AddRange(BitConverter.GetBytes(0x10)); volume.Add(0);
+                var local = System.Text.Encoding.ASCII.GetBytes(@"C:\Users\" + "\0");
+                var network = new List<byte>();
+                if (netName is not null)
+                {
+                    var n = System.Text.Encoding.ASCII.GetBytes(netName + "\0");
+                    network.AddRange(BitConverter.GetBytes(0x14 + n.Length)); network.AddRange(BitConverter.GetBytes(2));
+                    network.AddRange(BitConverter.GetBytes(0x14)); network.AddRange(BitConverter.GetBytes(0)); network.AddRange(BitConverter.GetBytes(0x20000));
+                    network.AddRange(n);
+                }
+                var suffix = System.Text.Encoding.ASCII.GetBytes(@"Anwender\AppData\Roaming\Spotify\Spotify.exe" + "\0");
+                int volumeAt = 0x1C, localAt = volumeAt + volume.Count, networkAt = localAt + local.Length, suffixAt = networkAt + network.Count;
+                var li = new List<byte>();
+                li.AddRange(BitConverter.GetBytes(suffixAt + suffix.Length)); li.AddRange(BitConverter.GetBytes(0x1C));
+                li.AddRange(BitConverter.GetBytes(netName is null ? 1 : 3)); li.AddRange(BitConverter.GetBytes(volumeAt));
+                li.AddRange(BitConverter.GetBytes(localAt)); li.AddRange(BitConverter.GetBytes(netName is null ? 0 : networkAt));
+                li.AddRange(BitConverter.GetBytes(suffixAt));
+                li.AddRange(volume); li.AddRange(local); li.AddRange(network); li.AddRange(suffix);
+                return li.ToArray();
+            }
+            var idList = new List<byte>(BitConverter.GetBytes((ushort)4)); idList.AddRange(new byte[] { 1, 2, 3, 4 });
             var name = new List<byte>(BitConverter.GetBytes((ushort)3));
             name.AddRange(System.Text.Encoding.Unicode.GetBytes("abc"));
+            var shared = LinkInfo(@"\\TINNITUS-PC\Users");
             var tracker = Block(0xA0000003, 0x60, "TINNITUS-PC");
             var knownFolder = Block(0xA000000B, 0x1C);
             var terminal = new byte[4];
-            var lnk = Lnk(0x84, name.ToArray(), tracker, knownFolder, terminal);   // HasName | IsUnicode
+            // ID list | LinkInfo | name | Unicode
+            var lnk = Lnk(0x87, idList.Concat(shared).Concat(name).ToArray(), tracker, knownFolder, terminal);
 
-            Check("shortcut: the old computer is named in it", ShortcutFile.TrackedComputer(lnk) == "TINNITUS-PC" && !ShortcutFile.IsLinkTrackingOff(lnk));
-            var clean = ShortcutFile.WithoutLinkTracking(lnk)!;
-            var flagsNow = BitConverter.ToUInt32(clean, 0x14);
-            Check("shortcut cleaned: tracking off, the computer's block gone, everything else as it was",
-                clean.Length == lnk.Length - 0x60 && flagsNow == (0x84u | ShortcutFile.ForceNoLinkTrack)
-                && ShortcutFile.TrackedComputer(clean) is null && ShortcutFile.IsLinkTrackingOff(clean)
-                && clean.AsSpan(0x18, 0x4C - 0x18 + name.Count).SequenceEqual(lnk.AsSpan(0x18, 0x4C - 0x18 + name.Count))
-                && clean.AsSpan(0x4C + name.Count, 0x1C).SequenceEqual(knownFolder) && clean.AsSpan(clean.Length - 4).SequenceEqual(terminal));
-            Check("shortcut cleaned twice: the same", ShortcutFile.WithoutLinkTracking(clean)!.SequenceEqual(clean));
-
-            // With an ID list and LinkInfo in front - and without a terminal block at the end.
-            var idList = new List<byte>(BitConverter.GetBytes((ushort)4)); idList.AddRange(new byte[] { 1, 2, 3, 4 });
-            var linkInfo = new List<byte>(BitConverter.GetBytes(28)); linkInfo.AddRange(new byte[24]);
-            var full = Lnk(0x03, idList.Concat(linkInfo).ToArray(), knownFolder, tracker);
-            var fullClean = ShortcutFile.WithoutLinkTracking(full);
-            Check("shortcut with ID list and LinkInfo, without terminal block: cleaned as well, LinkInfo ignored from now on",
-                fullClean is not null && fullClean.Length == full.Length - 0x60 && ShortcutFile.IsLinkTrackingOff(fullClean)
-                && (BitConverter.ToUInt32(fullClean, 0x14) & ShortcutFile.ForceNoLinkInfo) != 0
-                && fullClean.AsSpan(0x4C, 6 + 28).SequenceEqual(full.AsSpan(0x4C, 6 + 28)));
-            var untracked = Lnk(0x84, name.ToArray(), knownFolder, terminal);
-            Check("shortcut without the computer's block: only tracking switched off",
-                ShortcutFile.WithoutLinkTracking(untracked) is { } u && u.Length == untracked.Length && ShortcutFile.IsLinkTrackingOff(u));
-            // A whole folder: only shortcuts that refer to ANOTHER computer are cleaned, their date stays.
-            var lnkFolder = Path.Combine(root, "verknuepfungen-alt");
-            Directory.CreateDirectory(lnkFolder);
-            File.WriteAllBytes(Path.Combine(lnkFolder, "Alt.lnk"), lnk);
-            var own = Lnk(0x84, name.ToArray(), Block(0xA0000003, 0x60, "DIESER-PC"), terminal);
-            File.WriteAllBytes(Path.Combine(lnkFolder, "Hier.lnk"), own);
-            File.WriteAllBytes(Path.Combine(lnkFolder, "Ohne.lnk"), untracked);
-            File.WriteAllText(Path.Combine(lnkFolder, "Notiz.txt"), "TINNITUS-PC");
-            var oldDate = new DateTime(2020, 1, 2, 3, 4, 5, DateTimeKind.Utc);
-            File.SetLastWriteTimeUtc(Path.Combine(lnkFolder, "Alt.lnk"), oldDate);
-            var (cleanedLinks, computers) = ShortcutFile.CleanFolder(lnkFolder, "dieser-pc");
-            Check("folder: only the shortcut referring to another computer cleaned, its date kept",
-                cleanedLinks.SequenceEqual(new[] { "Alt.lnk" }) && computers.SequenceEqual(new[] { "TINNITUS-PC" })
-                && ShortcutFile.IsLinkTrackingOff(File.ReadAllBytes(Path.Combine(lnkFolder, "Alt.lnk")))
-                && File.ReadAllBytes(Path.Combine(lnkFolder, "Hier.lnk")).SequenceEqual(own)
-                && File.GetLastWriteTimeUtc(Path.Combine(lnkFolder, "Alt.lnk")) == oldDate,
-                string.Join(", ", cleanedLinks));
-            Check("folder that does not exist: nothing cleaned", ShortcutFile.CleanFolder(Path.Combine(root, "gibt-es-nicht"), "X").Cleaned.Count == 0);
+            Check("shortcut: the old computer named for link tracking and in the network path of the original place",
+                ShortcutFile.TrackedComputer(lnk) == "TINNITUS-PC" && ShortcutFile.LinkInfoComputer(lnk) == "TINNITUS-PC"
+                && ShortcutFile.RefersTo(lnk, "tinnitus-pc") && ShortcutFile.PlacesNaming(lnk, "TINNITUS-PC").SequenceEqual(new[] { "LinkInfo", "TrackerDataBlock" }),
+                string.Join(", ", ShortcutFile.PlacesNaming(lnk, "TINNITUS-PC")));
+            var clean = ShortcutFile.ForNewComputer(lnk, "TINNITUS-PC")!;
+            Check("for the new computer: both references gone, LinkInfo ignored, everything else as it was",
+                clean.Length == lnk.Length - shared.Length - 0x60
+                && BitConverter.ToUInt32(clean, 0x14) == ((0x87u & ~0x2u) | ShortcutFile.ForceNoLinkInfo | ShortcutFile.ForceNoLinkTrack)
+                && !ShortcutFile.RefersTo(clean, "TINNITUS-PC") && ShortcutFile.PlacesNaming(clean, "TINNITUS-PC").Count == 0
+                && clean.AsSpan(0x18, 0x4C - 0x18 + idList.Count).SequenceEqual(lnk.AsSpan(0x18, 0x4C - 0x18 + idList.Count))
+                && clean.AsSpan(0x4C + idList.Count, name.Count).SequenceEqual(name.ToArray())
+                && clean.AsSpan(0x4C + idList.Count + name.Count, 0x1C).SequenceEqual(knownFolder) && clean.AsSpan(clean.Length - 4).SequenceEqual(terminal));
+            Check("for the new computer twice: the same", ShortcutFile.ForNewComputer(clean, "TINNITUS-PC")!.SequenceEqual(clean));
+            Check("a shortcut not referring to the old computer stays exactly as it is", ShortcutFile.ForNewComputer(lnk, "NAS")!.SequenceEqual(lnk));
+            var nas = Lnk(0x87, idList.Concat(LinkInfo(@"\\NAS\Daten")).Concat(name).ToArray(), Block(0xA0000003, 0x60, "NAS"), terminal);
+            Check("shortcut to a NAS: its network path stays - Windows needs it for the network drive",
+                ShortcutFile.LinkInfoComputer(nas) == "NAS" && ShortcutFile.ForNewComputer(nas, "TINNITUS-PC")!.SequenceEqual(nas));
+            // Without an ID list LinkInfo may be all a shortcut knows of its target - it stays.
+            var onlyLinkInfo = Lnk(0x86, shared.Concat(name).ToArray(), tracker, terminal);
+            var onlyLinkInfoClean = ShortcutFile.ForNewComputer(onlyLinkInfo, "TINNITUS-PC")!;
+            Check("without an ID list: LinkInfo stays, only the tracking reference goes",
+                ShortcutFile.LinkInfoComputer(onlyLinkInfoClean) == "TINNITUS-PC" && ShortcutFile.TrackedComputer(onlyLinkInfoClean) is null
+                && (BitConverter.ToUInt32(onlyLinkInfoClean, 0x14) & ShortcutFile.ForceNoLinkInfo) == 0);
+            // Only link tracking, no LinkInfo; and no terminal block at the end.
+            var plain = Lnk(0x84, name.ToArray(), knownFolder, tracker);
+            var plainClean = ShortcutFile.ForNewComputer(plain, "TINNITUS-PC")!;
+            Check("only link tracking, without terminal block: switched off, the block gone",
+                plainClean.Length == plain.Length - 0x60 && BitConverter.ToUInt32(plainClean, 0x14) == (0x84u | ShortcutFile.ForceNoLinkTrack)
+                && !ShortcutFile.RefersTo(plainClean, "TINNITUS-PC"));
 
             // Where the old computer is still named - for finding the cause in the log.
             const string unc = @"\\TINNITUS-PC\daten\x";
@@ -1958,14 +1976,32 @@ internal static partial class Program
             Check("old computer named: in which parts of the file (any case, also Unicode)",
                 ShortcutFile.PlacesNaming(named, "TINNITUS-PC").SequenceEqual(new[] { "StringData", "PropertyStoreDataBlock", "TrackerDataBlock" }),
                 string.Join(", ", ShortcutFile.PlacesNaming(named, "TINNITUS-PC")));
-            Check("old computer named: nowhere after cleaning a plain shortcut, nothing without a name or for a damaged file",
-                ShortcutFile.PlacesNaming(clean, "TINNITUS-PC").Count == 0 && ShortcutFile.PlacesNaming(lnk, " ").Count == 0
-                && ShortcutFile.PlacesNaming(new byte[10], "TINNITUS-PC").Count == 0 && ShortcutFile.PlacesNaming(full, "TINNITUS-PC").SequenceEqual(new[] { "TrackerDataBlock" }));
+            Check("old computer named: nothing without a name or for a damaged file, the ID list is a part as well",
+                ShortcutFile.PlacesNaming(lnk, " ").Count == 0 && ShortcutFile.PlacesNaming(new byte[10], "TINNITUS-PC").Count == 0
+                && ShortcutFile.PlacesNaming(Lnk(0x81, idList.ToArray(), terminal), "x").Count == 0);
+
+            // A whole folder: only shortcuts referring to the old computer are cleaned, their date stays.
+            var lnkFolder = Path.Combine(root, "verknuepfungen-alt");
+            Directory.CreateDirectory(lnkFolder);
+            File.WriteAllBytes(Path.Combine(lnkFolder, "Alt.lnk"), lnk);
+            File.WriteAllBytes(Path.Combine(lnkFolder, "Nas.lnk"), nas);
+            File.WriteAllBytes(Path.Combine(lnkFolder, "Hier.lnk"), plainClean);
+            File.WriteAllText(Path.Combine(lnkFolder, "Notiz.txt"), "TINNITUS-PC");
+            var oldDate = new DateTime(2020, 1, 2, 3, 4, 5, DateTimeKind.Utc);
+            File.SetLastWriteTimeUtc(Path.Combine(lnkFolder, "Alt.lnk"), oldDate);
+            var cleanedLinks = ShortcutFile.CleanFolder(lnkFolder, "TINNITUS-PC");
+            Check("folder: only the shortcut referring to the old computer cleaned, its date kept",
+                cleanedLinks.SequenceEqual(new[] { "Alt.lnk" }) && !ShortcutFile.RefersTo(File.ReadAllBytes(Path.Combine(lnkFolder, "Alt.lnk")), "TINNITUS-PC")
+                && File.ReadAllBytes(Path.Combine(lnkFolder, "Nas.lnk")).SequenceEqual(nas)
+                && File.GetLastWriteTimeUtc(Path.Combine(lnkFolder, "Alt.lnk")) == oldDate,
+                string.Join(", ", cleanedLinks));
+            Check("folder that does not exist: nothing cleaned", ShortcutFile.CleanFolder(Path.Combine(root, "gibt-es-nicht"), "X").Count == 0);
 
             var broken = Lnk(0x84, name.ToArray(), new byte[] { 0xFF, 0, 0, 0, 3, 0, 0, 0xA0 });
             Check("not a shortcut or damaged: left as it is",
-                ShortcutFile.WithoutLinkTracking(new byte[10]) is null && ShortcutFile.WithoutLinkTracking(System.Text.Encoding.ASCII.GetBytes(new string('x', 200))) is null
-                && ShortcutFile.WithoutLinkTracking(broken) is null && ShortcutFile.TrackedComputer(broken) is null && !ShortcutFile.IsLinkTrackingOff(new byte[10]));
+                ShortcutFile.ForNewComputer(new byte[10], "X") is null && ShortcutFile.ForNewComputer(System.Text.Encoding.ASCII.GetBytes(new string('x', 200)), "X") is null
+                && ShortcutFile.ForNewComputer(broken, "X") is null && ShortcutFile.TrackedComputer(broken) is null && ShortcutFile.LinkInfoComputer(broken) is null
+                && !ShortcutFile.RefersTo(new byte[10], "X"));
         }
 
         Console.WriteLine("\n== Compatible with 1.3.0 in both directions ==");

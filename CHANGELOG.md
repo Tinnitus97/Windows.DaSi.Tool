@@ -57,18 +57,20 @@ die Versionierung folgt [Semantic Versioning](https://semver.org/lang/de/).
   vorhandene bleiben unangetastet. Verknüpfungen auf noch nicht installierte Programme
   nennt ein Hinweis, Verknüpfungen auf fehlende Daten eine Warnung; Ordner oder Dateien
   vom alten Desktop, die nicht in der Sicherung sind, werden eigens genannt. Die
-  zurückgelegten Verknüpfungen verweisen nicht mehr auf den alten PC: Eine Verknüpfung
-  merkt sich, auf welchem Rechner sie angelegt wurde, und fehlt ihr Ziel (Programm noch
-  nicht installiert), fragte Windows beim Doppelklick den alten PC im Netzwerk und
-  wollte dafür Anmeldedaten („Netzwerkanmeldeinformationen eingeben … TINNITUS-PC“).
-  Das Tool entfernt diesen Verweis und schaltet die Verfolgung ab; das Ziel bleibt, nach
-  der Installation des Programms funktioniert die Verknüpfung. Ebenso bei Verknüpfungen, die
-  schon auf dem Desktop liegen (aus einer früheren Wiederherstellung oder mit dem
-  Benutzerprofil gekommen) und noch auf einen anderen PC verweisen; solche, die auf
-  diesen PC selbst verweisen, bleiben unangetastet. Kennt die Verknüpfung ihr Ziel auch
-  aus ihrer ID-Liste, ignoriert Windows außerdem den gespeicherten Ursprungsort (LinkInfo),
-  über den es ebenfalls beim alten PC suchen kann. Nennt eine Verknüpfung den alten PC
-  danach noch irgendwo, sagt das Protokoll, in welchem Teil der Datei – zur Fehlersuche. Schon beim
+  Verknüpfungen auf dem Desktop verweisen danach nicht mehr auf den alten PC. Fehlte ihr
+  Ziel (Programm noch nicht installiert), fragte Windows beim Doppelklick den alten PC im
+  Netzwerk und wollte Anmeldedaten („Netzwerkanmeldeinformationen eingeben …
+  TINNITUS-PC“). Eine echte Verknüpfung von Spotify zeigte den Grund: Neben dem lokalen
+  Pfad hatte Windows den Netzwerkpfad `\\TINNITUS-PC\Users` gespeichert, weil `C:\Users`
+  dort freigegeben war – daher nur Programme unter AppData (Spotify, Discord), nicht die
+  unter `C:\Program Files`. Das Tool entfernt den Verweis auf den alten PC (den PC der
+  Sicherung) – den Netzwerkpfad, wenn die Verknüpfung ihr Ziel auch anders kennt, und den
+  Eintrag für die Verknüpfungsverfolgung. Verweise auf andere Rechner wie ein NAS bleiben,
+  Windows braucht sie für Netzlaufwerke. Das gilt für die zurückgelegten Verknüpfungen
+  und für die, die schon auf dem Desktop liegen (frühere Wiederherstellung, mit dem
+  Benutzerprofil gekommen). Das Ziel bleibt, nach der Installation des Programms
+  funktioniert die Verknüpfung. Nennt eine Verknüpfung den alten PC danach noch
+  irgendwo, sagt das Protokoll, in welchem Teil der Datei – zur Fehlersuche. Schon beim
   Start fragt ein Fenster
   nach – wie beim Akkubetrieb: Was passiert, was danach nicht funktioniert, „Trotzdem
   fortfahren?“. Mit „Nein“ startet nichts, und das Protokoll sagt, was zu tun ist.
