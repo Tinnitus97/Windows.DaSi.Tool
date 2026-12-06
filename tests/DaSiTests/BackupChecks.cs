@@ -664,29 +664,44 @@ internal static partial class Program
             SourcePath = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),
             BackupPath = Path.Combine(root, "echt", "Symbole"),
         };
-        // Without the profile the desktop's files go into the backup with the icons:
-        // a note and a shortcut to a file in the profile.
+        // Without the profile the desktop's shortcuts go into the backup with the icons -
+        // not its folders and files: a shortcut to a letter in the profile, one to a
+        // program in the profile, an Internet shortcut, a note and a folder.
         var realDesktop = BackupService.ProfileDesktop(d.SourcePath);
         Directory.CreateDirectory(realDesktop);
         var note = Path.Combine(realDesktop, "DaSi-Testnotiz.txt");
+        var folderOnDesktop = Path.Combine(realDesktop, "DaSiTest-Ordner");
         var letterFolder = Path.Combine(d.SourcePath, "DaSiTest-Briefe");
         var letter = Path.Combine(letterFolder, "Brief.txt");
         var link = Path.Combine(realDesktop, "DaSi-Testbrief.lnk");
+        var programLink = Path.Combine(realDesktop, "DaSi-Testprogramm.lnk");
+        var webLink = Path.Combine(realDesktop, "DaSi-Testseite.url");
         Directory.CreateDirectory(letterFolder);
+        Directory.CreateDirectory(folderOnDesktop);
+        File.WriteAllText(Path.Combine(folderOnDesktop, "gross.bin"), "viel");
         File.WriteAllText(note, "Notiz");
         File.WriteAllText(letter, "Brief");
+        File.WriteAllText(webLink, "[InternetShortcut]\r\nURL=https://example.test/\r\n");
         Shortcut.Create(link, letter);
+        Shortcut.Create(programLink, Path.Combine(letterFolder, "Programm.exe"));
         Console.WriteLine($"         desktop: {realDesktop}");
 
         d.BackupDesktopIcons().Wait();
         Check("real icons: backed up or empty desktop reported",
             log.Has("Desktop-Symbolen gesichert") || log.Has("keine Symbole"), log.Text);
         var savedDesktop = DesktopFiles.BackupFolder(d.BackupPath);
-        Check("without the profile: desktop files backed up with the icons, with a warning",
-            log.Has("[WARNUNG] Das Windows-Benutzerprofil wird nicht gesichert") && log.Has("vom Desktop gesichert")
-            && File.Exists(Path.Combine(savedDesktop, "DaSi-Testnotiz.txt")) && File.Exists(Path.Combine(savedDesktop, "DaSi-Testbrief.lnk")), log.Text);
-        Check("without the profile: icons partly not working - shortcut into the profile named",
-            log.Has("funktionieren nach der Wiederherstellung aber teilweise nicht") && log.Has("Voraussichtlich betroffen: DaSi-Testbrief"), log.Text);
+        Check("without the profile: the shortcuts (.lnk, .url) backed up with the icons, with a warning",
+            log.Has("[WARNUNG] Das Windows-Benutzerprofil wird nicht gesichert") && log.Has("Verknüpfung(en) vom Desktop gesichert")
+            && File.Exists(Path.Combine(savedDesktop, "DaSi-Testbrief.lnk")) && File.Exists(Path.Combine(savedDesktop, "DaSi-Testprogramm.lnk"))
+            && File.Exists(Path.Combine(savedDesktop, "DaSi-Testseite.url")), log.Text);
+        Check("without the profile: no folders and files - only with the profile, and named",
+            !File.Exists(Path.Combine(savedDesktop, "DaSi-Testnotiz.txt")) && !Directory.Exists(Path.Combine(savedDesktop, "DaSiTest-Ordner"))
+            && log.Has("Ordner und Dateien auf dem Desktop werden nur mit dem Benutzerprofil gesichert")
+            && log.Has("sind nicht in dieser Sicherung") && log.Has("DaSi-Testnotiz.txt") && log.Has("DaSiTest-Ordner"), log.Text);
+        var affectedLine = log.Text.Split('\n').FirstOrDefault(l => l.Contains("Voraussichtlich betroffen")) ?? "";
+        Check("without the profile: icons partly not working - the shortcut to data named, not the one to a program",
+            log.Has("funktionieren nach der Wiederherstellung aber teilweise nicht") && affectedLine.Contains("DaSi-Testbrief")
+            && !affectedLine.Contains("DaSi-Testprogramm"), log.Text);
 
         // With the profile: no copy - and one from an earlier backup into the same folder goes.
         var withProfile = new BackupService(new ProcessRunner(c), c, log.Write)
@@ -709,9 +724,9 @@ internal static partial class Program
             log.Clear();
             onDesktop.BackupDesktopIcons().Wait();
             var copied = DesktopFiles.BackupFolder(onDesktop.BackupPath);
-            Check("backup target on the desktop: the desktop files without the backup itself",
-                File.Exists(Path.Combine(copied, "DaSi-Testnotiz.txt")) && !Directory.Exists(Path.Combine(copied, "DaSiTest-Sicherung"))
-                && !log.Has("Robocopy Fehlercode"), log.Text);
+            Check("backup target on the desktop: the shortcuts, not the backup itself (not even named)",
+                File.Exists(Path.Combine(copied, "DaSi-Testbrief.lnk")) && !Directory.Exists(Path.Combine(copied, "DaSiTest-Sicherung"))
+                && !log.Has("DaSiTest-Sicherung,") && !log.Has("DaSiTest-Sicherung."), log.Text);
         }
         finally
         {
@@ -721,6 +736,9 @@ internal static partial class Program
         // On the "new" computer the note and the shortcut are missing - and the letter it points to.
         File.Delete(note);
         File.Delete(link);
+        File.Delete(programLink);
+        File.Delete(webLink);
+        Directory.Delete(folderOnDesktop, recursive: true);
         Directory.Delete(letterFolder, recursive: true);
         Check("real taskbar: backed up or nothing pinned", log.Has("Taskleiste gesichert") || log.Has("nichts angeheftet"), log.Text);
 
@@ -744,9 +762,12 @@ internal static partial class Program
         Check("real desktop: grid switched as in the backup", log.Has("am Raster ausrichten"), log.Text);
         Check("real desktop: auto arrange on again", log.Has("so ist es jetzt auch hier"), log.Text);
         Check("real desktop: system icon 'Netzwerk' turned on", log.Has("Systemsymbole eingeschaltet") && log.Has("Netzwerk"), log.Text);
-        Check("desktop files back on the desktop before the icons are placed",
-            File.Exists(note) && File.Exists(link) && log.Has("Auf den Desktop gelegt") && log.Has("DaSi-Testnotiz.txt")
+        Check("shortcuts back on the desktop before the icons are placed",
+            File.Exists(link) && File.Exists(programLink) && File.Exists(webLink) && log.Has("Auf den Desktop gelegt") && log.Has("DaSi-Testbrief")
             && log.Text.IndexOf("Auf den Desktop gelegt", StringComparison.Ordinal) < log.Text.IndexOf("an ihre gesicherte Stelle", StringComparison.Ordinal), log.Text);
+        Check("folders and files of the old desktop: not restored, named as belonging to the profile",
+            !File.Exists(note) && !Directory.Exists(folderOnDesktop) && log.Has("sind Ordner oder Dateien vom alten Desktop")
+            && log.Has("DaSi-Testnotiz") && log.Has("DaSiTest-Ordner"), log.Text);
         Check("shortcut whose target is missing here: named", log.Has("zeigen hier ins Leere") && log.Has("DaSi-Testbrief"), log.Text);
         if (log.Has("Taskleiste wiederhergestellt"))
         {
@@ -795,7 +816,8 @@ internal static partial class Program
             BackupPath = Path.Combine(root, "echt", "SymboleOriginal"),
         };
         isRestore.RestoreDesktopIcons().Wait();
-        try { File.Delete(note); File.Delete(link); } catch { /* the temp cleanup of the test computer */ }
+        foreach (var f in new[] { note, link, programLink, webLink })
+            try { File.Delete(f); } catch { /* the temp cleanup of the test computer */ }
     }
 
     /// <summary>

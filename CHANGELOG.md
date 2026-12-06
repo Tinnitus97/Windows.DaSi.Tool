@@ -35,19 +35,22 @@ die Versionierung folgt [Semantic Versioning](https://semver.org/lang/de/).
   - `Design.json` bekommt dafür zwei neue Einträge (`TaskleisteAutomatischAusblenden`,
     `Schriftarten`); ältere Fassungen des Tools lesen die Datei weiterhin und lassen
     die neuen Einträge aus.
-- **Desktop-Symbole ohne Benutzerprofil: die Dateien selbst kommen mit.** Der Punkt
+- **Desktop-Symbole ohne Benutzerprofil: die Verknüpfungen selbst kommen mit.** Der Punkt
   merkte sich bisher nur, *wo* jedes Symbol liegt. Die Symbole selbst sind Dateien und
   Verknüpfungen im Desktop-Ordner und kamen nur mit dem Benutzerprofil zurück – ohne
   Profil gab es auf dem neuen Rechner nichts anzuordnen. Jetzt prüft das Tool, ob der
   Desktop in diesem Lauf mitgesichert wird (Profil angehakt, Desktop nicht in einem
-  ausgelassenen Cloud-Ordner). Wenn nicht, steht das im Protokoll, und der Desktop-Ordner
-  wird nach `Desktop-Symbole\Desktop` gesichert. Eine Warnung sagt, dass ein Teil der
-  Symbole nach der Wiederherstellung nicht funktionieren kann, weil die Daten aus dem
-  Benutzerprofil fehlen, und nennt die Verknüpfungen, die ins Profil zeigen. Beim
-  Wiederherstellen kommen fehlende Dateien vor dem Anordnen auf den Desktop, vorhandene
-  bleiben unangetastet; Verknüpfungen, deren Ziel fehlt, werden genannt. Die
-  Speicherberechnung zählt den Desktop dann mit. Liegt das Backup-Ziel auf dem Desktop
-  selbst, bleibt es dabei außen vor. Schon beim Start fragt ein Fenster
+  ausgelassenen Cloud-Ordner). Wenn nicht, steht das im Protokoll, und die Verknüpfungen
+  (`.lnk`, `.url`) werden nach `Desktop-Symbole\Desktop` gesichert. **Ordner und Dateien**
+  auf dem Desktop nicht – die sichert nur die Profilsicherung (ein Test-Desktop hatte
+  121 GB in 20.000 Dateien); das Protokoll nennt sie. Eine Warnung sagt, dass ein Teil
+  der Symbole nach der Wiederherstellung nicht funktionieren kann, weil die Daten aus dem
+  Benutzerprofil fehlen, und nennt die Verknüpfungen auf Daten im Profil – nicht die auf
+  Programme, auch nicht auf nur für den Benutzer installierte wie Discord oder Spotify.
+  Beim Wiederherstellen kommen fehlende Verknüpfungen vor dem Anordnen auf den Desktop,
+  vorhandene bleiben unangetastet; Verknüpfungen, deren Ziel fehlt, und Ordner oder
+  Dateien vom alten Desktop, die nicht in der Sicherung sind, werden genannt. Schon beim
+  Start fragt ein Fenster
   nach – wie beim Akkubetrieb: Was passiert, was danach nicht funktioniert, „Trotzdem
   fortfahren?“. Mit „Nein“ startet nichts, und das Protokoll sagt, was zu tun ist.
 

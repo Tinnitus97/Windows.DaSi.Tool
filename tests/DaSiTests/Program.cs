@@ -1826,19 +1826,42 @@ internal static partial class Program
             Check("desktop files in the backup: Desktop-Symbole\\Desktop",
                 DesktopFiles.BackupFolder(Path.Combine(root, "B")) == Path.Combine(root, "B", "Desktop-Symbole", "Desktop"));
 
+            Check("shortcuts: .lnk and Internet shortcuts .url, any case - nothing else",
+                DesktopFiles.IsShortcut("Firefox.lnk") && DesktopFiles.IsShortcut("Mini Metro.URL") && !DesktopFiles.IsShortcut("Rechnung.pdf")
+                && !DesktopFiles.IsShortcut("lnk"));
+            File.WriteAllText(Path.Combine(desktop, "Firefox.lnk"), "x");
+            File.WriteAllText(Path.Combine(desktop, "Spiel.url"), "x");
+            Directory.CreateDirectory(Path.Combine(desktop, "Ordner.lnk"));   // a folder with such a name is no shortcut
+            var (onlyShortcuts, foldersAndFiles) = DesktopFiles.Content(desktop);
+            Check("desktop content: the shortcuts apart from folders and files",
+                onlyShortcuts.SequenceEqual(new[] { "Firefox.lnk", "Spiel.url" }) && foldersAndFiles.SequenceEqual(new[] { "notiz.txt", "Ordner", "Ordner.lnk" }),
+                string.Join(", ", onlyShortcuts) + " | " + string.Join(", ", foldersAndFiles));
+            Check("program or data: by the target's kind",
+                DesktopFiles.IsProgram(@"C:\Users\A\AppData\Local\Discord\Update.exe") && DesktopFiles.IsProgram("x.CMD") && !DesktopFiles.IsProgram("Rechnung.pdf")
+                && !DesktopFiles.IsProgram("Ordner"));
+            var (missingData, missingOthers) = DesktopFiles.SplitFoldersAndFiles(new[]
+            {
+                new DesktopIcon("Rechnung.pdf", "Rechnung", 1, 1), new DesktopIcon("Fotos", "Fotos", 1, 1),
+                new DesktopIcon("Firefox.lnk", "Firefox", 1, 1), new DesktopIcon("Spiel.url", "Spiel", 1, 1),
+                new DesktopIcon("::{645FF040-5081-101B-9F08-00AA002F954E}", "Papierkorb", 1, 1),
+            });
+            Check("missing icons: folders and files apart from shortcuts and system icons",
+                missingData.Select(i => i.Name).SequenceEqual(new[] { "Rechnung.pdf", "Fotos" }) && missingOthers.Count == 3);
+
             var shortcuts = new List<(string Name, string Target)>
             {
                 ("Rechnung.pdf.lnk", Path.Combine(dfProfile, "Documents", "Rechnung.pdf")),             // in the profile
+                ("Discord.lnk", Path.Combine(dfProfile, "AppData", "Local", "Discord", "Update.exe")),   // a program installed for the user
                 ("Firefox.lnk", Path.Combine(root, "desktopdateien", "Programme", "firefox.exe")),   // a program
                 ("Ordner.lnk", Path.Combine(desktop, "Ordner")),                                     // on the desktop itself
                 ("Dieser PC.lnk", ""),                                                               // a shell object
             };
-            Check("shortcuts into the profile (not on the desktop itself, not programs)",
+            Check("shortcuts to data in the profile (not on the desktop itself, not programs - also not those in the profile)",
                 DesktopFiles.PointingIntoProfile(shortcuts, dfProfile, desktop).SequenceEqual(new[] { "Rechnung.pdf" }),
                 string.Join(", ", DesktopFiles.PointingIntoProfile(shortcuts, dfProfile, desktop)));
             var brokenLinks = DesktopFiles.Broken(shortcuts, t => t.EndsWith("Ordner"));
             Check("shortcuts whose target is missing here (a shell object never counts)",
-                brokenLinks.SequenceEqual(new[] { "Rechnung.pdf", "Firefox" }), string.Join(", ", brokenLinks));
+                brokenLinks.SequenceEqual(new[] { "Rechnung.pdf", "Discord", "Firefox" }), string.Join(", ", brokenLinks));
         }
 
         Console.WriteLine("\n== Compatible with 1.3.0 in both directions ==");

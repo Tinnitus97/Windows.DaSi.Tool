@@ -238,14 +238,20 @@ sichert es die **an die Taskleiste angehefteten Symbole** und heftet sie wieder 
   Desktop-Ordner des Profils und kommen normalerweise mit dem Profil zurück. Wird das
   Profil nicht mitgesichert (oder liegt der Desktop außerhalb des gesicherten Teils,
   etwa in OneDrive ohne *Cloud-Anbieter*), wären nur ihre Positionen in der Sicherung.
-  Dann sichert der Punkt den Desktop-Ordner mit (`Desktop-Symbole\Desktop`) und sagt
-  das schon beim Start – in einem Fenster wie beim Akkubetrieb („Trotzdem
-  fortfahren?“) und im Protokoll. Dazu eine Warnung, dass ein Teil der Symbole nach der
-  Wiederherstellung womöglich nicht funktioniert: Verknüpfungen auf Dokumente, Bilder
-  & Co. im Profil zeigen ins Leere, weil diese Daten nicht gesichert wurden – das
-  Protokoll nennt die betroffenen. Beim Wiederherstellen kommen fehlende Dateien vor
-  dem Anordnen auf den Desktop, vorhandene bleiben unangetastet. Verknüpfungen, deren
-  Ziel hier fehlt, nennt das Protokoll.
+  Dann sichert der Punkt die **Verknüpfungen** vom Desktop mit (`.lnk` und
+  Internetverknüpfungen `.url`, nach `Desktop-Symbole\Desktop`). **Ordner und Dateien**
+  auf dem Desktop (Dokumente, Bilder, Videos …) sichert nur die Profilsicherung – ein
+  Desktop kann viele Gigabyte enthalten; das Protokoll nennt, was deshalb nicht in der
+  Sicherung ist. Das sagt das Tool schon beim Start – in einem Fenster wie beim
+  Akkubetrieb („Trotzdem fortfahren?“) und im Protokoll. Dazu eine Warnung, dass ein Teil
+  der Symbole nach der Wiederherstellung womöglich nicht funktioniert: Verknüpfungen auf
+  Dokumente, Bilder & Co. im Profil zeigen ins Leere, weil diese Daten nicht gesichert
+  wurden – das Protokoll nennt die betroffenen. Verknüpfungen auf Programme, auch auf
+  nur für den Benutzer installierte wie Discord oder Spotify, gehen wieder, sobald das
+  Programm installiert ist. Beim Wiederherstellen kommen fehlende Verknüpfungen vor dem
+  Anordnen auf den Desktop, vorhandene bleiben unangetastet. Verknüpfungen, deren Ziel
+  hier fehlt, und Ordner oder Dateien vom alten Desktop, die nicht in der Sicherung
+  sind, nennt das Protokoll.
 
 - Gelesen und gesetzt wird über die Schnittstelle, die der Explorer für seinen
   Desktop selbst anbietet. Zugeordnet wird über den Namen im Desktop-Ordner

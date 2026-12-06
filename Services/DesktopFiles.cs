@@ -9,16 +9,18 @@ using Microsoft.Win32;
 namespace WindowsDaSiTool.Services;
 
 /// <summary>
-/// The files, folders and shortcuts on the desktop - for "Desktop icons +
-/// taskbar" when the user profile is NOT backed up.
+/// The shortcuts on the desktop - for "Desktop icons + taskbar" when the user
+/// profile is NOT backed up.
 ///
 /// The icons part only remembers WHERE each icon sits. The icons themselves
 /// are files in the desktop folder of the profile and come back with the
 /// profile. Without it only their positions would be in the backup - on the
-/// new computer there would be nothing to put in place. Then the desktop
-/// folder is copied along into Desktop-Symbole\Desktop. Shortcuts among them
-/// can still point to nothing: to documents of the profile that are not in
-/// the backup, or to programs that are not installed yet.
+/// new computer there would be nothing to put in place. Then the shortcuts
+/// (.lnk, .url) are copied along into Desktop-Symbole\Desktop. Only they:
+/// folders and files on the desktop are data and belong to the profile
+/// backup - a desktop can hold gigabytes (one user's: 121 GB in 20,000
+/// files). Shortcuts can still point to nothing: to documents of the profile
+/// that are not in the backup, or to programs that are not installed yet.
 /// </summary>
 public static class DesktopFiles
 {
@@ -104,17 +106,55 @@ public static class DesktopFiles
         }
     }
 
+    /// <summary>A shortcut is an icon of its own: .lnk, and Internet shortcuts (.url), e.g. a Steam game.</summary>
+    public static bool IsShortcut(string name)
+        => name.EndsWith(".lnk", StringComparison.OrdinalIgnoreCase) || name.EndsWith(".url", StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// What lies directly on the desktop, split: the shortcuts - backed up with
+    /// the icons - and the folders and files, which only the profile backup takes.
+    /// </summary>
+    public static (List<string> Shortcuts, List<string> FoldersAndFiles) Content(string folder)
+    {
+        var entries = Entries(folder);
+        var shortcuts = entries.Where(n => IsShortcut(n) && File.Exists(Path.Combine(folder, n))).ToList();
+        var isShortcut = new HashSet<string>(shortcuts, StringComparer.OrdinalIgnoreCase);
+        return (shortcuts, entries.Where(n => !isShortcut.Contains(n)).ToList());
+    }
+
+    /// <summary>
+    /// Is the target a program? A program installed only for the user (Discord,
+    /// Spotify ... in AppData) comes back with its installation - unlike data.
+    /// </summary>
+    public static bool IsProgram(string target)
+        => Path.GetExtension(target).ToLowerInvariant() is ".exe" or ".com" or ".bat" or ".cmd" or ".msc" or ".cpl";
+
+    /// <summary>
+    /// Of the icons missing on the desktop: the folders and files - neither a
+    /// shortcut nor a system icon. Backed up with the icons only, they are not
+    /// in the backup; they belong to the profile backup.
+    /// </summary>
+    public static (List<DesktopIcon> FoldersAndFiles, List<DesktopIcon> Others) SplitFoldersAndFiles(IEnumerable<DesktopIcon> icons)
+    {
+        var data = new List<DesktopIcon>();
+        var rest = new List<DesktopIcon>();
+        foreach (var i in icons)
+            (i.Name.StartsWith("::", StringComparison.Ordinal) || IsShortcut(i.Name) ? rest : data).Add(i);
+        return (data, rest);
+    }
+
     /// <summary>"Rechnung.pdf.lnk" -> "Rechnung.pdf" - for the log.</summary>
     public static string DisplayName(string name)
         => name.EndsWith(".lnk", StringComparison.OrdinalIgnoreCase) ? name[..^4] : name;
 
     /// <summary>
-    /// Shortcuts whose target lies in the profile but not on the desktop -
-    /// documents, pictures, programs installed for the user. Without the
-    /// profile backup they are not in the backup.
+    /// Shortcuts to data in the profile - documents, pictures ... outside the
+    /// desktop. Without the profile backup the data is not in the backup. Not
+    /// programs installed only for the user: they come back with the program.
     /// </summary>
     public static List<string> PointingIntoProfile(IEnumerable<(string Name, string Target)> shortcuts, string profile, string desktop)
-        => shortcuts.Where(s => s.Target.Length > 0 && ProfileExcludes.IsInside(s.Target, profile) && !ProfileExcludes.IsInside(s.Target, desktop))
+        => shortcuts.Where(s => s.Target.Length > 0 && !IsProgram(s.Target)
+                                && ProfileExcludes.IsInside(s.Target, profile) && !ProfileExcludes.IsInside(s.Target, desktop))
                     .Select(s => DisplayName(s.Name))
                     .ToList();
 

@@ -474,7 +474,8 @@ internal static class Program
         Click(start);
         var desktopQuestion = await Answer(w, "Nein", "Benutzerprofil wird nicht gesichert", "icons without the profile: a question first, as in battery mode");
         Check("the question says what happens and what will not work",
-            desktopQuestion.Contains("sichert deshalb die Dateien vom Desktop mit") && desktopQuestion.Contains("teilweise nicht")
+            desktopQuestion.Contains("sichert deshalb die Verknüpfungen vom Desktop mit") && desktopQuestion.Contains("Ordner und Dateien auf dem Desktop")
+            && desktopQuestion.Contains("NICHT gesichert") && desktopQuestion.Contains("teilweise nicht")
             && desktopQuestion.Contains("Trotzdem fortfahren?"), desktopQuestion);
         Check("declined: nothing started, both in the log",
             await Finished(vm) && vm.LogText.Contains("[HINWEIS] Das Windows-Benutzerprofil wird nicht gesichert")

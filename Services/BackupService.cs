@@ -2716,7 +2716,7 @@ public sealed class BackupService
         if (!DesktopBelongsToProfile("Keine Symbolpositionen gesichert", "No icon positions backed up")) return;
         await BackupIconPositions();
         if (_cancel.IsCancelled) return;
-        await BackupDesktopFiles();
+        BackupDesktopFiles();
         if (_cancel.IsCancelled) return;
         BackupTaskbar();
     }
@@ -2737,9 +2737,11 @@ public sealed class BackupService
     }
 
     /// <summary>
-    /// Without the profile backup the desktop's files are not in the backup -
-    /// only their positions. Then copy them along into Desktop-Symbole\Desktop
-    /// and say what may not work after the restore.
+    /// Without the profile backup the desktop's shortcuts are not in the backup
+    /// - only their positions. Then copy them along into Desktop-Symbole\Desktop.
+    /// Only the shortcuts: folders and files on the desktop are data and belong
+    /// to the profile backup (a desktop can hold gigabytes). Says what is left
+    /// out and what may not work after the restore. See <see cref="DesktopFiles"/>.
     /// </summary>
     /// <summary>
     /// Are the desktop's files in the backup anyway (<see cref="DesktopFiles.Check"/>)?
@@ -2757,44 +2759,58 @@ public sealed class BackupService
         return (coverage, desktop);
     }
 
-    private async Task BackupDesktopFiles()
+    private void BackupDesktopFiles()
     {
         var target = DesktopFiles.BackupFolder(BackupPath);
         var (coverage, desktop) = DesktopCoverage(SourcePath, BackupPath, BacksUpProfile, IncludeAppData, IncludeCloud);
-        if (coverage == DesktopFiles.Coverage.InBackup)
+        // A fresh copy each time: from an earlier backup into the same folder nothing
+        // stays - with the profile, it has them now.
+        try { if (Directory.Exists(target)) Directory.Delete(target, recursive: true); } catch { /* then it stays */ }
+        if (coverage == DesktopFiles.Coverage.InBackup) return;
+
+        var (shortcuts, others) = DesktopFiles.Content(desktop);
+        // The backup target may lie on the desktop itself - not worth naming.
+        others = others.Where(n => !ProfileExcludes.SameFolder(Path.Combine(desktop, n), BackupPath)).ToList();
+        if (shortcuts.Count == 0 && others.Count == 0) return;
+
+        bool noProfile = coverage == DesktopFiles.Coverage.ProfileNotBackedUp;
+        var where = $"{DesktopIcons.FolderName}\\{DesktopFiles.FolderName}";
+        _log(noProfile
+            ? Loc.Tr($"[WARNUNG] Das Windows-Benutzerprofil wird nicht gesichert - von den Desktop-Symbolen wären damit nur die Positionen in der Sicherung, nicht die Verknüpfungen selbst. "
+                     + $"Die Verknüpfungen werden deshalb mitgesichert ({where}). Ordner und Dateien auf dem Desktop werden nur mit dem Benutzerprofil gesichert.",
+                     $"[WARNING] The Windows user profile is not backed up - of the desktop icons only their positions would be in the backup, not the shortcuts themselves. "
+                     + $"The shortcuts are therefore backed up as well ({where}). Folders and files on the desktop are only backed up with the user profile.")
+            : Loc.Tr($"[WARNUNG] Der Desktop ({desktop}) liegt außerhalb des gesicherten Teils des Benutzerprofils - seine Verknüpfungen werden deshalb mit den Symbolen gesichert ({where}). "
+                     + "Ordner und Dateien auf dem Desktop werden nur mit dem Benutzerprofil bzw. den Cloud-Ordnern gesichert.",
+                     $"[WARNING] The desktop ({desktop}) lies outside the backed-up part of the user profile - its shortcuts are therefore backed up with the icons ({where}). "
+                     + "Folders and files on the desktop are only backed up with the user profile or the cloud folders."));
+
+        var copied = new List<string>();
+        var failed = new List<string>();
+        foreach (var name in shortcuts)
         {
-            // From an earlier backup into the same folder - the profile has them now.
-            try { if (Directory.Exists(target)) Directory.Delete(target, recursive: true); } catch { /* then it stays */ }
-            return;
+            if (_cancel.IsCancelled) return;
+            try
+            {
+                Directory.CreateDirectory(target);
+                File.Copy(Path.Combine(desktop, name), Path.Combine(target, name), overwrite: true);
+                copied.Add(name);
+            }
+            catch (Exception ex)
+            {
+                failed.Add($"{DesktopFiles.DisplayName(name)} ({ex.Message})");
+            }
         }
-        // The backup target may lie on the desktop itself - it must not go into the backup.
-        var entries = DesktopFiles.Entries(desktop)
-            .Where(n => !ProfileExcludes.SameFolder(Path.Combine(desktop, n), BackupPath)).ToList();
-        if (entries.Count == 0) return;
+        if (copied.Count > 0)
+            _log(Loc.Tr($"[ERFOLG] {copied.Count} Verknüpfung(en) vom Desktop gesichert.", $"[SUCCESS] {copied.Count} shortcut(s) from the desktop backed up."));
+        if (failed.Count > 0)
+            _log(Loc.Tr($"[WARNUNG] {failed.Count} Verknüpfung(en) ließen sich nicht kopieren: {string.Join(", ", failed)}.",
+                        $"[WARNING] {failed.Count} shortcut(s) could not be copied: {string.Join(", ", failed)}."));
+        if (others.Count > 0)
+            _log(Loc.Tr($"[INFO] {others.Count} Ordner und Dateien auf dem Desktop sind nicht in dieser Sicherung - sie werden nur mit dem Benutzerprofil gesichert: {UserFonts.Names(others, 15, Loc.Tr)}.",
+                        $"[INFO] {others.Count} folders and files on the desktop are not in this backup - they are only backed up with the user profile: {UserFonts.Names(others, 15, Loc.Tr)}."));
 
-        _log(coverage == DesktopFiles.Coverage.ProfileNotBackedUp
-            ? Loc.Tr($"[WARNUNG] Das Windows-Benutzerprofil wird nicht gesichert - von den Desktop-Symbolen wären damit nur die Positionen in der Sicherung, nicht die Dateien und Verknüpfungen selbst. Sie werden deshalb als Dateien mitgesichert ({DesktopIcons.FolderName}\\{DesktopFiles.FolderName}).",
-                     $"[WARNING] The Windows user profile is not backed up - of the desktop icons only their positions would be in the backup, not the files and shortcuts themselves. They are therefore backed up as files ({DesktopIcons.FolderName}\\{DesktopFiles.FolderName}).")
-            : Loc.Tr($"[WARNUNG] Der Desktop ({desktop}) liegt außerhalb des gesicherten Teils des Benutzerprofils - seine Dateien und Verknüpfungen werden deshalb mit den Symbolen gesichert ({DesktopIcons.FolderName}\\{DesktopFiles.FolderName}).",
-                     $"[WARNING] The desktop ({desktop}) lies outside the backed-up part of the user profile - its files and shortcuts are therefore backed up with the icons ({DesktopIcons.FolderName}\\{DesktopFiles.FolderName})."));
-
-        // Mirrored: what was deleted from the desktop since an earlier backup into this folder goes too.
-        var args = new List<string> { Quote(desktop), Quote(target), "/MIR", "/R:0", "/W:0", "/XJ", "/XF", "desktop.ini" };
-        // Otherwise the backup would copy itself into itself, again and again.
-        if (ProfileExcludes.IsInside(BackupPath, desktop)) { args.Add("/XD"); args.Add(Quote(BackupPath)); }
-        if (_cancel.FastMode) args.AddRange(new[] { "/NP", "/NDL" });
-        var code = await _runner.RunRobocopyAsync(string.Join(" ", args), _log, OnFilesProgress);
-        if (_cancel.IsCancelled) return;
-        if (code >= 8)
-        {
-            _log(Loc.Tr($"[FEHLER] Die Desktop-Dateien konnten nicht vollständig gesichert werden (Robocopy Fehlercode: {code}).",
-                        $"[ERROR] The desktop files could not be backed up completely (robocopy error code: {code})."));
-            return;
-        }
-        _log(Loc.Tr($"[ERFOLG] {entries.Count} Dateien, Ordner und Verknüpfungen vom Desktop gesichert.",
-                    $"[SUCCESS] {entries.Count} files, folders and shortcuts from the desktop backed up."));
-
-        if (coverage == DesktopFiles.Coverage.ProfileNotBackedUp)
+        if (noProfile && copied.Count > 0)
         {
             var intoProfile = OperatingSystem.IsWindows()
                 ? DesktopFiles.PointingIntoProfile(DesktopFiles.Shortcuts(desktop), SourcePath, desktop)
@@ -2812,37 +2828,43 @@ public sealed class BackupService
     }
 
     /// <summary>
-    /// Puts the backed-up desktop files on the desktop - only what is not
-    /// there yet; what is there stays untouched. Then names the shortcuts
-    /// whose target is missing here.
+    /// Puts the backed-up shortcuts on the desktop - only those not there yet;
+    /// what is there stays untouched. Then names the shortcuts whose target is
+    /// missing here.
     /// </summary>
-    private async Task RestoreDesktopFiles()
+    private void RestoreDesktopFiles()
     {
         var source = DesktopFiles.BackupFolder(BackupPath);
         if (!Directory.Exists(source)) return;
         var desktop = ProfileDesktop(SourcePath);
-        var saved = DesktopFiles.Entries(source);
+        // Only shortcuts - folders and files belong to the profile restore.
+        var saved = DesktopFiles.Content(source).Shortcuts;
+        if (saved.Count == 0) return;
         var missing = saved.Where(n => !File.Exists(Path.Combine(desktop, n)) && !Directory.Exists(Path.Combine(desktop, n))).ToList();
-        _log(Loc.Tr($"[INFO] Die Sicherung enthält die Dateien und Verknüpfungen des Desktops (mit den Symbolen gesichert, nicht mit dem Benutzerprofil): "
+        _log(Loc.Tr($"[INFO] Die Sicherung enthält die Verknüpfungen des Desktops (mit den Symbolen gesichert, nicht mit dem Benutzerprofil): "
                     + $"{missing.Count} kommen auf den Desktop, {saved.Count - missing.Count} sind schon da und bleiben unangetastet.",
-                    $"[INFO] The backup contains the desktop's files and shortcuts (backed up with the icons, not with the user profile): "
+                    $"[INFO] The backup contains the desktop's shortcuts (backed up with the icons, not with the user profile): "
                     + $"{missing.Count} go onto the desktop, {saved.Count - missing.Count} are already there and stay untouched."));
         if (missing.Count == 0) return;
 
-        // /XC /XN /XO: a file that exists on the desktop is never overwritten.
-        var args = new List<string> { Quote(source), Quote(desktop), "/E", "/COPY:DAT", "/DCOPY:DAT", "/R:1", "/W:1", "/XJ", "/XC", "/XN", "/XO", "/XF", "desktop.ini" };
-        if (_cancel.FastMode) args.AddRange(new[] { "/NP", "/NDL" });
-        var code = await _runner.RunRobocopyAsync(string.Join(" ", args), _log, OnFilesProgress);
-        if (_cancel.IsCancelled) return;
-        if (code >= 8)
-            _log(Loc.Tr($"[FEHLER] Die Desktop-Dateien konnten nicht vollständig zurückgelegt werden (Robocopy Fehlercode: {code}).",
-                        $"[ERROR] The desktop files could not be put back completely (robocopy error code: {code})."));
-        else
-            _log(Loc.Tr($"[ERFOLG] Auf den Desktop gelegt: {UserFonts.Names(missing.Select(DesktopFiles.DisplayName).ToList(), 15, Loc.Tr)}.",
-                        $"[SUCCESS] Put on the desktop: {UserFonts.Names(missing.Select(DesktopFiles.DisplayName).ToList(), 15, Loc.Tr)}."));
+        var put = new List<string>();
+        var failed = new List<string>();
+        foreach (var name in missing)
+        {
+            if (_cancel.IsCancelled) return;
+            // Never overwrites: a shortcut that appeared meanwhile stays.
+            try { File.Copy(Path.Combine(source, name), Path.Combine(desktop, name), overwrite: false); put.Add(name); }
+            catch (Exception ex) { failed.Add($"{DesktopFiles.DisplayName(name)} ({ex.Message})"); }
+        }
+        if (put.Count > 0)
+            _log(Loc.Tr($"[ERFOLG] Auf den Desktop gelegt: {UserFonts.Names(put.Select(DesktopFiles.DisplayName).ToList(), 15, Loc.Tr)}.",
+                        $"[SUCCESS] Put on the desktop: {UserFonts.Names(put.Select(DesktopFiles.DisplayName).ToList(), 15, Loc.Tr)}."));
+        if (failed.Count > 0)
+            _log(Loc.Tr($"[FEHLER] {failed.Count} Verknüpfung(en) ließen sich nicht auf den Desktop legen: {string.Join(", ", failed)}.",
+                        $"[ERROR] {failed.Count} shortcut(s) could not be put on the desktop: {string.Join(", ", failed)}."));
 
         if (!OperatingSystem.IsWindows()) return;
-        var copied = new HashSet<string>(missing, StringComparer.OrdinalIgnoreCase);
+        var copied = new HashSet<string>(put, StringComparer.OrdinalIgnoreCase);
         var broken = DesktopFiles.Broken(DesktopFiles.Shortcuts(desktop).Where(s => copied.Contains(s.Name)),
                                          t => File.Exists(t) || Directory.Exists(t));
         if (broken.Count > 0)
@@ -2907,7 +2929,7 @@ public sealed class BackupService
         if (!DesktopBelongsToProfile("Symbolpositionen nicht gesetzt", "Icon positions not applied")) return;
 
         // The desktop files first (backed up without the profile) - the icons need to exist before they are put in place.
-        await RestoreDesktopFiles();
+        RestoreDesktopFiles();
         if (_cancel.IsCancelled) return;
 
         // The taskbar first: Explorer restarts for it - only then the desktop
@@ -2983,8 +3005,18 @@ public sealed class BackupService
                 + (l.Count > 10 ? ", ..." : "");
             // Where the desktop's files are in the backup: with the profile - or with the icons.
             var backedUpDesktop = Path.Combine(BackupPath, BackupFolders.Profile, "Desktop");
-            if (!Directory.Exists(backedUpDesktop)) backedUpDesktop = DesktopFiles.BackupFolder(BackupPath);
+            bool withIcons = !Directory.Exists(backedUpDesktop) && Directory.Exists(DesktopFiles.BackupFolder(BackupPath));
+            if (withIcons) backedUpDesktop = DesktopFiles.BackupFolder(BackupPath);
             var (inProfile, foreign) = DesktopIcons.ByOrigin(result.Missing, backedUpDesktop);
+            // Backed up with the icons, the backup holds only the shortcuts: the folders
+            // and files of the old desktop are not in it - they belong to the profile.
+            var foldersAndFiles = new List<DesktopIcon>();
+            if (withIcons) (foldersAndFiles, foreign) = DesktopFiles.SplitFoldersAndFiles(foreign);
+            if (foldersAndFiles.Count > 0)
+                _log(Loc.Tr($"[WARNUNG] {foldersAndFiles.Count} von {result.Total} Symbolen sind Ordner oder Dateien vom alten Desktop: {Names(foldersAndFiles)}. "
+                            + "Sie werden nur mit dem Benutzerprofil gesichert und sind nicht in dieser Sicherung - sie wurden ausgelassen.",
+                            $"[WARNING] {foldersAndFiles.Count} of {result.Total} icons are folders or files of the old desktop: {Names(foldersAndFiles)}. "
+                            + "They are only backed up with the user profile and are not in this backup - they were skipped."));
             if (inProfile.Count > 0)
                 _log(Loc.Tr($"[WARNUNG] {inProfile.Count} von {result.Total} Symbolen gibt es auf diesem Desktop nicht: {Names(inProfile)}. "
                             + "Sie wurden ausgelassen - am besten zusammen mit dem Benutzerprofil und den Programmen wiederherstellen.",

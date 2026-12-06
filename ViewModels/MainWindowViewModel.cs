@@ -749,13 +749,15 @@ public partial class MainWindowViewModel : ObservableObject
         ? Tr("Die gewählte Sicherung enthält weder Symbolpositionen noch Taskleisten-Symbole.", "The selected backup contains neither icon positions nor taskbar icons.")
         : IsRestoreMode
             ? Tr("Heftet die gesicherten Symbole wieder an die Taskleiste (der Explorer startet dafür kurz neu) und setzt jedes Desktop-Symbol an seine Stelle (wie DesktopOK). "
-                 + "Enthält die Sicherung die Desktop-Dateien selbst (ohne Benutzerprofil gesichert), kommen fehlende vorher auf den Desktop.",
+                 + "Enthält die Sicherung die Verknüpfungen selbst (ohne Benutzerprofil gesichert), kommen fehlende vorher auf den Desktop.",
                  "Pins the saved icons to the taskbar again (Explorer restarts briefly) and puts every desktop icon back in its place (like DesktopOK). "
-                 + "If the backup contains the desktop files themselves (backed up without the user profile), missing ones go onto the desktop first.")
+                 + "If the backup contains the shortcuts themselves (backed up without the user profile), missing ones go onto the desktop first.")
             : Tr("Merkt sich, welches Desktop-Symbol wo liegt (wie DesktopOK), und sichert die an die Taskleiste angehefteten Symbole. "
-                 + "Die Symbole selbst sind Dateien im Benutzerprofil - wird es nicht mitgesichert, sichert dieser Punkt die Dateien und Verknüpfungen vom Desktop mit.",
+                 + "Die Symbole selbst sind Dateien im Benutzerprofil - wird es nicht mitgesichert, sichert dieser Punkt die Verknüpfungen vom Desktop mit. "
+                 + "Ordner und Dateien auf dem Desktop nur mit dem Benutzerprofil.",
                  "Remembers where each desktop icon is (like DesktopOK) and backs up the icons pinned to the taskbar. "
-                 + "The icons themselves are files in the user profile - if it is not backed up, this part backs up the files and shortcuts from the desktop as well.");
+                 + "The icons themselves are files in the user profile - if it is not backed up, this part backs up the shortcuts from the desktop as well. "
+                 + "Folders and files on the desktop only with the user profile.");
     public string TipPartScreenshot => !_hasScreenshot
         ? Tr("Die gewählte Sicherung enthält keinen Desktop-Screenshot.", "The selected backup contains no desktop screenshot.")
         : IsRestoreMode
@@ -968,8 +970,6 @@ public partial class MainWindowViewModel : ObservableObject
             bool selUser = SelUser;
             bool selAppData = SelUserAppData;
             bool selCloud = SelUserCloud;
-            // Without the profile the icons part backs up the desktop's files.
-            bool desktopFiles = SelDesignDesktop && PartIcons && !SelUser;
             var relPaths = SelectedProfileRelPaths();
             var restoreSubdirs = SelectedBackupSubdirs(); // restore only
             // Folders under C:\: for a backup the folders themselves, for a restore their copy in the backup.
@@ -1045,9 +1045,6 @@ public partial class MainWindowViewModel : ObservableObject
                     }
                     foreach (var folder in drive)
                         if (System.IO.Directory.Exists(folder)) size += SystemHelpers.GetDirectorySize(folder, ct: ct);
-                    if (desktopFiles && !string.IsNullOrWhiteSpace(sourcePath)
-                        && BackupService.ProfileDesktop(sourcePath) is { } desktop && System.IO.Directory.Exists(desktop))
-                        size += SystemHelpers.GetDirectorySize(desktop, ct: ct);
                     return (size, SystemHelpers.GetFreeSpace(backupPath));
                 }
             }, ct);
@@ -1213,32 +1210,42 @@ public partial class MainWindowViewModel : ObservableObject
 
         bool noProfile = coverage == DesktopFiles.Coverage.ProfileNotBackedUp;
         Log(noProfile
-            ? Tr($"[HINWEIS] Das Windows-Benutzerprofil wird nicht gesichert - die Desktop-Symbole werden als Dateien mitgesichert, funktionieren nach der Wiederherstellung aber teilweise nicht.",
-                 $"[NOTE] The Windows user profile is not backed up - the desktop icons are backed up as files, but will partly not work after the restore.")
-            : Tr($"[HINWEIS] Der Desktop ({desktop}) liegt außerhalb des gesicherten Teils des Benutzerprofils - seine Dateien werden mit den Desktop-Symbolen gesichert.",
-                 $"[NOTE] The desktop ({desktop}) lies outside the backed-up part of the user profile - its files are backed up with the desktop icons."));
+            ? Tr("[HINWEIS] Das Windows-Benutzerprofil wird nicht gesichert - von den Desktop-Symbolen werden nur die Verknüpfungen mitgesichert, "
+                 + "Ordner und Dateien auf dem Desktop nicht. Nach der Wiederherstellung funktionieren die Symbole teilweise nicht.",
+                 "[NOTE] The Windows user profile is not backed up - of the desktop icons only the shortcuts are backed up, "
+                 + "not the folders and files on the desktop. After the restore some icons will not work.")
+            : Tr($"[HINWEIS] Der Desktop ({desktop}) liegt außerhalb des gesicherten Teils des Benutzerprofils - seine Verknüpfungen werden mit den Desktop-Symbolen gesichert, "
+                 + "Ordner und Dateien darauf nicht.",
+                 $"[NOTE] The desktop ({desktop}) lies outside the backed-up part of the user profile - its shortcuts are backed up with the desktop icons, "
+                 + "not the folders and files on it."));
         var goOn = await ShowYesNo(
             noProfile ? Tr("Benutzerprofil wird nicht gesichert", "User profile is not backed up") : Tr("Desktop wird nicht mitgesichert", "Desktop is not included"),
             noProfile
                 ? Tr($"\"{TgPartIcons}\" ist angehakt, \"{TgUserProfile}\" aber nicht.\n\n"
                      + "Die Desktop-Symbole selbst sind Dateien und Verknüpfungen im Benutzerprofil. Ohne das Profil wären nur ihre Positionen "
-                     + "in der Sicherung - das Tool sichert deshalb die Dateien vom Desktop mit.\n\n"
-                     + "Nach der Wiederherstellung funktionieren die Symbole aber teilweise nicht: Verknüpfungen auf Dokumente, Bilder, Downloads "
+                     + "in der Sicherung - das Tool sichert deshalb die Verknüpfungen vom Desktop mit.\n\n"
+                     + "Ordner und Dateien auf dem Desktop (Dokumente, Bilder, Videos ...) werden NICHT gesichert - das macht nur die "
+                     + $"Sicherung mit \"{TgUserProfile}\". Sie fehlen danach auf dem Desktop.\n\n"
+                     + "Nach der Wiederherstellung funktionieren die Symbole außerdem teilweise nicht: Verknüpfungen auf Dokumente, Bilder, Downloads "
                      + "usw. im Benutzerprofil zeigen ins Leere, weil diese Daten nicht gesichert werden. Verknüpfungen auf Programme gehen wieder, "
                      + "sobald das Programm installiert ist.\n\nTrotzdem fortfahren?",
                      $"\"{TgPartIcons}\" is ticked, but \"{TgUserProfile}\" is not.\n\n"
                      + "The desktop icons themselves are files and shortcuts in the user profile. Without the profile only their positions would be "
-                     + "in the backup - so the tool backs up the files from the desktop as well.\n\n"
-                     + "After the restore, however, some icons will not work: shortcuts to documents, pictures, downloads etc. in the user profile "
+                     + "in the backup - so the tool backs up the shortcuts from the desktop as well.\n\n"
+                     + "Folders and files on the desktop (documents, pictures, videos ...) are NOT backed up - only the backup with "
+                     + $"\"{TgUserProfile}\" does that. They will be missing from the desktop afterwards.\n\n"
+                     + "After the restore, moreover, some icons will not work: shortcuts to documents, pictures, downloads etc. in the user profile "
                      + "point to nothing, because that data is not backed up. Shortcuts to programs work again once the program is installed.\n\n"
                      + "Continue anyway?")
                 : Tr($"Der Desktop liegt außerhalb des gesicherten Teils des Benutzerprofils:\n{desktop}\n\n"
                      + "Das ist etwa so, wenn er in OneDrive liegt und die Cloud-Ordner nicht mitgesichert werden. "
-                     + $"\"{TgPartIcons}\" sichert die Dateien vom Desktop deshalb mit.\n\n"
+                     + $"\"{TgPartIcons}\" sichert die Verknüpfungen vom Desktop deshalb mit - Ordner und Dateien darauf nicht, "
+                     + "die kommen nur mit dem Benutzerprofil bzw. den Cloud-Ordnern mit.\n\n"
                      + "Verknüpfungen auf Daten, die nicht gesichert werden, funktionieren nach der Wiederherstellung nicht.\n\nTrotzdem fortfahren?",
                      $"The desktop lies outside the backed-up part of the user profile:\n{desktop}\n\n"
                      + "This is the case, for instance, if it is in OneDrive and the cloud folders are not backed up. "
-                     + $"\"{TgPartIcons}\" therefore backs up the files from the desktop as well.\n\n"
+                     + $"\"{TgPartIcons}\" therefore backs up the shortcuts from the desktop - not the folders and files on it, "
+                     + "those only come along with the user profile or the cloud folders.\n\n"
                      + "Shortcuts to data that is not backed up will not work after the restore.\n\nContinue anyway?"));
         if (!goOn)
             Log(noProfile
