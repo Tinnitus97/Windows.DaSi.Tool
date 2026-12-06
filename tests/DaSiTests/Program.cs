@@ -1875,6 +1875,65 @@ internal static partial class Program
                 brokenLinks.SequenceEqual(new[] { "Rechnung.pdf", "Discord", "Firefox" }), string.Join(", ", brokenLinks));
         }
 
+        Console.WriteLine("\n== Shortcut file: no reference to the old computer ==");
+        {
+            // A shortcut as Windows writes it ([MS-SHLLINK]): header, optional ID list and
+            // LinkInfo, the strings, then the ExtraData blocks - among them the one with
+            // the name of the computer it was made on.
+            static byte[] Lnk(uint flags, byte[] middle, params byte[][] blocks)
+            {
+                var b = new List<byte>();
+                b.AddRange(BitConverter.GetBytes(0x4C));
+                b.AddRange(new Guid("00021401-0000-0000-C000-000000000046").ToByteArray());
+                b.AddRange(BitConverter.GetBytes(flags));
+                b.AddRange(new byte[0x4C - 0x18]);
+                b.AddRange(middle);
+                foreach (var block in blocks) b.AddRange(block);
+                return b.ToArray();
+            }
+            static byte[] Block(uint signature, int size, string? computer = null)
+            {
+                var block = new byte[size];
+                BitConverter.GetBytes(size).CopyTo(block, 0);
+                BitConverter.GetBytes(signature).CopyTo(block, 4);
+                if (computer is not null) System.Text.Encoding.ASCII.GetBytes(computer).CopyTo(block, 16);
+                for (int i = 32; i < size; i++) block[i] = (byte)i;   // the IDs of the tracked file
+                return block;
+            }
+            var name = new List<byte>(BitConverter.GetBytes((ushort)3));
+            name.AddRange(System.Text.Encoding.Unicode.GetBytes("abc"));
+            var tracker = Block(0xA0000003, 0x60, "TINNITUS-PC");
+            var knownFolder = Block(0xA000000B, 0x1C);
+            var terminal = new byte[4];
+            var lnk = Lnk(0x84, name.ToArray(), tracker, knownFolder, terminal);   // HasName | IsUnicode
+
+            Check("shortcut: the old computer is named in it", ShortcutFile.TrackedComputer(lnk) == "TINNITUS-PC" && !ShortcutFile.IsLinkTrackingOff(lnk));
+            var clean = ShortcutFile.WithoutLinkTracking(lnk)!;
+            var flagsNow = BitConverter.ToUInt32(clean, 0x14);
+            Check("shortcut cleaned: tracking off, the computer's block gone, everything else as it was",
+                clean.Length == lnk.Length - 0x60 && flagsNow == (0x84u | ShortcutFile.ForceNoLinkTrack)
+                && ShortcutFile.TrackedComputer(clean) is null && ShortcutFile.IsLinkTrackingOff(clean)
+                && clean.AsSpan(0x18, 0x4C - 0x18 + name.Count).SequenceEqual(lnk.AsSpan(0x18, 0x4C - 0x18 + name.Count))
+                && clean.AsSpan(0x4C + name.Count, 0x1C).SequenceEqual(knownFolder) && clean.AsSpan(clean.Length - 4).SequenceEqual(terminal));
+            Check("shortcut cleaned twice: the same", ShortcutFile.WithoutLinkTracking(clean)!.SequenceEqual(clean));
+
+            // With an ID list and LinkInfo in front - and without a terminal block at the end.
+            var idList = new List<byte>(BitConverter.GetBytes((ushort)4)); idList.AddRange(new byte[] { 1, 2, 3, 4 });
+            var linkInfo = new List<byte>(BitConverter.GetBytes(28)); linkInfo.AddRange(new byte[24]);
+            var full = Lnk(0x03, idList.Concat(linkInfo).ToArray(), knownFolder, tracker);
+            var fullClean = ShortcutFile.WithoutLinkTracking(full);
+            Check("shortcut with ID list and LinkInfo, without terminal block: cleaned as well",
+                fullClean is not null && fullClean.Length == full.Length - 0x60 && ShortcutFile.IsLinkTrackingOff(fullClean)
+                && fullClean.AsSpan(0x4C, 6 + 28).SequenceEqual(full.AsSpan(0x4C, 6 + 28)));
+            var untracked = Lnk(0x84, name.ToArray(), knownFolder, terminal);
+            Check("shortcut without the computer's block: only tracking switched off",
+                ShortcutFile.WithoutLinkTracking(untracked) is { } u && u.Length == untracked.Length && ShortcutFile.IsLinkTrackingOff(u));
+            var broken = Lnk(0x84, name.ToArray(), new byte[] { 0xFF, 0, 0, 0, 3, 0, 0, 0xA0 });
+            Check("not a shortcut or damaged: left as it is",
+                ShortcutFile.WithoutLinkTracking(new byte[10]) is null && ShortcutFile.WithoutLinkTracking(System.Text.Encoding.ASCII.GetBytes(new string('x', 200))) is null
+                && ShortcutFile.WithoutLinkTracking(broken) is null && ShortcutFile.TrackedComputer(broken) is null && !ShortcutFile.IsLinkTrackingOff(new byte[10]));
+        }
+
         Console.WriteLine("\n== Compatible with 1.3.0 in both directions ==");
         {
             // Exactly as version 1.3.0 writes it (generated with its code, 2026-12-06).

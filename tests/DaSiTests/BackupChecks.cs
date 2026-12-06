@@ -804,6 +804,10 @@ internal static partial class Program
         else
             Console.WriteLine("         folders and files of the old desktop: Explorer did not show the test files - not checked here (SplitFoldersAndFiles is checked on its own)");
         Check("shortcut to data whose target is missing here: a warning, named", log.Has("zeigen hier ins Leere") && log.Has("DaSi-Testbrief"), log.Text);
+        Console.WriteLine($"         computer in the backed-up shortcut: {ShortcutFile.TrackedComputer(File.ReadAllBytes(Path.Combine(savedDesktop, "DaSi-Testbrief.lnk"))) ?? "(none)"}");
+        Check("restored shortcut: no reference to the old computer, link tracking off, target unchanged",
+            ShortcutFile.IsLinkTrackingOff(File.ReadAllBytes(link)) && string.Equals(Shortcut.Read(link)?.Target, letter, StringComparison.OrdinalIgnoreCase),
+            Shortcut.Read(link)?.Target);
         var programLine = log.Lines.FirstOrDefault(l => l.Contains("auf Programme, die hier (noch) nicht installiert sind")) ?? "";
         var dataLine = log.Lines.FirstOrDefault(l => l.Contains("zeigen hier ins Leere")) ?? "";
         Check("shortcut to a program not installed yet: only a notice, not among the warnings",

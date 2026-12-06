@@ -56,7 +56,13 @@ die Versionierung folgt [Semantic Versioning](https://semver.org/lang/de/).
   Beim Wiederherstellen kommen fehlende Verknüpfungen vor dem Anordnen auf den Desktop,
   vorhandene bleiben unangetastet. Verknüpfungen auf noch nicht installierte Programme
   nennt ein Hinweis, Verknüpfungen auf fehlende Daten eine Warnung; Ordner oder Dateien
-  vom alten Desktop, die nicht in der Sicherung sind, werden eigens genannt. Schon beim
+  vom alten Desktop, die nicht in der Sicherung sind, werden eigens genannt. Die
+  zurückgelegten Verknüpfungen verweisen nicht mehr auf den alten PC: Eine Verknüpfung
+  merkt sich, auf welchem Rechner sie angelegt wurde, und fehlt ihr Ziel (Programm noch
+  nicht installiert), fragte Windows beim Doppelklick den alten PC im Netzwerk und
+  wollte dafür Anmeldedaten („Netzwerkanmeldeinformationen eingeben … TINNITUS-PC“).
+  Das Tool entfernt diesen Verweis und schaltet die Verfolgung ab; das Ziel bleibt, nach
+  der Installation des Programms funktioniert die Verknüpfung. Schon beim
   Start fragt ein Fenster
   nach – wie beim Akkubetrieb: Was passiert, was danach nicht funktioniert, „Trotzdem
   fortfahren?“. Mit „Nein“ startet nichts, und das Protokoll sagt, was zu tun ist.

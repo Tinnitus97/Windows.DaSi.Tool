@@ -2867,8 +2867,17 @@ public sealed class BackupService
         foreach (var name in missing)
         {
             if (_cancel.IsCancelled) return;
-            // Never overwrites: a shortcut that appeared meanwhile stays.
-            try { File.Copy(Path.Combine(source, name), Path.Combine(desktop, name), overwrite: false); put.Add(name); }
+            try
+            {
+                // Without the reference to the old computer: with it, Windows would ask that
+                // computer for network credentials when the target is missing (ShortcutFile).
+                var bytes = File.ReadAllBytes(Path.Combine(source, name));
+                if (name.EndsWith(".lnk", StringComparison.OrdinalIgnoreCase)) bytes = ShortcutFile.WithoutLinkTracking(bytes) ?? bytes;
+                // CreateNew: never overwrites - a shortcut that appeared meanwhile stays.
+                using (var file = new FileStream(Path.Combine(desktop, name), FileMode.CreateNew, FileAccess.Write))
+                    file.Write(bytes);
+                put.Add(name);
+            }
             catch (Exception ex) { failed.Add($"{DesktopFiles.DisplayName(name)} ({ex.Message})"); }
         }
         if (put.Count > 0)
