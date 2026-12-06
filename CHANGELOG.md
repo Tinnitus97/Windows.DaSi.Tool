@@ -35,6 +35,18 @@ die Versionierung folgt [Semantic Versioning](https://semver.org/lang/de/).
   - `Design.json` bekommt dafür zwei neue Einträge (`TaskleisteAutomatischAusblenden`,
     `Schriftarten`); ältere Fassungen des Tools lesen die Datei weiterhin und lassen
     die neuen Einträge aus.
+- **Desktop-Symbole ohne Benutzerprofil: die Dateien selbst kommen mit.** Der Punkt
+  merkte sich bisher nur, *wo* jedes Symbol liegt. Die Symbole selbst sind Dateien und
+  Verknüpfungen im Desktop-Ordner und kamen nur mit dem Benutzerprofil zurück – ohne
+  Profil gab es auf dem neuen Rechner nichts anzuordnen. Jetzt prüft das Tool, ob der
+  Desktop in diesem Lauf mitgesichert wird (Profil angehakt, Desktop nicht in einem
+  ausgelassenen Cloud-Ordner). Wenn nicht, steht das im Protokoll, und der Desktop-Ordner
+  wird nach `Desktop-Symbole\Desktop` gesichert. Eine Warnung sagt, dass ein Teil der
+  Symbole nach der Wiederherstellung nicht funktionieren kann, weil die Daten aus dem
+  Benutzerprofil fehlen, und nennt die Verknüpfungen, die ins Profil zeigen. Beim
+  Wiederherstellen kommen fehlende Dateien vor dem Anordnen auf den Desktop, vorhandene
+  bleiben unangetastet; Verknüpfungen, deren Ziel fehlt, werden genannt. Die
+  Speicherberechnung zählt den Desktop dann mit.
 
 ### Behoben
 
@@ -50,6 +62,12 @@ die Versionierung folgt [Semantic Versioning](https://semver.org/lang/de/).
 
 ### Geändert
 
+- **Genauere Namen in der Kachel „Design & Desktop“:** *Design & Schriften* (vorher
+  *Design*), *Desktop-Symbole + Taskleiste* (vorher *Symbole + Taskleiste*) und
+  *Desktop-Foto* (vorher *Screenshot*). Die drei Punkte stehen jetzt fest in zwei
+  Zeilen, bündig mit der rechten Spalte – wie *AppData* und *Cloud-Anbieter* beim
+  Benutzerprofil – und springen beim Wechsel zwischen Sichern und Wiederherstellen
+  nicht mehr.
 - **Avalonia 12.2.0** (vorher 12.1.6) für die Oberfläche, auch `Avalonia.Headless` in den
   GUI-Prüfungen. Die neue Codeprüfung von Avalonia (AVA2003) fand dort eine Typumwandlung
   ohne Prüfung – jetzt mit Prüfung. Die Abdeckungsmessung der GUI-Prüfungen lässt den aus

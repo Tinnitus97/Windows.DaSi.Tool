@@ -73,8 +73,8 @@ Punkte, die nichts zu tun hätten, sind **ausgegraut** und lassen sich nicht ank
 - **Wiederherstellen:** Jeder Punkt ist gesperrt, den die gewählte Sicherung nicht
   enthält. Unten im Bild: Gesichert wurden Profil samt AppData, Firefox, Edge,
   Opera, die Programmliste und die Symbolpositionen des Desktops. Alles andere ist
-  grau, auch *Ordner unter C:\* sowie *Design* und *Screenshot* in der Kachel
-  *Design & Desktop* – dort bleibt nur *Symbole + Taskleiste* angehakt. Die oben
+  grau, auch *Ordner unter C:\* sowie *Design & Schriften* und *Desktop-Foto* in der Kachel
+  *Design & Desktop* – dort bleibt nur *Desktop-Symbole + Taskleiste* angehakt. Die oben
   vorgemerkten Ordner unter `C:\` gelten nur fürs Sichern und sind beim Umschalten
   verworfen. *WLAN-Profile* sind nur frei, wenn die
   Sicherung welche enthält und dieser PC einen WLAN-Adapter hat, in den sie sich
@@ -224,15 +224,27 @@ verworfen.
 Nach einer Neuinstallation ist der Desktop leer, und kaum jemand weiß noch, wo seine
 Verknüpfungen lagen. Die Kachel **Design & Desktop** fasst alles zusammen, was zum
 Aussehen des Arbeitsplatzes gehört. Rechts in der Kachel wählt man die Teile:
-**Design** (siehe oben), **Symbole + Taskleiste** und **Screenshot**. Beim Sichern
-sind Design und Symbole vorgewählt, den Screenshot nimmt man bei Bedarf dazu – auch
-zusammen mit den Symbolen. Wer nur einen Teil anhakt, etwa *Screenshot*, bekommt die
+**Design & Schriften** (siehe oben), **Desktop-Symbole + Taskleiste** und **Desktop-Foto**.
+Beim Sichern sind Design und Symbole vorgewählt, das Foto nimmt man bei Bedarf dazu – auch
+zusammen mit den Symbolen. Wer nur einen Teil anhakt, etwa *Desktop-Foto*, bekommt die
 Kachel automatisch mit dazu. Beim Wiederherstellen ist vorgewählt, was in der Sicherung
-liegt; den Screenshot nur, wenn es keine Symbolpositionen gibt (dann ordnet man nach ihm).
+liegt; das Foto nur, wenn es keine Symbolpositionen gibt (dann ordnet man nach ihm).
 
-**Symbole + Taskleiste** (wie *DesktopOK*): Das Tool merkt sich, welches Symbol wo liegt,
-und setzt beim Wiederherstellen jedes wieder an seine Stelle — automatisch. Dazu sichert
-es die **an die Taskleiste angehefteten Symbole** und heftet sie wieder an.
+**Desktop-Symbole + Taskleiste** (wie *DesktopOK*): Das Tool merkt sich, welches Symbol wo
+liegt, und setzt beim Wiederherstellen jedes wieder an seine Stelle — automatisch. Dazu
+sichert es die **an die Taskleiste angehefteten Symbole** und heftet sie wieder an.
+
+- **Ohne Benutzerprofil:** Die Symbole selbst sind Dateien und Verknüpfungen im
+  Desktop-Ordner des Profils und kommen normalerweise mit dem Profil zurück. Wird das
+  Profil nicht mitgesichert (oder liegt der Desktop außerhalb des gesicherten Teils,
+  etwa in OneDrive ohne *Cloud-Anbieter*), wären nur ihre Positionen in der Sicherung.
+  Dann sichert der Punkt den Desktop-Ordner mit (`Desktop-Symbole\Desktop`) und sagt
+  das im Protokoll. Dazu eine Warnung, dass ein Teil der Symbole nach der
+  Wiederherstellung womöglich nicht funktioniert: Verknüpfungen auf Dokumente, Bilder
+  & Co. im Profil zeigen ins Leere, weil diese Daten nicht gesichert wurden – das
+  Protokoll nennt die betroffenen. Beim Wiederherstellen kommen fehlende Dateien vor
+  dem Anordnen auf den Desktop, vorhandene bleiben unangetastet. Verknüpfungen, deren
+  Ziel hier fehlt, nennt das Protokoll.
 
 - Gelesen und gesetzt wird über die Schnittstelle, die der Explorer für seinen
   Desktop selbst anbietet. Zugeordnet wird über den Namen im Desktop-Ordner
@@ -273,7 +285,7 @@ es die **an die Taskleiste angehefteten Symbole** und heftet sie wieder an.
 - Gespeichert wird `Desktop-Symbole\Symbolpositionen.json`, für die Taskleiste
   `Desktop-Symbole\Taskleiste\` (`Taskleiste.json` und die Verknüpfungen) im Backup-Ziel.
 
-**Screenshot**: Das Tool fotografiert den Desktop, und zwar **ein Bild pro Monitor**:
+**Desktop-Foto**: Das Tool fotografiert den Desktop, und zwar **ein Bild pro Monitor**:
 alle im selben Moment, jedes in Größe und voller Auflösung seines Monitors, auch bei
 skalierten Bildschirmen. Damit die Symbole frei liegen, legt es dafür für einen Moment
 alle Programmfenster beiseite und holt sie danach **genau so zurück, wie sie waren**:
@@ -291,7 +303,7 @@ denen unter *Einstellungen → Anzeige → Identifizieren* überein. Beim
 Nachsehen und Anordnen von Hand.
 
 Beim Wiederherstellen ist nur wählbar, was in der Sicherung liegt: Enthält sie nur
-Symbole und Taskleiste, ist *Screenshot* ausgegraut und umgekehrt. Sicherungen
+Symbole und Taskleiste, ist *Desktop-Foto* ausgegraut und umgekehrt. Sicherungen
 früherer Versionen (getrennte Kacheln *Design* und *Desktop-Layout*) lassen sich
 unverändert wiederherstellen – die Ordner in der Sicherung sind dieselben.
 

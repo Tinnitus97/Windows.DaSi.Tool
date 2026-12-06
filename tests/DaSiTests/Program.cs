@@ -1779,6 +1779,63 @@ internal static partial class Program
                 && UserFonts.Names(new[] { "A" }, 2, De) == "A");
         }
 
+        Console.WriteLine("\n== Desktop files without the user profile ==");
+        {
+            var dfProfile = Path.Combine(root, "desktopdateien", "Users", "Anwender");
+            var desktop = Path.Combine(dfProfile, "Desktop");
+            var oneDrive = Path.Combine(dfProfile, "OneDrive");
+            var oneDriveDesktop = Path.Combine(oneDrive, "Desktop");
+            var none = Array.Empty<string>();
+            Check("desktop files: the profile is backed up - they are in it",
+                DesktopFiles.Check(desktop, dfProfile, true, new[] { oneDrive }, none, false) == DesktopFiles.Coverage.InBackup);
+            Check("desktop files: the profile is not backed up - copy them",
+                DesktopFiles.Check(desktop, dfProfile, false, new[] { oneDrive }, none, false) == DesktopFiles.Coverage.ProfileNotBackedUp);
+            Check("desktop files: already in the backup folder (profile backed up there earlier)",
+                DesktopFiles.Check(desktop, dfProfile, false, none, none, true) == DesktopFiles.Coverage.InBackup);
+            Check("desktop files: desktop in OneDrive, cloud folders left out - copy them",
+                DesktopFiles.Check(oneDriveDesktop, dfProfile, true, new[] { oneDrive }, none, false) == DesktopFiles.Coverage.OutsideBackedUpPart);
+            Check("desktop files: desktop in OneDrive, cloud folders backed up (with or without the profile) - in it",
+                DesktopFiles.Check(oneDriveDesktop, dfProfile, true, none, new[] { oneDrive }, false) == DesktopFiles.Coverage.InBackup
+                && DesktopFiles.Check(oneDriveDesktop, dfProfile, false, none, new[] { oneDrive }, false) == DesktopFiles.Coverage.InBackup);
+            Check("desktop files: desktop outside the profile - copy them",
+                DesktopFiles.Check(Path.Combine(root, "desktopdateien", "D", "Desktop"), dfProfile, true, none, none, false) == DesktopFiles.Coverage.OutsideBackedUpPart);
+
+            Check("desktop folder: %USERPROFILE% is the selected profile (any case)",
+                DesktopFiles.Resolve(@"%USERPROFILE%\Desktop", dfProfile) == dfProfile + @"\Desktop"
+                && DesktopFiles.Resolve(@"%userprofile%\OneDrive\Desktop", dfProfile) == dfProfile + @"\OneDrive\Desktop");
+            var dollar = Path.Combine(root, "desktopdateien", "Users", "Admin$1");
+            Check("desktop folder: a $ in the profile name stays", DesktopFiles.Resolve(@"%USERPROFILE%\Desktop", dollar) == dollar + @"\Desktop");
+            var elsewhere = Path.Combine(root, "desktopdateien", "D", "Desktop");
+            Check("desktop folder: a full path stays", DesktopFiles.Resolve(elsewhere, dfProfile) == elsewhere);
+            Check("desktop folder: nothing registered, unknown variable or relative - the usual place",
+                DesktopFiles.Resolve(null, dfProfile) == desktop && DesktopFiles.Resolve(" ", dfProfile) == desktop
+                && DesktopFiles.Resolve(@"%OneDrive%\Desktop", dfProfile) == desktop && DesktopFiles.Resolve("Desktop", dfProfile) == desktop);
+
+            Directory.CreateDirectory(Path.Combine(desktop, "Ordner"));
+            File.WriteAllText(Path.Combine(desktop, "notiz.txt"), "x");
+            File.WriteAllText(Path.Combine(desktop, "desktop.ini"), "x");
+            var desktopEntries = DesktopFiles.Entries(desktop);
+            Check("desktop entries: files and folders, without desktop.ini", desktopEntries.SequenceEqual(new[] { "notiz.txt", "Ordner" }), string.Join(", ", desktopEntries));
+            Check("desktop entries: no folder - none", DesktopFiles.Entries(Path.Combine(root, "desktopdateien", "fehlt")).Count == 0);
+            Check("desktop name for the log: without .lnk", DesktopFiles.DisplayName("Rechnung.pdf.lnk") == "Rechnung.pdf" && DesktopFiles.DisplayName("Notiz.txt") == "Notiz.txt");
+            Check("desktop files in the backup: Desktop-Symbole\\Desktop",
+                DesktopFiles.BackupFolder(Path.Combine(root, "B")) == Path.Combine(root, "B", "Desktop-Symbole", "Desktop"));
+
+            var shortcuts = new List<(string Name, string Target)>
+            {
+                ("Rechnung.pdf.lnk", Path.Combine(dfProfile, "Documents", "Rechnung.pdf")),             // in the profile
+                ("Firefox.lnk", Path.Combine(root, "desktopdateien", "Programme", "firefox.exe")),   // a program
+                ("Ordner.lnk", Path.Combine(desktop, "Ordner")),                                     // on the desktop itself
+                ("Dieser PC.lnk", ""),                                                               // a shell object
+            };
+            Check("shortcuts into the profile (not on the desktop itself, not programs)",
+                DesktopFiles.PointingIntoProfile(shortcuts, dfProfile, desktop).SequenceEqual(new[] { "Rechnung.pdf" }),
+                string.Join(", ", DesktopFiles.PointingIntoProfile(shortcuts, dfProfile, desktop)));
+            var brokenLinks = DesktopFiles.Broken(shortcuts, t => t.EndsWith("Ordner"));
+            Check("shortcuts whose target is missing here (a shell object never counts)",
+                brokenLinks.SequenceEqual(new[] { "Rechnung.pdf", "Firefox" }), string.Join(", ", brokenLinks));
+        }
+
         Console.WriteLine("\n== Taskbar icons ==");
         {
             var taskbarProfile = Path.Combine(root, "taskleiste", "Users", "Anwender");

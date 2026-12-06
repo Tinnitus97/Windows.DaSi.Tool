@@ -68,6 +68,7 @@
     <Compile Include="../../Services/DesignSettings.cs" />
     <Compile Include="../../Services/DesignRegistry.cs" />
     <Compile Include="../../Services/UserFonts.cs" />
+    <Compile Include="../../Services/DesktopFiles.cs" />
     <Compile Include="../../Services/Taskbar.cs" />
     <Compile Include="../../Services/Shortcut.cs" />
     <Compile Include="../../Services/TaskbarView.cs" />

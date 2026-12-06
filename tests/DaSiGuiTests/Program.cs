@@ -263,7 +263,7 @@ internal static class Program
         vm.IsEnglish = false;
         var same = props.Where(p => de[p.Name] == en[p.Name] && !string.IsNullOrEmpty(de[p.Name])
                                       && p.Name is not ("WindowTitle" or "SourcePath" or "BackupPath" or "LogText" or "ThemeIcon" or "UpdateBannerText"
-                                                        or "TgPartScreenshot" or "TgPartDesign" or "ProgressText" or "StorageInfo"))
+                                                        or "ProgressText" or "StorageInfo"))
                           .Select(p => p.Name).ToList();
         Check("every label is translated", same.Count == 0, string.Join(", ", same));
 
@@ -382,14 +382,14 @@ internal static class Program
         Check("tile off: no part ticked", vm.EnDesignDesktop && !vm.SelDesignDesktop && !vm.PartScreenshot && !vm.PartIcons && !vm.PartDesign,
             $"{vm.PartDesign} {vm.PartIcons} {vm.PartScreenshot}");
         Check("only a screenshot backed up: screenshot usable, icons and design locked",
-            vm.EnPartScreenshot && Element<CheckBox>(w, "Screenshot").IsEffectivelyEnabled && !vm.EnPartIcons && !vm.EnPartDesign
+            vm.EnPartScreenshot && Element<CheckBox>(w, "Desktop-Foto").IsEffectivelyEnabled && !vm.EnPartIcons && !vm.EnPartDesign
             && vm.TipPartIcons.Contains("weder Symbolpositionen"), vm.TipPartIcons);
         Click(Element<CheckBox>(w, "Design & Desktop wiederherstellen"));
         Check("tile ticked: default - only the screenshot (nothing more is backed up)",
             vm.SelDesignDesktop && vm.PartScreenshot && !vm.PartIcons && !vm.PartDesign, $"{vm.PartDesign} {vm.PartIcons} {vm.PartScreenshot}");
-        Click(Element<CheckBox>(w, "Screenshot"));
+        Click(Element<CheckBox>(w, "Desktop-Foto"));
         Check("last part unticked: tile off", !vm.PartScreenshot && !vm.SelDesignDesktop);
-        Click(Element<CheckBox>(w, "Screenshot"));
+        Click(Element<CheckBox>(w, "Desktop-Foto"));
         Check("part ticked: tile ticked automatically", vm.PartScreenshot && vm.SelDesignDesktop);
         Check("screenshot tooltip when restoring", vm.TipPartScreenshot.Contains("Öffnet das Foto"));
         Check("design not in the backup: reason instead of a summary of the contents", !vm.EnPartDesign && !(vm.TipPartDesign ?? "").Contains("Mauszeiger"), vm.TipPartDesign);
@@ -404,16 +404,16 @@ internal static class Program
         Check("backup: design and icons preselected, screenshot not", vm.PartDesign && vm.PartIcons && !vm.PartScreenshot);
         Check("design also says what belongs to it when enabled", vm.EnPartDesign && (vm.TipPartDesign ?? "").Contains("Mauszeiger") && vm.TipPartIcons.Contains("Merkt sich")
             && (vm.TipDesignDesktop ?? "").Contains("Taskleisten-Symbole"), vm.TipPartDesign);
-        Click(Element<CheckBox>(w, "Screenshot"));
+        Click(Element<CheckBox>(w, "Desktop-Foto"));
         Check("icons and screenshot possible together", vm.PartIcons && vm.PartScreenshot);
-        Click(Element<CheckBox>(w, "Symbole + Taskleiste"));
-        Click(Element<CheckBox>(w, "Design"));
+        Click(Element<CheckBox>(w, "Desktop-Symbole + Taskleiste"));
+        Click(Element<CheckBox>(w, "Design & Schriften"));
         Check("parts can be unticked one by one", !vm.PartIcons && !vm.PartDesign && vm.PartScreenshot);
         Click(Element<CheckBox>(w, "Design & Desktop sichern"));
         Check("tile off: all parts off, but usable", !vm.SelDesignDesktop && !vm.PartScreenshot && !vm.PartDesign && !vm.PartIcons && vm.EnPartIcons);
-        Click(Element<CheckBox>(w, "Symbole + Taskleiste"));
+        Click(Element<CheckBox>(w, "Desktop-Symbole + Taskleiste"));
         Check("only icons ticked: tile ticked automatically, nothing else", vm.SelDesignDesktop && vm.PartIcons && !vm.PartDesign && !vm.PartScreenshot);
-        Click(Element<CheckBox>(w, "Design"));
+        Click(Element<CheckBox>(w, "Design & Schriften"));
         Check("design added: tile stays on", vm.SelDesignDesktop && vm.PartDesign && vm.PartIcons);
         Click(Element<CheckBox>(w, "Design & Desktop sichern"));
         Click(Element<CheckBox>(w, "Design & Desktop sichern"));
@@ -477,7 +477,7 @@ internal static class Program
         Check("summary in the log", vm.LogText.Contains("[BILANZ]") && vm.LogText.Contains("Alle ausgewählten Aktionen abgeschlossen"), vm.LogText);
         var report = Directory.GetFiles(target, "Sicherung-Protokoll_*.txt").FirstOrDefault();
         Check("report file in the target, every action with its result", report is not null && File.ReadAllText(report).Contains("Windows Benutzerprofil")
-            && File.ReadAllText(report).Contains("Desktop-Screenshot"), report);
+            && File.ReadAllText(report).Contains("Desktop-Foto"), report);
         var reportText = report is null ? "" : File.ReadAllText(report);
         Check("report file: also the whole run, with the summary", reportText.Contains("Ablauf" + Environment.NewLine + "=====")
             && reportText.Contains("--- Führe Aktion Backup-User aus ---") && reportText.Contains("[BILANZ]"), reportText);

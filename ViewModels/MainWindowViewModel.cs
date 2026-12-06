@@ -683,7 +683,7 @@ public partial class MainWindowViewModel : ObservableObject
     [ObservableProperty] private bool _partScreenshot;
 
     partial void OnPartDesignChanged(bool value) { PartChanged(value); ScheduleAutoStorageCheck(); }
-    partial void OnPartIconsChanged(bool value) => PartChanged(value);
+    partial void OnPartIconsChanged(bool value) { PartChanged(value); ScheduleAutoStorageCheck(); }
     partial void OnPartScreenshotChanged(bool value) => PartChanged(value);
 
     /// <summary>A part checked: the item too. The last one unchecked: the item off.</summary>
@@ -713,9 +713,9 @@ public partial class MainWindowViewModel : ObservableObject
         finally { _settingParts = before; }
     }
 
-    public string TgPartDesign => Tr("Design", "Design");
-    public string TgPartIcons => Tr("Symbole + Taskleiste", "Icons + taskbar");
-    public string TgPartScreenshot => Tr("Screenshot", "Screenshot");
+    public string TgPartDesign => Tr("Design & Schriften", "Design & fonts");
+    public string TgPartIcons => Tr("Desktop-Symbole + Taskleiste", "Desktop icons + taskbar");
+    public string TgPartScreenshot => Tr("Desktop-Foto", "Desktop picture");
 
     // On restore: only what is in the backup.
     private bool _hasScreenshot = true, _hasIcons = true;
@@ -749,15 +749,19 @@ public partial class MainWindowViewModel : ObservableObject
     public string TipPartIcons => !_hasIcons
         ? Tr("Die gewählte Sicherung enthält weder Symbolpositionen noch Taskleisten-Symbole.", "The selected backup contains neither icon positions nor taskbar icons.")
         : IsRestoreMode
-            ? Tr("Heftet die gesicherten Symbole wieder an die Taskleiste (der Explorer startet dafür kurz neu) und setzt jedes Desktop-Symbol an seine Stelle (wie DesktopOK).",
-                 "Pins the saved icons to the taskbar again (Explorer restarts briefly) and puts every desktop icon back in its place (like DesktopOK).")
-            : Tr("Merkt sich, welches Desktop-Symbol wo liegt (wie DesktopOK), und sichert die an die Taskleiste angehefteten Symbole.",
-                 "Remembers where each desktop icon is (like DesktopOK) and backs up the icons pinned to the taskbar.");
+            ? Tr("Heftet die gesicherten Symbole wieder an die Taskleiste (der Explorer startet dafür kurz neu) und setzt jedes Desktop-Symbol an seine Stelle (wie DesktopOK). "
+                 + "Enthält die Sicherung die Desktop-Dateien selbst (ohne Benutzerprofil gesichert), kommen fehlende vorher auf den Desktop.",
+                 "Pins the saved icons to the taskbar again (Explorer restarts briefly) and puts every desktop icon back in its place (like DesktopOK). "
+                 + "If the backup contains the desktop files themselves (backed up without the user profile), missing ones go onto the desktop first.")
+            : Tr("Merkt sich, welches Desktop-Symbol wo liegt (wie DesktopOK), und sichert die an die Taskleiste angehefteten Symbole. "
+                 + "Die Symbole selbst sind Dateien im Benutzerprofil - wird es nicht mitgesichert, sichert dieser Punkt die Dateien und Verknüpfungen vom Desktop mit.",
+                 "Remembers where each desktop icon is (like DesktopOK) and backs up the icons pinned to the taskbar. "
+                 + "The icons themselves are files in the user profile - if it is not backed up, this part backs up the files and shortcuts from the desktop as well.");
     public string TipPartScreenshot => !_hasScreenshot
         ? Tr("Die gewählte Sicherung enthält keinen Desktop-Screenshot.", "The selected backup contains no desktop screenshot.")
         : IsRestoreMode
             ? Tr("Öffnet das Foto des Desktops - die Symbole danach von Hand anordnen.", "Opens the picture of the desktop - then arrange the icons by hand.")
-            : Tr("Fotografiert den Desktop, ein Bild pro Bildschirm.", "Takes a picture of the desktop, one per screen.");
+            : Tr("Fotografiert den Desktop, ein Bild pro Bildschirm - zum Nachschlagen, wie er aussah.", "Takes a picture of the desktop, one per screen - to look up how it looked.");
 
     // ---- Hooks for the tests (tests/DaSiGuiTests) ----
 
@@ -914,6 +918,8 @@ public partial class MainWindowViewModel : ObservableObject
         if (SelWlan)        list.Add("WLAN-Profile");
         if (SelPrinter)     list.Add("Drucker");
         if (SelDesignDesktop && PartDesign) { list.Add("Hintergrundbild"); list.Add(DesignSettings.FolderName); }
+        // With the desktop's files, if they were backed up without the profile.
+        if (SelDesignDesktop && PartIcons) list.Add(DesktopIcons.FolderName);
         // The winget list is just a small text file; negligible.
         return list;
     }
@@ -967,6 +973,8 @@ public partial class MainWindowViewModel : ObservableObject
             bool selUser = SelUser;
             bool selAppData = SelUserAppData;
             bool selCloud = SelUserCloud;
+            // Without the profile the icons part backs up the desktop's files.
+            bool desktopFiles = SelDesignDesktop && PartIcons && !SelUser;
             var relPaths = SelectedProfileRelPaths();
             var restoreSubdirs = SelectedBackupSubdirs(); // restore only
             // Folders under C:\: for a backup the folders themselves, for a restore their copy in the backup.
@@ -1042,6 +1050,9 @@ public partial class MainWindowViewModel : ObservableObject
                     }
                     foreach (var folder in drive)
                         if (System.IO.Directory.Exists(folder)) size += SystemHelpers.GetDirectorySize(folder, ct: ct);
+                    if (desktopFiles && !string.IsNullOrWhiteSpace(sourcePath)
+                        && BackupService.ProfileDesktop(sourcePath) is { } desktop && System.IO.Directory.Exists(desktop))
+                        size += SystemHelpers.GetDirectorySize(desktop, ct: ct);
                     return (size, SystemHelpers.GetFreeSpace(backupPath));
                 }
             }, ct);
@@ -1446,6 +1457,8 @@ public partial class MainWindowViewModel : ObservableObject
         // without it as actions of their own (see BuildTaskList).
         _backup.IncludeAppData = SelUserAppData;
         _backup.IncludeCloud = SelUserCloud;
+        // Without the profile the desktop icons part backs up the desktop's files as well.
+        _backup.BacksUpProfile = !IsRestoreMode && SelUser;
 
         // The backup goes exactly where the field points - with an own folder it
         // already says "G:\DASI_...". It is only created now.
@@ -1771,7 +1784,7 @@ public partial class MainWindowViewModel : ObservableObject
             "Export-Wlan" or "Import-Wlan"                => Tr("WLAN-Profile", "WiFi profiles"),
             "Export-Printer" or "Import-Printer"          => Tr("Drucker & Treiber", "Printers & drivers"),
             "Export-Design" or "Import-Design"            => Tr("Design (Hintergrund, Farben, Mauszeiger, Taskleiste, Ordneroptionen, Schriftarten)", "Design (wallpaper, colors, pointer, taskbar, folder options, fonts)"),
-            "Capture-DesktopShot" or "Show-DesktopShot"   => Tr("Desktop-Screenshot", "Desktop screenshot"),
+            "Capture-DesktopShot" or "Show-DesktopShot"   => Tr("Desktop-Foto", "Desktop picture"),
             "Backup-DesktopIcons" or "Restore-DesktopIcons" => Tr("Desktop-Symbole und Taskleiste", "Desktop icons and taskbar"),
             "Backup-Laufwerk" or "Restore-Laufwerk"       => Tr($"Ordner unter {DriveFolders.Root}", $"Folders under {DriveFolders.Root}"),
             _ => choice

@@ -664,9 +664,45 @@ internal static partial class Program
             SourcePath = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),
             BackupPath = Path.Combine(root, "echt", "Symbole"),
         };
+        // Without the profile the desktop's files go into the backup with the icons:
+        // a note and a shortcut to a file in the profile.
+        var realDesktop = BackupService.ProfileDesktop(d.SourcePath);
+        Directory.CreateDirectory(realDesktop);
+        var note = Path.Combine(realDesktop, "DaSi-Testnotiz.txt");
+        var letterFolder = Path.Combine(d.SourcePath, "DaSiTest-Briefe");
+        var letter = Path.Combine(letterFolder, "Brief.txt");
+        var link = Path.Combine(realDesktop, "DaSi-Testbrief.lnk");
+        Directory.CreateDirectory(letterFolder);
+        File.WriteAllText(note, "Notiz");
+        File.WriteAllText(letter, "Brief");
+        Shortcut.Create(link, letter);
+        Console.WriteLine($"         desktop: {realDesktop}");
+
         d.BackupDesktopIcons().Wait();
         Check("real icons: backed up or empty desktop reported",
             log.Has("Desktop-Symbolen gesichert") || log.Has("keine Symbole"), log.Text);
+        var savedDesktop = DesktopFiles.BackupFolder(d.BackupPath);
+        Check("without the profile: desktop files backed up with the icons, with a warning",
+            log.Has("[WARNUNG] Das Windows-Benutzerprofil wird nicht gesichert") && log.Has("vom Desktop gesichert")
+            && File.Exists(Path.Combine(savedDesktop, "DaSi-Testnotiz.txt")) && File.Exists(Path.Combine(savedDesktop, "DaSi-Testbrief.lnk")), log.Text);
+        Check("without the profile: icons partly not working - shortcut into the profile named",
+            log.Has("funktionieren nach der Wiederherstellung aber teilweise nicht") && log.Has("Voraussichtlich betroffen: DaSi-Testbrief"), log.Text);
+
+        // With the profile: no copy - and one from an earlier backup into the same folder goes.
+        var withProfile = new BackupService(new ProcessRunner(c), c, log.Write)
+        {
+            SourcePath = d.SourcePath, BackupPath = Path.Combine(root, "echt", "SymboleMitProfil"), BacksUpProfile = true,
+        };
+        Directory.CreateDirectory(DesktopFiles.BackupFolder(withProfile.BackupPath));
+        log.Clear();
+        withProfile.BackupDesktopIcons().Wait();
+        Check("with the profile: the desktop files are not copied, no warning",
+            !log.Has("wird nicht gesichert") && !log.Has("vom Desktop gesichert") && !Directory.Exists(DesktopFiles.BackupFolder(withProfile.BackupPath)), log.Text);
+
+        // On the "new" computer the note and the shortcut are missing - and the letter it points to.
+        File.Delete(note);
+        File.Delete(link);
+        Directory.Delete(letterFolder, recursive: true);
         Check("real taskbar: backed up or nothing pinned", log.Has("Taskleiste gesichert") || log.Has("nichts angeheftet"), log.Text);
 
         // Alter the backup so that everything changes on the real desktop: another
@@ -689,6 +725,10 @@ internal static partial class Program
         Check("real desktop: grid switched as in the backup", log.Has("am Raster ausrichten"), log.Text);
         Check("real desktop: auto arrange on again", log.Has("so ist es jetzt auch hier"), log.Text);
         Check("real desktop: system icon 'Netzwerk' turned on", log.Has("Systemsymbole eingeschaltet") && log.Has("Netzwerk"), log.Text);
+        Check("desktop files back on the desktop before the icons are placed",
+            File.Exists(note) && File.Exists(link) && log.Has("Auf den Desktop gelegt") && log.Has("DaSi-Testnotiz.txt")
+            && log.Text.IndexOf("Auf den Desktop gelegt", StringComparison.Ordinal) < log.Text.IndexOf("an ihre gesicherte Stelle", StringComparison.Ordinal), log.Text);
+        Check("shortcut whose target is missing here: named", log.Has("zeigen hier ins Leere") && log.Has("DaSi-Testbrief"), log.Text);
         if (log.Has("Taskleiste wiederhergestellt"))
         {
             Check("real taskbar: checked after the restart, everything kept", !log.Has("nicht übernommen") && !log.Has("übernimmt die gesicherten"), log.Text);
@@ -736,6 +776,7 @@ internal static partial class Program
             BackupPath = Path.Combine(root, "echt", "SymboleOriginal"),
         };
         isRestore.RestoreDesktopIcons().Wait();
+        try { File.Delete(note); File.Delete(link); } catch { /* the temp cleanup of the test computer */ }
     }
 
     /// <summary>

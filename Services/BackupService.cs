@@ -58,6 +58,13 @@ public sealed class BackupService
     public bool IncludeCloud { get; set; }
 
     /// <summary>
+    /// Is the user profile backed up in this run? Set by the UI. Without it the
+    /// desktop icons part copies the desktop's files along - otherwise only
+    /// their positions would be in the backup (<see cref="DesktopFiles"/>).
+    /// </summary>
+    public bool BacksUpProfile { get; set; }
+
+    /// <summary>
     /// Builds the list of folders excluded from the profile backup (fully
     /// qualified paths). Used by the backup itself and by the storage estimate,
     /// so both agree.
@@ -2483,10 +2490,10 @@ public sealed class BackupService
         if (notApplied.Count > 0)
         {
             _log(Loc.Tr($"[FEHLER] Windows übernimmt die gesicherten Taskleisten-Symbole nicht: {Taskbar.Names(notApplied)}. "
-                        + "Die Verknüpfungen liegen im Ordner \"User Pinned\\TaskBar\" des Profils. Abhilfe: abmelden, wieder anmelden und \"Design & Desktop wiederherstellen\" (Symbole + Taskleiste) erneut ausführen - "
+                        + "Die Verknüpfungen liegen im Ordner \"User Pinned\\TaskBar\" des Profils. Abhilfe: abmelden, wieder anmelden und \"Design & Desktop wiederherstellen\" (Desktop-Symbole + Taskleiste) erneut ausführen - "
                         + "oder die Programme von Hand anheften.",
                         $"[ERROR] Windows does not take over the saved taskbar icons: {Taskbar.Names(notApplied)}. "
-                        + "The shortcuts are in the profile's \"User Pinned\\TaskBar\" folder. Remedy: sign out, sign in again and run \"Restore design & desktop\" (icons + taskbar) again - "
+                        + "The shortcuts are in the profile's \"User Pinned\\TaskBar\" folder. Remedy: sign out, sign in again and run \"Restore design & desktop\" (desktop icons + taskbar) again - "
                         + "or pin the programs by hand."));
             return true;
         }
@@ -2604,9 +2611,9 @@ public sealed class BackupService
                         + "Windows mostly replaced them with an app (the Snipping Tool e.g. with the app of the same name) - find the app in the Start menu and right-click > \"Pin to taskbar\"."));
         if (missing.Count > 0)
             _log(Loc.Tr($"[WARNUNG] Taskleiste: Diese angehefteten Programme gibt es auf diesem PC (noch) nicht: {string.Join(", ", missing)}. "
-                        + "Nach ihrer Installation \"Design & Desktop wiederherstellen\" (Symbole + Taskleiste) erneut ausführen.",
+                        + "Nach ihrer Installation \"Design & Desktop wiederherstellen\" (Desktop-Symbole + Taskleiste) erneut ausführen.",
                         $"[WARNING] Taskbar: these pinned programs do not exist on this PC (yet): {string.Join(", ", missing)}. "
-                        + "After installing them, run \"Restore design & desktop\" (icons + taskbar) again."));
+                        + "After installing them, run \"Restore design & desktop\" (desktop icons + taskbar) again."));
         return missingFiles;
     }
 
@@ -2713,7 +2720,125 @@ public sealed class BackupService
         if (!DesktopBelongsToProfile("Keine Symbolpositionen gesichert", "No icon positions backed up")) return;
         await BackupIconPositions();
         if (_cancel.IsCancelled) return;
+        await BackupDesktopFiles();
+        if (_cancel.IsCancelled) return;
         BackupTaskbar();
+    }
+
+    /// <summary>
+    /// The desktop folder of the selected profile - also where Windows moved it
+    /// (into OneDrive, for instance). Read from the signed-in user if the
+    /// profile is theirs, otherwise the usual place.
+    /// </summary>
+    internal static string ProfileDesktop(string profile)
+    {
+        if (!OperatingSystem.IsWindows()) return Path.Combine(profile, "Desktop");
+        var signedIn = DesktopScreenshot.GetInteractiveUser();
+        if (signedIn?.ProfilePath is { } own && !ProfileExcludes.SameFolder(own, profile)) return Path.Combine(profile, "Desktop");
+        var (root, owns) = UserKey(writable: false);
+        try { return DesktopFiles.Of(root, profile); }
+        finally { if (owns) root.Dispose(); }
+    }
+
+    /// <summary>
+    /// Without the profile backup the desktop's files are not in the backup -
+    /// only their positions. Then copy them along into Desktop-Symbole\Desktop
+    /// and say what may not work after the restore.
+    /// </summary>
+    private async Task BackupDesktopFiles()
+    {
+        var target = DesktopFiles.BackupFolder(BackupPath);
+        var desktop = ProfileDesktop(SourcePath);
+        var relative = ProfileExcludes.IsInside(desktop, SourcePath) ? Path.GetRelativePath(SourcePath, desktop) : null;
+        var coverage = DesktopFiles.Check(desktop, SourcePath, BacksUpProfile,
+            GetProfileExcludes(SourcePath, IncludeAppData, IncludeCloud),
+            IncludeCloud ? CloudProviders.Detect(SourcePath).Select(c => c.Path) : Enumerable.Empty<string>(),
+            relative is not null && Directory.Exists(Path.Combine(BackupPath, "Benutzerprofil", relative)));
+        if (coverage == DesktopFiles.Coverage.InBackup)
+        {
+            // From an earlier backup into the same folder - the profile has them now.
+            try { if (Directory.Exists(target)) Directory.Delete(target, recursive: true); } catch { /* then it stays */ }
+            return;
+        }
+        var entries = DesktopFiles.Entries(desktop);
+        if (entries.Count == 0) return;
+
+        _log(coverage == DesktopFiles.Coverage.ProfileNotBackedUp
+            ? Loc.Tr($"[WARNUNG] Das Windows-Benutzerprofil wird nicht gesichert - von den Desktop-Symbolen wären damit nur die Positionen in der Sicherung, nicht die Dateien und Verknüpfungen selbst. Sie werden deshalb als Dateien mitgesichert ({DesktopIcons.FolderName}\\{DesktopFiles.FolderName}).",
+                     $"[WARNING] The Windows user profile is not backed up - of the desktop icons only their positions would be in the backup, not the files and shortcuts themselves. They are therefore backed up as files ({DesktopIcons.FolderName}\\{DesktopFiles.FolderName}).")
+            : Loc.Tr($"[WARNUNG] Der Desktop ({desktop}) liegt außerhalb des gesicherten Teils des Benutzerprofils - seine Dateien und Verknüpfungen werden deshalb mit den Symbolen gesichert ({DesktopIcons.FolderName}\\{DesktopFiles.FolderName}).",
+                     $"[WARNING] The desktop ({desktop}) lies outside the backed-up part of the user profile - its files and shortcuts are therefore backed up with the icons ({DesktopIcons.FolderName}\\{DesktopFiles.FolderName})."));
+
+        // Mirrored: what was deleted from the desktop since an earlier backup into this folder goes too.
+        var args = new List<string> { Quote(desktop), Quote(target), "/MIR", "/R:0", "/W:0", "/XJ", "/XF", "desktop.ini" };
+        if (_cancel.FastMode) args.AddRange(new[] { "/NP", "/NDL" });
+        var code = await _runner.RunRobocopyAsync(string.Join(" ", args), _log, OnFilesProgress);
+        if (_cancel.IsCancelled) return;
+        if (code >= 8)
+        {
+            _log(Loc.Tr($"[FEHLER] Die Desktop-Dateien konnten nicht vollständig gesichert werden (Robocopy Fehlercode: {code}).",
+                        $"[ERROR] The desktop files could not be backed up completely (robocopy error code: {code})."));
+            return;
+        }
+        _log(Loc.Tr($"[ERFOLG] {entries.Count} Dateien, Ordner und Verknüpfungen vom Desktop gesichert.",
+                    $"[SUCCESS] {entries.Count} files, folders and shortcuts from the desktop backed up."));
+
+        if (coverage == DesktopFiles.Coverage.ProfileNotBackedUp)
+        {
+            var intoProfile = OperatingSystem.IsWindows()
+                ? DesktopFiles.PointingIntoProfile(DesktopFiles.Shortcuts(desktop), SourcePath, desktop)
+                : new List<string>();
+            var affected = intoProfile.Count > 0
+                ? Loc.Tr($" Voraussichtlich betroffen: {UserFonts.Names(intoProfile, 15, Loc.Tr)}.", $" Probably affected: {UserFonts.Names(intoProfile, 15, Loc.Tr)}.")
+                : "";
+            _log(Loc.Tr("[WARNUNG] Die Desktop-Symbole werden gesichert, funktionieren nach der Wiederherstellung aber teilweise nicht: "
+                        + "Verknüpfungen auf Daten im Benutzerprofil (Dokumente, Bilder, Downloads ...) zeigen ins Leere, weil das Benutzerprofil nicht gesichert wurde. "
+                        + "Verknüpfungen auf Programme gehen wieder, sobald das Programm installiert ist." + affected,
+                        "[WARNING] The desktop icons are backed up but will partly not work after the restore: "
+                        + "shortcuts to data in the user profile (documents, pictures, downloads ...) point to nothing, because the user profile was not backed up. "
+                        + "Shortcuts to programs work again once the program is installed." + affected));
+        }
+    }
+
+    /// <summary>
+    /// Puts the backed-up desktop files on the desktop - only what is not
+    /// there yet; what is there stays untouched. Then names the shortcuts
+    /// whose target is missing here.
+    /// </summary>
+    private async Task RestoreDesktopFiles()
+    {
+        var source = DesktopFiles.BackupFolder(BackupPath);
+        if (!Directory.Exists(source)) return;
+        var desktop = ProfileDesktop(SourcePath);
+        var saved = DesktopFiles.Entries(source);
+        var missing = saved.Where(n => !File.Exists(Path.Combine(desktop, n)) && !Directory.Exists(Path.Combine(desktop, n))).ToList();
+        _log(Loc.Tr($"[INFO] Die Sicherung enthält die Dateien und Verknüpfungen des Desktops (mit den Symbolen gesichert, nicht mit dem Benutzerprofil): "
+                    + $"{missing.Count} kommen auf den Desktop, {saved.Count - missing.Count} sind schon da und bleiben unangetastet.",
+                    $"[INFO] The backup contains the desktop's files and shortcuts (backed up with the icons, not with the user profile): "
+                    + $"{missing.Count} go onto the desktop, {saved.Count - missing.Count} are already there and stay untouched."));
+        if (missing.Count == 0) return;
+
+        // /XC /XN /XO: a file that exists on the desktop is never overwritten.
+        var args = new List<string> { Quote(source), Quote(desktop), "/E", "/COPY:DAT", "/DCOPY:DAT", "/R:1", "/W:1", "/XJ", "/XC", "/XN", "/XO", "/XF", "desktop.ini" };
+        if (_cancel.FastMode) args.AddRange(new[] { "/NP", "/NDL" });
+        var code = await _runner.RunRobocopyAsync(string.Join(" ", args), _log, OnFilesProgress);
+        if (_cancel.IsCancelled) return;
+        if (code >= 8)
+            _log(Loc.Tr($"[FEHLER] Die Desktop-Dateien konnten nicht vollständig zurückgelegt werden (Robocopy Fehlercode: {code}).",
+                        $"[ERROR] The desktop files could not be put back completely (robocopy error code: {code})."));
+        else
+            _log(Loc.Tr($"[ERFOLG] Auf den Desktop gelegt: {UserFonts.Names(missing.Select(DesktopFiles.DisplayName).ToList(), 15, Loc.Tr)}.",
+                        $"[SUCCESS] Put on the desktop: {UserFonts.Names(missing.Select(DesktopFiles.DisplayName).ToList(), 15, Loc.Tr)}."));
+
+        if (!OperatingSystem.IsWindows()) return;
+        var copied = new HashSet<string>(missing, StringComparer.OrdinalIgnoreCase);
+        var broken = DesktopFiles.Broken(DesktopFiles.Shortcuts(desktop).Where(s => copied.Contains(s.Name)),
+                                         t => File.Exists(t) || Directory.Exists(t));
+        if (broken.Count > 0)
+            _log(Loc.Tr($"[WARNUNG] {broken.Count} Verknüpfung(en) auf dem Desktop zeigen hier ins Leere - ihr Ziel fehlt "
+                        + $"(Daten aus dem nicht gesicherten Benutzerprofil oder ein Programm, das noch nicht installiert ist): {UserFonts.Names(broken, 15, Loc.Tr)}.",
+                        $"[WARNING] {broken.Count} shortcut(s) on the desktop point to nothing here - their target is missing "
+                        + $"(data from the user profile that was not backed up, or a program not installed yet): {UserFonts.Names(broken, 15, Loc.Tr)}."));
     }
 
     private async Task BackupIconPositions()
@@ -2762,13 +2887,17 @@ public sealed class BackupService
         var file = DesktopIcons.FilePath(BackupPath);
         var layout = DesktopIcons.Load(file);
         var taskbar = Taskbar.Load(BackupPath);
-        if (layout is null && taskbar is null)
+        if (layout is null && taskbar is null && !Directory.Exists(DesktopFiles.BackupFolder(BackupPath)))
         {
             _log(Loc.Tr($"[FEHLER] In der Sicherung liegen weder Symbolpositionen noch Taskleisten-Symbole: {file}",
                         $"[ERROR] The backup contains neither icon positions nor taskbar icons: {file}"));
             return;
         }
         if (!DesktopBelongsToProfile("Symbolpositionen nicht gesetzt", "Icon positions not applied")) return;
+
+        // The desktop files first (backed up without the profile) - the icons need to exist before they are put in place.
+        await RestoreDesktopFiles();
+        if (_cancel.IsCancelled) return;
 
         // The taskbar first: Explorer restarts for it - only then the desktop
         // icons go to their places, otherwise the restart might rearrange them.
@@ -2841,7 +2970,10 @@ public sealed class BackupService
             static string Names(List<DesktopIcon> l) =>
                 string.Join(", ", l.Take(10).Select(f => string.IsNullOrWhiteSpace(f.DisplayName) ? f.Name : f.DisplayName))
                 + (l.Count > 10 ? ", ..." : "");
-            var (inProfile, foreign) = DesktopIcons.ByOrigin(result.Missing, Path.Combine(BackupPath, "Benutzerprofil", "Desktop"));
+            // Where the desktop's files are in the backup: with the profile - or with the icons.
+            var backedUpDesktop = Path.Combine(BackupPath, "Benutzerprofil", "Desktop");
+            if (!Directory.Exists(backedUpDesktop)) backedUpDesktop = DesktopFiles.BackupFolder(BackupPath);
+            var (inProfile, foreign) = DesktopIcons.ByOrigin(result.Missing, backedUpDesktop);
             if (inProfile.Count > 0)
                 _log(Loc.Tr($"[WARNUNG] {inProfile.Count} von {result.Total} Symbolen gibt es auf diesem Desktop nicht: {Names(inProfile)}. "
                             + "Sie wurden ausgelassen - am besten zusammen mit dem Benutzerprofil und den Programmen wiederherstellen.",
@@ -2852,10 +2984,10 @@ public sealed class BackupService
             if (foreign.Count > 0)
                 _log(Loc.Tr($"[WARNUNG] {foreign.Count} von {result.Total} Symbolen fehlen hier und stammen nicht aus dem Benutzerprofil: {Names(foreign)}. "
                             + "Solche Verknüpfungen liegen meist auf dem öffentlichen Desktop (für alle Benutzer) und erscheinen, sobald ihr Programm installiert ist. "
-                            + "Danach \"Design & Desktop wiederherstellen\" (Symbole + Taskleiste) noch einmal ausführen, dann kommen auch sie an ihre Stelle.",
+                            + "Danach \"Design & Desktop wiederherstellen\" (Desktop-Symbole + Taskleiste) noch einmal ausführen, dann kommen auch sie an ihre Stelle.",
                             $"[WARNING] {foreign.Count} of {result.Total} icons are missing here and do not come from the user profile: {Names(foreign)}. "
                             + "Such shortcuts usually live on the public desktop (for all users) and appear once their program is installed. "
-                            + "Then run \"Restore design & desktop\" (icons + taskbar) again to put them in place as well."));
+                            + "Then run \"Restore design & desktop\" (desktop icons + taskbar) again to put them in place as well."));
         }
         _log(result.Placed > 0
             ? Loc.Tr($"[ERFOLG] {result.Placed} von {result.Total} Desktop-Symbolen an ihre gesicherte Stelle gesetzt.",
