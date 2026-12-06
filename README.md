@@ -514,8 +514,9 @@ auf der Kommandozeile — steht in **[docs/RELEASING.md](docs/RELEASING.md)**.
    *AppData* und *Cloud-Anbieter* nur bei Bedarf dazunehmen. Ausgegraute Punkte gibt es
    beim Benutzer bzw. in der Sicherung nicht — der Tooltip nennt den Grund.
 6. Auf die **Speicherzeile** achten: Grün heißt, der Platz reicht.
-7. **Ausgewählte Aktionen starten** — der Fortschritt erscheint im Protokoll, die
-   Bilanz am Ende zusätzlich als Datei im Backup-Ziel.
+7. **Ausgewählte Aktionen starten** — während des Laufs steht an der Stelle des
+   Knopfs die aktuelle Aktion mit Fortschrittsbalken, die Einzelheiten erscheinen im
+   Protokoll, die Bilanz am Ende zusätzlich als Datei im Backup-Ziel.
 
 > **Hinweis zu Passwörtern:** Gespeicherte Browser-Passwörter sind im Profil-Backup
 > verschlüsselt enthalten und funktionieren nach der Wiederherstellung auf demselben

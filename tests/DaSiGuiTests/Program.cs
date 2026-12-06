@@ -202,6 +202,7 @@ internal static class Program
         Check("greeting text in the log", vm.LogText.Contains("Warte auf Eingabe"), vm.LogText);
         var leftSide = w.FindControl<ScrollViewer>("LeftScroll")!;
         Check("left column without a scroll bar (1200 x 720)", leftSide.Extent.Height <= leftSide.Viewport.Height + 1, $"{leftSide.Extent.Height} > {leftSide.Viewport.Height}");
+        NoScrollWithExtras(w, vm, leftSide);
         var ownButtons = All<Button>(w).Where(b => b.GetType() == typeof(Button) && b.TemplatedParent is null).ToList();
         Check("every button has a command", ownButtons.Count >= 12 && ownButtons.All(b => b.Command is not null),
             string.Join(", ", ownButtons.Where(b => b.Command is null).Select(b => Text(b.Content))));
@@ -227,6 +228,44 @@ internal static class Program
         await Dialogs(w);
         MoreFeatures(root);
         await Closing(w, vm);
+    }
+
+    /// <summary>
+    /// The window is not enlarged for what appears later: the storage line
+    /// (after the paths, long as a warning) and the progress during a run.
+    /// Neither may force a scroll bar - in both modes and languages. The
+    /// progress takes the place of the start button, at the same height.
+    /// </summary>
+    private static void NoScrollWithExtras(MainWindow w, MainWindowViewModel vm, ScrollViewer leftSide)
+    {
+        var start = All<Button>(w).First(b => b.Command == vm.ExecuteCommand);
+        var progress = w.FindControl<Border>("RunProgress")!;
+        var failures = new List<string>();
+        foreach (var restore in new[] { false, true })
+            foreach (var english in new[] { false, true })
+            {
+                vm.IsRestoreMode = restore;
+                vm.IsEnglish = english;
+                vm.StorageInfo = "WARNUNG: Datenmenge ca. 999,99 GB, aber nur 12,34 GB frei. Es fehlen ca. 1.087,64 GB (inkl. 10% Reserve).";
+                vm.StorageInfoVisible = true;
+                vm.ProgressText = "Benutzerprofil wird gesichert ... 123.456 Dateien, 99,9 GB - Dokumente\\Ein sehr langer Ordnername";
+                vm.ProgressVisible = true;
+                Render();
+                if (leftSide.Extent.Height > leftSide.Viewport.Height + 1)
+                    failures.Add($"{(restore ? "restore" : "backup")}/{(english ? "en" : "de")}: {leftSide.Extent.Height} > {leftSide.Viewport.Height}");
+                if (start.IsVisible || !progress.IsVisible)
+                    failures.Add($"{(restore ? "restore" : "backup")}/{(english ? "en" : "de")}: progress not in place of the button");
+            }
+        Check("storage line + progress: still no scroll bar (both modes, both languages)", failures.Count == 0, string.Join("; ", failures));
+        Check("progress exactly as high as the start button", Math.Abs(progress.Bounds.Height - start.Height) < 0.5, $"{progress.Bounds.Height} vs {start.Height}");
+        vm.ProgressVisible = false;
+        vm.StorageInfoVisible = false;
+        vm.StorageInfo = "";
+        vm.ProgressText = "";
+        vm.IsRestoreMode = false;
+        vm.IsEnglish = false;
+        Render();
+        Check("after the run the start button is back", start.IsVisible && !progress.IsVisible);
     }
 
     private static async Task LanguageAndTheme(MainWindow w, MainWindowViewModel vm)

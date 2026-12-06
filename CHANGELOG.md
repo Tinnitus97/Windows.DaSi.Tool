@@ -99,6 +99,13 @@ die Versionierung folgt [Semantic Versioning](https://semver.org/lang/de/).
 
 ### Geändert
 
+- **Hauptfenster ohne Rollbalken, auch mit grüner Speicherzeile und Fortschritt:** Bei
+  1200x720 brauchte die linke Spalte einen Rollbalken, sobald die Speicherzeile erschien
+  (16 px zu hoch), und während eines Laufs noch mehr (67 px). Das Fenster bleibt gleich
+  groß. Stattdessen steht der Fortschritt während des Laufs an der Stelle des Start-Knopfs
+  (der dann ohnehin gesperrt ist), genauso hoch wie der Knopf. Abstände und Speicherzeile
+  sind etwas knapper. Eine GUI-Prüfung stellt das für Sichern und Wiederherstellen, auf
+  Deutsch und Englisch, mit langer Warnzeile und Fortschritt sicher.
 - **Genauere Namen in der Kachel „Design & Desktop“:** *Design & Schriften* (vorher
   *Design*), *Desktop-Symbole + Taskleiste* (vorher *Symbole + Taskleiste*) und
   *Desktop-Foto* (vorher *Screenshot*). Die drei Punkte stehen jetzt fest in zwei
