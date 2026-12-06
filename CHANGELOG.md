@@ -129,6 +129,9 @@ die Versionierung folgt [Semantic Versioning](https://semver.org/lang/de/).
   in der `.csproj`) erzeugt eine Veröffentlichung, die als *Vorabversion* markiert ist,
   mit einem Hinweis im Text. `update.json` bleibt dabei unverändert – die eingesetzten
   Programme bekommen die Beta nicht angeboten. Beschrieben in `docs/RELEASING.md`.
+  Über *Run workflow* (ohne Etikett) setzt der Workflow das Etikett jetzt an den
+  gebauten Commit – vorher immer an den Standardzweig, auch wenn ein anderer Zweig
+  gewählt war.
 - **Deutsche Namen im Quelltext nur noch, wo sie nötig sind.** Die Ordner- und Dateinamen
   einer Sicherung (`Benutzerprofil`, `WLAN-Profile`, `Drucker`, `Hintergrundbild`, die
   Protokolldateien …) bleiben deutsch – sonst ließen sich ältere Sicherungen nicht mehr

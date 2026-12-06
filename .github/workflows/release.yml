@@ -47,7 +47,9 @@ jobs:
     # are usual.
     timeout-minutes: 30
     steps:
-      # For a tag its commit, for the button the default branch.
+      # For a tag its commit, for the button the branch chosen under "Use
+      # workflow from" (normally the default branch; a beta can come from
+      # another one).
       - uses: actions/checkout@v7
         with:
           fetch-depth: 0
@@ -151,6 +153,10 @@ jobs:
         uses: softprops/action-gh-release@v3
         with:
           tag_name: ${{ steps.version.outputs.tag }}
+          # Button path: the new tag goes on the commit that was just built.
+          # Without this GitHub would put it on the default branch - wrong for
+          # a beta built from another branch. For a pushed tag it is ignored.
+          target_commitish: ${{ github.sha }}
           name: Windows DaSi Tool ${{ steps.version.outputs.readable }}
           body_path: release-notes.md
           # A beta is marked as a pre-release - GitHub never shows one as "Latest".

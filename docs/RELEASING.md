@@ -80,16 +80,22 @@ Eine Beta ist zum Testen da – **nicht** für alle eingesetzten Programme.
    `VersionString` in `ViewModels/MainWindowViewModel.cs`; in `app.manifest` nur
    die vier Zahlen (`1.3.5.0`).
 2. `CHANGELOG.md`: der Abschnitt heißt `## [1.3.5-beta.1] - JJJJ-MM-TT`.
-3. Committen, pushen, dann das Etikett **mit Endung** auf diesen Commit setzen und
-   pushen:
+3. Committen, pushen, dann veröffentlichen – Etikett **mit Endung**. Eine Beta darf
+   auch von einem anderen Zweig als `main` kommen.
+
+   **a) Im Browser:** Reiter **Actions** → links *Release* → **Run workflow** →
+   unter *Use workflow from* den **Zweig der Beta** wählen → *Version number*:
+   `1.3.5-beta.1` → **Run workflow**. Das Etikett kommt an den gebauten Commit.
+
+   **b) GitHub Desktop:** Zweig wählen → **History** → Rechtsklick auf den obersten
+   Commit → **Create Tag…** → `1.3.5-beta.1` → **Push origin**.
+
+   **c) Kommandozeile:**
 
    ```bash
    git tag 1.3.5-beta.1
    git push origin 1.3.5-beta.1
    ```
-
-   Eine Beta darf auch von einem anderen Zweig als `main` kommen – das Etikett
-   hängt am Commit, gebaut wird genau dieser.
 
 Der Workflow erkennt die Endung und
 
