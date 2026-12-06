@@ -685,6 +685,20 @@ internal static partial class Program
         Shortcut.Create(link, letter);
         Shortcut.Create(programLink, Path.Combine(letterFolder, "Programm.exe"));
         Console.WriteLine($"         desktop: {realDesktop}");
+        // Explorer shows new files on the desktop only after a moment - before that
+        // they are not among the icon positions read for the backup.
+        var shown = false;
+        for (var wait = Stopwatch.StartNew(); !shown && wait.Elapsed < TimeSpan.FromSeconds(20); Thread.Sleep(500))
+        {
+            try
+            {
+                var icons = DesktopIcons.Read(Environment.MachineName, Environment.UserName).Icons;
+                shown = new[] { "DaSi-Testnotiz", "DaSiTest-Ordner", "DaSi-Testbrief", "DaSi-Testprogramm", "DaSi-Testseite" }
+                    .All(n => icons.Any(i => i.Name.StartsWith(n, StringComparison.OrdinalIgnoreCase)));
+            }
+            catch { /* the desktop is not ready yet */ }
+        }
+        Console.WriteLine($"         test files shown on the desktop: {shown}");
 
         d.BackupDesktopIcons().Wait();
         Check("real icons: backed up or empty desktop reported",
