@@ -41,7 +41,7 @@ public static class DesignRegistry
     /// <summary>What applying the values resulted in.</summary>
     public sealed record Result(List<DesignEntry> Applied, List<string> MissingFile, List<string> NotWritable)
     {
-        public bool CursorsApplied => Applied.Any(e => e.Group == "Mauszeiger");
+        public bool CursorsApplied => Applied.Any(e => e.Group == DesignGroups.Pointer);
     }
 
     /// <summary>

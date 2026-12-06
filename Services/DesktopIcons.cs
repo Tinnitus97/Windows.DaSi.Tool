@@ -390,7 +390,7 @@ public static class DesktopIcons
                 outcome = work();
             }
             catch (Exception ex) { error = ExceptionDispatchInfo.Capture(ex); }
-        }) { IsBackground = true, Name = "Desktop-Symbole" };
+        }) { IsBackground = true, Name = "DesktopIcons" };
         if (OperatingSystem.IsWindows()) thread.SetApartmentState(ApartmentState.STA);
         thread.Start();
         thread.Join();

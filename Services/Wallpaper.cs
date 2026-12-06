@@ -33,8 +33,14 @@ public sealed class WallpaperSetting
 {
     public const string FileName = "Hintergrund.json";
 
-    /// <summary>"Bild" (image) or "Volltonfarbe" (solid color).</summary>
-    [JsonPropertyName("Art")] public string Kind { get; set; } = "Bild";
+    /// <summary>
+    /// The values of "Art" - German on purpose: stored in every Design.json and
+    /// Hintergrund.json, and every version reads them.
+    /// </summary>
+    public const string KindImage = "Bild", KindSolidColor = "Volltonfarbe";
+
+    /// <summary><see cref="KindImage"/> or <see cref="KindSolidColor"/>.</summary>
+    [JsonPropertyName("Art")] public string Kind { get; set; } = KindImage;
 
     /// <summary>The background color as in the registry: "R G B", e.g. "0 99 177".</summary>
     [JsonPropertyName("Farbe")] public string? Color { get; set; }
@@ -188,5 +194,5 @@ public static class Wallpaper
 
     /// <summary>true if the backup contains a solid color (and no image is meant).</summary>
     public static bool IsSolidColor(WallpaperSetting? e)
-        => e is not null && string.Equals(e.Kind, "Volltonfarbe", StringComparison.OrdinalIgnoreCase) && ReadColor(e.Color) is not null;
+        => e is not null && string.Equals(e.Kind, WallpaperSetting.KindSolidColor, StringComparison.OrdinalIgnoreCase) && ReadColor(e.Color) is not null;
 }

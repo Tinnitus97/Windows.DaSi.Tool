@@ -1663,7 +1663,8 @@ public partial class MainWindowViewModel : ObservableObject
                                     $"Action {index} of {total}: {FriendlyAction(choice)}");
             ProgressText = _currentActionText;
             System.Threading.Interlocked.Exchange(ref _actionErrors, 0);
-            Log(Tr($"\r\n--- Führe Aktion {choice} aus ---", $"\r\n--- Running action {choice} ---"));
+            // The name in the current language - the internal key of the queue is English.
+            Log(Tr($"\r\n--- Führe Aktion aus: {FriendlyAction(choice)} ---", $"\r\n--- Running action: {FriendlyAction(choice)} ---"));
 
             bool ok = true;
             try
@@ -1712,7 +1713,7 @@ public partial class MainWindowViewModel : ObservableObject
             {
                 // An error in ONE action must not end the app.
                 ok = false;
-                Log(Tr($"[FEHLER] Aktion '{choice}' abgebrochen: {ex.Message}", $"[ERROR] Action '{choice}' aborted: {ex.Message}"));
+                Log(Tr($"[FEHLER] Aktion '{FriendlyAction(choice)}' abgebrochen: {ex.Message}", $"[ERROR] Action '{FriendlyAction(choice)}' aborted: {ex.Message}"));
                 Program.WriteCrashLog($"RunQueue/{choice}", ex);
             }
 

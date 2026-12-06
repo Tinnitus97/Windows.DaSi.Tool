@@ -476,7 +476,7 @@ public static class UserWallpaper
                     var color = Wallpaper.Hex(((byte)(c & 0xFF), (byte)((c >> 8) & 0xFF), (byte)((c >> 16) & 0xFF)));
                     string status;
                     try { status = dw.GetStatus().ToString(System.Globalization.CultureInfo.InvariantCulture); } catch { status = "?"; }
-                    return $"Bild={(image.Length == 0 ? "-" : image)}, Farbe={color}, Position={dw.GetPosition()}, Status={status}, Monitore={dw.GetMonitorDevicePathCount()}";
+                    return $"Image={(image.Length == 0 ? "-" : image)}, Color={color}, Position={dw.GetPosition()}, Status={status}, Monitors={dw.GetMonitorDevicePathCount()}";
                 });
             }
             catch { return null; }

@@ -1335,7 +1335,7 @@ public sealed class BackupService
         {
             _log(Loc.Tr($"[ERFOLG] Volltonfarbe als Hintergrund gesichert: RGB {color.R}, {color.G}, {color.B} ({Wallpaper.Hex(color)}).",
                         $"[SUCCESS] Solid color background backed up: RGB {color.R}, {color.G}, {color.B} ({Wallpaper.Hex(color)})."));
-            return new WallpaperSetting { Kind = "Volltonfarbe", Color = Wallpaper.ColorText(color) };
+            return new WallpaperSetting { Kind = WallpaperSetting.KindSolidColor, Color = Wallpaper.ColorText(color) };
         }
         if (kind == WallpaperKind.Changing)
         {
@@ -1362,7 +1362,7 @@ public sealed class BackupService
                         $"[INFO] The wallpaper only exists in Windows' cache ({src}) - backed up as {fileName}."));
         if (string.Equals(fileName, DesignSettings.FileName, StringComparison.OrdinalIgnoreCase)
             || string.Equals(fileName, DesignSettings.LegacyFileName, StringComparison.OrdinalIgnoreCase))
-            fileName = "Hintergrund-" + fileName;
+            fileName = BackupFolders.WallpaperImage + "-" + fileName;
         try
         {
             Directory.CreateDirectory(folder);
@@ -1373,7 +1373,7 @@ public sealed class BackupService
             // edges.
             return new WallpaperSetting
             {
-                Kind = "Bild",
+                Kind = WallpaperSetting.KindImage,
                 Image = fileName,
                 ImagePath = src,
                 Profile = SourcePath,
@@ -1453,7 +1453,7 @@ public sealed class BackupService
         }
 
         var e = setting ?? new WallpaperSetting();
-        e.Kind = "Bild";
+        e.Kind = WallpaperSetting.KindImage;
         e.ImagePath = originalPath;
         e.Profile = originalProfile;
         return (e, backupImage);
@@ -2032,8 +2032,8 @@ public sealed class BackupService
                 return values;
             }
             var brief = DesignSettings.Summary(values, Loc.Tr);
-            _log(Loc.Tr($"[ERFOLG] Design-Einstellungen gesichert ({values.Count} Werte: {DesignSettings.Groups(values)}){(brief.Length > 0 ? " - " + brief : "")}.",
-                        $"[SUCCESS] Design settings backed up ({values.Count} values: {DesignSettings.Groups(values)}){(brief.Length > 0 ? " - " + brief : "")}."));
+            _log(Loc.Tr($"[ERFOLG] Design-Einstellungen gesichert ({values.Count} Werte: {DesignSettings.Groups(values, Loc.Tr)}){(brief.Length > 0 ? " - " + brief : "")}.",
+                        $"[SUCCESS] Design settings backed up ({values.Count} values: {DesignSettings.Groups(values, Loc.Tr)}){(brief.Length > 0 ? " - " + brief : "")}."));
             return values;
         }
         catch (Exception ex)
@@ -2060,8 +2060,8 @@ public sealed class BackupService
                 LogThemeFile(UserWallpaper.AlignThemeFile(target.Root, SourcePath, t => ThemeFile.ForDesign(t, placed)));
 
             var brief = DesignSettings.Summary(placed, Loc.Tr);
-            _log(Loc.Tr($"[ERFOLG] Design-Einstellungen übernommen ({placed.Count} Werte: {DesignSettings.Groups(placed)}){(brief.Length > 0 ? " - " + brief : "")}.",
-                        $"[SUCCESS] Design settings applied ({placed.Count} values: {DesignSettings.Groups(placed)}){(brief.Length > 0 ? " - " + brief : "")}."));
+            _log(Loc.Tr($"[ERFOLG] Design-Einstellungen übernommen ({placed.Count} Werte: {DesignSettings.Groups(placed, Loc.Tr)}){(brief.Length > 0 ? " - " + brief : "")}.",
+                        $"[SUCCESS] Design settings applied ({placed.Count} values: {DesignSettings.Groups(placed, Loc.Tr)}){(brief.Length > 0 ? " - " + brief : "")}."));
             if (withoutFile.Count > 0)
                 _log(Loc.Tr($"[INFO] {withoutFile.Count} Mauszeiger aus einem eigenen Schema gibt es auf diesem Rechner nicht - dort bleibt der Standardzeiger: {string.Join(", ", withoutFile)}.",
                             $"[INFO] {withoutFile.Count} pointers from a custom scheme do not exist on this machine - the default pointer remains: {string.Join(", ", withoutFile)}."));
@@ -2070,7 +2070,7 @@ public sealed class BackupService
                             $"[WARNING] {notWritable.Count} values could not be set: {string.Join(", ", notWritable)}."));
             _log(Loc.Tr("[INFO] Hell/Dunkel und Transparenz gelten sofort. Die Akzentfarbe auf Titelleisten und Taskleiste übernimmt Windows teils erst nach dem nächsten Anmelden.",
                         "[INFO] Light/dark mode and transparency apply right away. Windows partly applies the accent color on title bars and the taskbar only after the next sign-in."));
-            if (placed.Any(e => e.Group == "Ordneroptionen"))
+            if (placed.Any(e => e.Group == DesignGroups.FolderOptions))
                 _log(Loc.Tr("[INFO] Die Ordneroptionen gelten für neu geöffnete Explorer-Fenster, vollständig nach dem nächsten Anmelden.",
                             "[INFO] The folder options apply to newly opened Explorer windows, fully after the next sign-in."));
             if (cursor && !target.IsOwnUser)
@@ -2358,7 +2358,7 @@ public sealed class BackupService
                 using var k = root.OpenSubKey(Taskbar.TaskbandKey);
                 foreach (var name in k?.GetValueNames() ?? Array.Empty<string>())
                     if (DesignRegistry.Read(root, Taskbar.TaskbandKey, name) is { } v)
-                        taskband.Add(new DesignEntry { Group = "Taskleiste", Key = Taskbar.TaskbandKey, Name = name, Kind = v.Kind, Value = v.Data });
+                        taskband.Add(new DesignEntry { Group = DesignGroups.Taskbar, Key = Taskbar.TaskbandKey, Name = name, Kind = v.Kind, Value = v.Data });
             }
             catch (Exception ex)
             {

@@ -8,8 +8,36 @@ using System.Text.Json.Serialization;
 
 namespace WindowsDaSiTool.Services;
 
+/// <summary>
+/// The groups of the design values. German on purpose: they are stored in
+/// Design.json ("Gruppe") and read from there by every version - 1.3.0, for
+/// instance, recognizes the mouse pointers by "Mauszeiger". For the log,
+/// <see cref="Label"/> gives each group's name in the current language.
+/// </summary>
+public static class DesignGroups
+{
+    public const string Colors = "Farben";
+    public const string Accent = "Akzentfarbe";
+    public const string Pointer = "Mauszeiger";
+    public const string Taskbar = "Taskleiste";
+    public const string Start = "Start";
+    public const string FolderOptions = "Ordneroptionen";
+
+    /// <summary>The group's name for the log in the current language; an unknown group as it is.</summary>
+    public static string Label(string group, Func<string, string, string> tr) => group switch
+    {
+        Colors => tr(Colors, "colors"),
+        Accent => tr(Accent, "accent color"),
+        Pointer => tr(Pointer, "mouse pointer"),
+        Taskbar => tr(Taskbar, "taskbar"),
+        Start => tr(Start, "Start"),
+        FolderOptions => tr(FolderOptions, "folder options"),
+        _ => group,
+    };
+}
+
 /// <summary>A value from the user's registry (HKEY_CURRENT_USER).</summary>
-/// <param name="Group">For the log: "Farben", "Akzentfarbe", "Mauszeiger", "Taskleiste", "Start", "Ordneroptionen".</param>
+/// <param name="Group">One of <see cref="DesignGroups"/> - stored in Design.json as "Gruppe".</param>
 /// <param name="Key">Path under HKEY_CURRENT_USER.</param>
 /// <param name="Name">Name of the value; "" is the default value.</param>
 public sealed record DesignValue(string Group, string Key, string Name);
@@ -121,78 +149,78 @@ public static class DesignSettings
         var k = new List<DesignValue>
         {
             // Settings > Personalization > Colors
-            new("Farben", Personalize, "SystemUsesLightTheme"),
-            new("Farben", Personalize, "AppsUseLightTheme"),
-            new("Farben", Personalize, "EnableTransparency"),
-            new("Farben", Personalize, "ColorPrevalence"),
+            new(DesignGroups.Colors, Personalize, "SystemUsesLightTheme"),
+            new(DesignGroups.Colors, Personalize, "AppsUseLightTheme"),
+            new(DesignGroups.Colors, Personalize, "EnableTransparency"),
+            new(DesignGroups.Colors, Personalize, "ColorPrevalence"),
             // Accent color - Start/taskbar and title bars
-            new("Akzentfarbe", Accent, "AccentPalette"),
-            new("Akzentfarbe", Accent, "AccentColorMenu"),
-            new("Akzentfarbe", Accent, "StartColorMenu"),
-            new("Akzentfarbe", Dwm, "AccentColor"),
-            new("Akzentfarbe", Dwm, "AccentColorInactive"),
-            new("Akzentfarbe", Dwm, "ColorizationColor"),
-            new("Akzentfarbe", Dwm, "ColorizationAfterglow"),
-            new("Akzentfarbe", Dwm, "ColorPrevalence"),
-            new("Akzentfarbe", @"Control Panel\Desktop", "AutoColorization"),
+            new(DesignGroups.Accent, Accent, "AccentPalette"),
+            new(DesignGroups.Accent, Accent, "AccentColorMenu"),
+            new(DesignGroups.Accent, Accent, "StartColorMenu"),
+            new(DesignGroups.Accent, Dwm, "AccentColor"),
+            new(DesignGroups.Accent, Dwm, "AccentColorInactive"),
+            new(DesignGroups.Accent, Dwm, "ColorizationColor"),
+            new(DesignGroups.Accent, Dwm, "ColorizationAfterglow"),
+            new(DesignGroups.Accent, Dwm, "ColorPrevalence"),
+            new(DesignGroups.Accent, @"Control Panel\Desktop", "AutoColorization"),
             // Mouse pointers: scheme, size, the individual pointers
-            new("Mauszeiger", Cursors, ""),
-            new("Mauszeiger", Cursors, "Scheme Source"),
-            new("Mauszeiger", Cursors, "CursorBaseSize"),
+            new(DesignGroups.Pointer, Cursors, ""),
+            new(DesignGroups.Pointer, Cursors, "Scheme Source"),
+            new(DesignGroups.Pointer, Cursors, "CursorBaseSize"),
         };
-        k.AddRange(CursorNames.Select(z => new DesignValue("Mauszeiger", Cursors, z)));
+        k.AddRange(CursorNames.Select(z => new DesignValue(DesignGroups.Pointer, Cursors, z)));
         k.AddRange(new DesignValue[]
         {
             // Settings > Personalization > Taskbar
-            new("Taskleiste", Advanced, "TaskbarAl"),
-            new("Taskleiste", Advanced, "ShowTaskViewButton"),
-            new("Taskleiste", Advanced, "TaskbarGlomLevel"),
-            new("Taskleiste", Advanced, "TaskbarSmallIcons"),
-            new("Taskleiste", Advanced, "MMTaskbarEnabled"),
-            new("Taskleiste", Advanced, "MMTaskbarMode"),
-            new("Taskleiste", Advanced, "MMTaskbarGlomLevel"),
-            new("Taskleiste", Search, "SearchboxTaskbarMode"),
-            new("Taskleiste", Advanced, "ShowCopilotButton"),
-            new("Taskleiste", Advanced, "TaskbarBadges"),
-            new("Taskleiste", Advanced, "TaskbarFlashing"),
-            new("Taskleiste", Advanced, "TaskbarSd"),
-            new("Taskleiste", Advanced, "ShowSecondsInSystemClock"),
-            new("Taskleiste", Advanced + @"\TaskbarDeveloperSettings", "TaskbarEndTask"),
-            new("Taskleiste", Explorer, "EnableAutoTray"),
+            new(DesignGroups.Taskbar, Advanced, "TaskbarAl"),
+            new(DesignGroups.Taskbar, Advanced, "ShowTaskViewButton"),
+            new(DesignGroups.Taskbar, Advanced, "TaskbarGlomLevel"),
+            new(DesignGroups.Taskbar, Advanced, "TaskbarSmallIcons"),
+            new(DesignGroups.Taskbar, Advanced, "MMTaskbarEnabled"),
+            new(DesignGroups.Taskbar, Advanced, "MMTaskbarMode"),
+            new(DesignGroups.Taskbar, Advanced, "MMTaskbarGlomLevel"),
+            new(DesignGroups.Taskbar, Search, "SearchboxTaskbarMode"),
+            new(DesignGroups.Taskbar, Advanced, "ShowCopilotButton"),
+            new(DesignGroups.Taskbar, Advanced, "TaskbarBadges"),
+            new(DesignGroups.Taskbar, Advanced, "TaskbarFlashing"),
+            new(DesignGroups.Taskbar, Advanced, "TaskbarSd"),
+            new(DesignGroups.Taskbar, Advanced, "ShowSecondsInSystemClock"),
+            new(DesignGroups.Taskbar, Advanced + @"\TaskbarDeveloperSettings", "TaskbarEndTask"),
+            new(DesignGroups.Taskbar, Explorer, "EnableAutoTray"),
             // Settings > Personalization > Start
-            new("Start", Advanced, "Start_Layout"),
-            new("Start", Advanced, "Start_TrackDocs"),
-            new("Start", Advanced, "Start_TrackProgs"),
-            new("Start", Advanced, "Start_IrisRecommendations"),
+            new(DesignGroups.Start, Advanced, "Start_Layout"),
+            new(DesignGroups.Start, Advanced, "Start_TrackDocs"),
+            new(DesignGroups.Start, Advanced, "Start_TrackProgs"),
+            new(DesignGroups.Start, Advanced, "Start_IrisRecommendations"),
             // Explorer > Options (folder options): view and navigation. Not the
             // per-folder views ("Bags") - those are bound to this computer.
-            new("Ordneroptionen", Advanced, "Hidden"),
-            new("Ordneroptionen", Advanced, "HideFileExt"),
-            new("Ordneroptionen", Advanced, "ShowSuperHidden"),
-            new("Ordneroptionen", Advanced, "LaunchTo"),
-            new("Ordneroptionen", Advanced, "SeparateProcess"),
-            new("Ordneroptionen", Advanced, "PersistBrowsers"),
-            new("Ordneroptionen", Advanced, "NavPaneExpandToCurrentFolder"),
-            new("Ordneroptionen", Advanced, "NavPaneShowAllFolders"),
-            new("Ordneroptionen", Advanced, "AutoCheckSelect"),
-            new("Ordneroptionen", Advanced, "ShowInfoTip"),
-            new("Ordneroptionen", Advanced, "FolderContentsInfoTip"),
-            new("Ordneroptionen", Advanced, "ShowStatusBar"),
-            new("Ordneroptionen", Advanced, "ShowPreviewHandlers"),
-            new("Ordneroptionen", Advanced, "IconsOnly"),
-            new("Ordneroptionen", Advanced, "ShowCompColor"),
-            new("Ordneroptionen", Advanced, "ShowEncryptCompressedColor"),
-            new("Ordneroptionen", Advanced, "HideDrivesWithNoMedia"),
-            new("Ordneroptionen", Advanced, "HideMergeConflicts"),
-            new("Ordneroptionen", Advanced, "ShowSyncProviderNotifications"),
-            new("Ordneroptionen", Advanced, "SharingWizardOn"),
-            new("Ordneroptionen", Advanced, "DontPrettyPath"),
-            new("Ordneroptionen", Advanced, "UseCompactMode"),
-            new("Ordneroptionen", Explorer, "ShowFrequent"),
-            new("Ordneroptionen", Explorer, "ShowRecent"),
-            new("Ordneroptionen", Explorer, "ShowCloudFilesInQuickAccess"),
-            new("Ordneroptionen", Explorer, "ShowDriveLettersFirst"),
-            new("Ordneroptionen", Explorer + @"\CabinetState", "FullPath"),
+            new(DesignGroups.FolderOptions, Advanced, "Hidden"),
+            new(DesignGroups.FolderOptions, Advanced, "HideFileExt"),
+            new(DesignGroups.FolderOptions, Advanced, "ShowSuperHidden"),
+            new(DesignGroups.FolderOptions, Advanced, "LaunchTo"),
+            new(DesignGroups.FolderOptions, Advanced, "SeparateProcess"),
+            new(DesignGroups.FolderOptions, Advanced, "PersistBrowsers"),
+            new(DesignGroups.FolderOptions, Advanced, "NavPaneExpandToCurrentFolder"),
+            new(DesignGroups.FolderOptions, Advanced, "NavPaneShowAllFolders"),
+            new(DesignGroups.FolderOptions, Advanced, "AutoCheckSelect"),
+            new(DesignGroups.FolderOptions, Advanced, "ShowInfoTip"),
+            new(DesignGroups.FolderOptions, Advanced, "FolderContentsInfoTip"),
+            new(DesignGroups.FolderOptions, Advanced, "ShowStatusBar"),
+            new(DesignGroups.FolderOptions, Advanced, "ShowPreviewHandlers"),
+            new(DesignGroups.FolderOptions, Advanced, "IconsOnly"),
+            new(DesignGroups.FolderOptions, Advanced, "ShowCompColor"),
+            new(DesignGroups.FolderOptions, Advanced, "ShowEncryptCompressedColor"),
+            new(DesignGroups.FolderOptions, Advanced, "HideDrivesWithNoMedia"),
+            new(DesignGroups.FolderOptions, Advanced, "HideMergeConflicts"),
+            new(DesignGroups.FolderOptions, Advanced, "ShowSyncProviderNotifications"),
+            new(DesignGroups.FolderOptions, Advanced, "SharingWizardOn"),
+            new(DesignGroups.FolderOptions, Advanced, "DontPrettyPath"),
+            new(DesignGroups.FolderOptions, Advanced, "UseCompactMode"),
+            new(DesignGroups.FolderOptions, Explorer, "ShowFrequent"),
+            new(DesignGroups.FolderOptions, Explorer, "ShowRecent"),
+            new(DesignGroups.FolderOptions, Explorer, "ShowCloudFilesInQuickAccess"),
+            new(DesignGroups.FolderOptions, Explorer, "ShowDriveLettersFirst"),
+            new(DesignGroups.FolderOptions, Explorer + @"\CabinetState", "FullPath"),
         });
         return k;
     }
@@ -221,7 +249,7 @@ public static class DesignSettings
     /// </summary>
     /// <param name="filePresent">Does the file exist (after expanding %SystemRoot% etc.)?</param>
     public static bool PointerMissing(DesignEntry e, Func<string, bool> filePresent)
-        => e.Group == "Mauszeiger" && CursorNames.Contains(e.Name) && e.Kind is "String" or "ExpandString"
+        => e.Group == DesignGroups.Pointer && CursorNames.Contains(e.Name) && e.Kind is "String" or "ExpandString"
            && e.Value.Trim().Length > 0 && !filePresent(e.Value.Trim());
 
     /// <summary>
@@ -283,9 +311,9 @@ public static class DesignSettings
     public static string AccentHex(int abgr)
         => $"#{abgr & 0xFF:X2}{(abgr >> 8) & 0xFF:X2}{(abgr >> 16) & 0xFF:X2}";
 
-    /// <summary>Which groups occur - "Farben, Akzentfarbe, Mauszeiger ..."?</summary>
-    public static string Groups(IEnumerable<DesignEntry> values)
-        => string.Join(", ", values.Select(w => w.Group).Distinct());
+    /// <summary>Which groups occur - "Farben, Akzentfarbe, Mauszeiger ..." / "colors, accent color, mouse pointer ...".</summary>
+    public static string Groups(IEnumerable<DesignEntry> values, Func<string, string, string> tr)
+        => string.Join(", ", values.Select(w => w.Group).Distinct().Select(g => DesignGroups.Label(g, tr)));
 
     private static readonly JsonSerializerOptions Json = new() { WriteIndented = true };
 

@@ -1618,7 +1618,8 @@ internal static partial class Program
             };
             var designValues = DesignSettings.ReadAll((s, n) => fakeReg.TryGetValue(s + "|" + n, out var v) ? v : null);
             Check("read: exactly the existing values", designValues.Count == fakeReg.Count, designValues.Count.ToString());
-            Check("read: groups", DesignSettings.Groups(designValues) == "Farben, Akzentfarbe, Mauszeiger, Taskleiste", DesignSettings.Groups(designValues));
+            Check("read: groups", DesignSettings.Groups(designValues, De) == "Farben, Akzentfarbe, Mauszeiger, Taskleiste", DesignSettings.Groups(designValues, De));
+            Check("read: groups in English for the English log", DesignSettings.Groups(designValues, En) == "colors, accent color, mouse pointer, taskbar", DesignSettings.Groups(designValues, En));
             Check("read: a read error does not abort",
                 DesignSettings.ReadAll((s, n) => n == "AppsUseLightTheme" ? throw new UnauthorizedAccessException() : fakeReg.TryGetValue(s + "|" + n, out var v) ? v : null).Count == fakeReg.Count - 1);
             var designSummary = DesignSettings.Summary(designValues, De);
@@ -1717,7 +1718,11 @@ internal static partial class Program
             Check("summary: file extensions and hidden files", folderSummary.EndsWith("Taskleiste links, Dateiendungen sichtbar, versteckte Dateien sichtbar"), folderSummary);
             Check("summary: file extensions hidden (English)",
                 DesignSettings.Summary(new[] { new DesignEntry { Key = adv, Name = "HideFileExt", Kind = "DWord", Value = "1" } }, En) == "file extensions hidden");
-            Check("groups: folder options", DesignSettings.Groups(withFolders).EndsWith("Taskleiste, Ordneroptionen"), DesignSettings.Groups(withFolders));
+            Check("groups: folder options", DesignSettings.Groups(withFolders, De).EndsWith("Taskleiste, Ordneroptionen") && DesignSettings.Groups(withFolders, En).EndsWith("taskbar, folder options"), DesignSettings.Groups(withFolders, En));
+            Check("group names: stored German as in 1.3.0, an unknown one stays as it is",
+                DesignGroups.Colors == "Farben" && DesignGroups.Accent == "Akzentfarbe" && DesignGroups.Pointer == "Mauszeiger" && DesignGroups.Taskbar == "Taskleiste"
+                && DesignGroups.Start == "Start" && DesignGroups.FolderOptions == "Ordneroptionen" && DesignGroups.Label("Neu", En) == "Neu" && DesignGroups.Label(DesignGroups.Start, En) == "Start"
+                && WallpaperSetting.KindImage == "Bild" && WallpaperSetting.KindSolidColor == "Volltonfarbe");
 
             // Hide the taskbar automatically: bit 0 of byte 8 in StuckRects3\Settings -
             // the rest is position and size on the old screen and stays as it is here.
@@ -1930,6 +1935,30 @@ internal static partial class Program
             }
             Check("names of the backup (German for good) only in BackupFolders.cs, nowhere else as a bare folder or file name",
                 offenders.Count == 0, string.Join(", ", offenders));
+            // The same for the values stored in Design.json: groups and kinds of wallpaper.
+            var storedValues = new[] { DesignGroups.Colors, DesignGroups.Accent, DesignGroups.Pointer, DesignGroups.Taskbar,
+                                       DesignGroups.FolderOptions, WallpaperSetting.KindImage, WallpaperSetting.KindSolidColor };
+            var owners = new Dictionary<string, string[]>
+            {
+                ["DesignSettings.cs"] = new[] { "const string" },          // DesignGroups
+                ["Wallpaper.cs"] = new[] { "const string", "JsonPropertyName" },
+                ["Taskbar.cs"] = new[] { "const string FolderName" },    // the folder "Taskleiste" in the backup
+            };
+            var loose = new List<string>();
+            foreach (var source in Directory.EnumerateFiles(Path.Combine(repo, "Services"), "*.cs")
+                         .Concat(Directory.EnumerateFiles(Path.Combine(repo, "ViewModels"), "*.cs")))
+            {
+                var lines = File.ReadAllLines(source);
+                for (int i = 0; i < lines.Length; i++)
+                {
+                    var code = lines[i].TrimStart();
+                    if (code.StartsWith("//", StringComparison.Ordinal) || code.Contains("Tr(")) continue;
+                    if (!storedValues.Any(v => code.Contains("\"" + v + "\""))) continue;
+                    if (owners.TryGetValue(Path.GetFileName(source), out var allowed) && allowed.Any(code.Contains)) continue;
+                    loose.Add($"{Path.GetFileName(source)}:{i + 1}");
+                }
+            }
+            Check("stored German values (groups, kinds of wallpaper) only as named constants", loose.Count == 0, string.Join(", ", loose));
             Check("internal action names of the queue are English",
                 !File.ReadAllText(Path.Combine(repo, "ViewModels", "MainWindowViewModel.cs")).Contains("-Laufwerk\""));
         }
@@ -2101,7 +2130,7 @@ internal static partial class Program
             Console.WriteLine("\n== Design settings for real (registry) ==");
             {
                 var real = DesignSettings.ReadAll((s, n) => DesignRegistry.Read(Microsoft.Win32.Registry.CurrentUser, s, n));
-                Console.WriteLine($"         read: {real.Count} values ({DesignSettings.Groups(real)}) - {DesignSettings.Summary(real, De)}");
+                Console.WriteLine($"         read: {real.Count} values ({DesignSettings.Groups(real, En)}) - {DesignSettings.Summary(real, De)}");
                 Check("real: design settings readable (at least the cursor scheme)", real.Count > 0);
                 Check("real: %SystemRoot% in cursor paths stays unexpanded",
                     !real.Any(e => e.Kind == "ExpandString") || real.Where(e => e.Kind == "ExpandString").Any(e => e.Value.Contains('%')));

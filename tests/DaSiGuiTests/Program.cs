@@ -501,7 +501,7 @@ internal static class Program
             && File.ReadAllText(report).Contains("Desktop-Foto"), report);
         var reportText = report is null ? "" : File.ReadAllText(report);
         Check("report file: also the whole run, with the summary", reportText.Contains("Ablauf" + Environment.NewLine + "=====")
-            && reportText.Contains("--- Führe Aktion Backup-User aus ---") && reportText.Contains("[BILANZ]"), reportText);
+            && reportText.Contains("--- Führe Aktion aus: Windows Benutzerprofil ---") && reportText.Contains("[BILANZ]"), reportText);
         Check("UI enabled again after the run", vm.UiEnabled && !vm.IsActionRunning && !vm.ProgressVisible);
 
         // Into an existing backup of another computer: confirmation prompt.
@@ -564,7 +564,7 @@ internal static class Program
         vm.SelUserCloud = false;
         Click(start);
         await Answer(w, "Ja", "AppData");
-        Check("only AppData restored", await Finished(vm) && vm.LogText.Contains("Restore-AppData"), vm.LogText);
+        Check("only AppData restored", await Finished(vm) && vm.LogText.Contains("--- Führe Aktion aus: AppData ---"), vm.LogText);
         Click(Element<RadioButton>(w, "Sichern"));
         vm.SourcePath = profile;
         vm.BackupPath = Path.Combine(root, "Ziel", "Teile");
@@ -572,7 +572,7 @@ internal static class Program
         vm.SelUserCloud = true;
         Click(start);
         await Answer(w, "Ja", "Cloud");
-        Check("only AppData and cloud backed up", await Finished(vm) && vm.LogText.Contains("Backup-AppData") && vm.LogText.Contains("Backup-Cloud"), vm.LogText);
+        Check("only AppData and cloud backed up", await Finished(vm) && vm.LogText.Contains("--- Führe Aktion aus: AppData ---") && vm.LogText.Contains("--- Führe Aktion aus: Cloud-Ordner ---"), vm.LogText);
         vm.SelUserAppData = vm.SelUserCloud = false;
     }
 
@@ -715,7 +715,7 @@ internal static class Program
             Click(FindButton(d, "Übernehmen"));
             Check("applied: marked, button shows the number, nothing backed up yet",
                 await WaitFor(() => vm.DriveButtonVisible) && vm.SelDrive && vm.DriveButtonText == "1 Ordner …" && vm.LogText.Contains("Vorgemerkt")
-                && !vm.LogText.Contains("Backup-DriveFolders") && !Directory.Exists(target) && (vm.TipDrive ?? "").Contains("Vorgemerkt: Daten"), vm.LogText);
+                && !vm.LogText.Contains("--- Führe Aktion aus: Ordner unter") && !Directory.Exists(target) && (vm.TipDrive ?? "").Contains("Vorgemerkt: Daten"), vm.LogText);
 
             // Change through the button: pre-selected folders are checked.
             Click(FindButton(w, "1 Ordner …"));
@@ -734,7 +734,7 @@ internal static class Program
             await Task.Delay(300);
             Render();
             Check("start does not ask again", w.OwnedWindows.Count == 0);
-            Check("run with the marked folders", await Finished(vm) && vm.LogText.Contains(": Daten, Scans") && vm.LogText.Contains("Backup-DriveFolders"), vm.LogText);
+            Check("run with the marked folders", await Finished(vm) && vm.LogText.Contains(": Daten, Scans") && vm.LogText.Contains("--- Führe Aktion aus: Ordner unter"), vm.LogText);
             Check("data in the backup (Windows)", !OperatingSystem.IsWindows() || File.Exists(Path.Combine(target, DriveFolders.BackupFolder, "Daten", "Kunden", "liste.txt")), vm.LogText);
             var report = Directory.GetFiles(target, "Sicherung-Protokoll_*.txt").FirstOrDefault();
             Check("report file names the action", report is not null && File.ReadAllText(report).Contains("Ordner unter"), report);
@@ -755,7 +755,7 @@ internal static class Program
             Click(FindButton(d, "Übernehmen"));
             Check("restore: marked", await WaitFor(() => vm.DriveButtonVisible) && vm.LogText.Contains("Vorgemerkt - Ordner nach"), vm.LogText);
             Click(start);
-            Check("restore ran", await Finished(vm) && vm.LogText.Contains("Restore-DriveFolders"), vm.LogText);
+            Check("restore ran", await Finished(vm) && vm.LogText.Contains("--- Führe Aktion aus: Ordner unter"), vm.LogText);
             Check("data on the new drive (Windows)", !OperatingSystem.IsWindows() || File.Exists(Path.Combine(fresh, "Daten", "Kunden", "liste.txt")), vm.LogText);
             vm.BackupPath = Path.Combine(root, "Ziel", "Lauf1");
             Check("different backup chosen: selection discarded", !vm.SelDrive && vm.ChosenDriveFolders.Count == 0);

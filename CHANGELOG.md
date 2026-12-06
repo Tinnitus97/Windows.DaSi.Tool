@@ -66,6 +66,12 @@ die Versionierung folgt [Semantic Versioning](https://semver.org/lang/de/).
   nicht öffnen; eine Richtlinie gibt den Hintergrund vor) begannen auch auf Englisch mit
   „[WARNUNG]“, und das Protokoll zeigte „Running action Backup-Laufwerk“. Jetzt „[WARNING]“
   und englische Aktionsnamen (`Backup-DriveFolders`, `Restore-DriveFolders`).
+- **Protokoll in der eingestellten Sprache.** Die Zeile zu jeder Aktion zeigte den internen
+  Schlüssel („--- Führe Aktion Backup-User aus ---“), jetzt den Namen in der eingestellten
+  Sprache („--- Führe Aktion aus: Windows Benutzerprofil ---“ bzw. „--- Running action:
+  Windows user profile ---“). Die Gruppen der Design-Einstellungen erschienen auch im
+  englischen Protokoll deutsch („12 values: Farben, Akzentfarbe …“) – jetzt „colors,
+  accent color …“. In `Design.json` bleiben sie deutsch gespeichert, wie bisher.
 
 ### Geändert
 
@@ -92,7 +98,9 @@ die Versionierung folgt [Semantic Versioning](https://semver.org/lang/de/).
   Sicherungsnamen tauchen außerhalb von `BackupFolders.cs` nicht mehr als Ordner- oder
   Dateiname auf, und nach Deutsch → Englisch → Deutsch steht jede Beschriftung wieder
   genau auf Deutsch da. Die Beschriftung „Log: an/aus“ wird jetzt immer in der aktuellen
-  Sprache berechnet statt mit einem deutschen Startwert.
+  Sprache berechnet statt mit einem deutschen Startwert. Ebenso als benannte Konstanten
+  mit englischem Namen: die gespeicherten Gruppen der Design-Werte (`DesignGroups`, mit
+  Übersetzung fürs Protokoll) und die Arten des Hintergrunds („Bild“, „Volltonfarbe“).
 - **Abwärtskompatibilität mit 1.3.0 geprüft und abgesichert.** Der Code von 1.3.0 liest
   eine Sicherung dieser Version vollständig (Design, Desktop-Symbole, Profil, Erkennung
   als Sicherung) und umgekehrt. Eine `Design.json`, wie 1.3.0 sie schreibt, liegt jetzt
