@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using System.Text;
 
 namespace WindowsDaSiTool.Services;
@@ -71,6 +72,39 @@ public static class ShortcutFile
             return name.Length > 0 ? name : null;
         }
         return null;
+    }
+
+    /// <summary>
+    /// Removes the reference to ANOTHER computer from the shortcuts directly in
+    /// <paramref name="folder"/> - also from those already there, e.g. put there
+    /// by an earlier restore or with the user profile. Shortcuts that refer to
+    /// this computer stay as they are. Their date stays as well.
+    /// </summary>
+    /// <returns>The shortcuts cleaned (file names) and the computers they referred to.</returns>
+    public static (List<string> Cleaned, List<string> Computers) CleanFolder(string folder, string thisComputer)
+    {
+        var cleaned = new List<string>();
+        var computers = new List<string>();
+        IEnumerable<string> files;
+        try { files = Directory.EnumerateFiles(folder, "*.lnk").ToList(); }
+        catch { return (cleaned, computers); }
+        foreach (var file in files)
+        {
+            try
+            {
+                var bytes = File.ReadAllBytes(file);
+                var computer = TrackedComputer(bytes);
+                if (computer is null || computer.Equals(thisComputer, StringComparison.OrdinalIgnoreCase)) continue;
+                if (WithoutLinkTracking(bytes) is not { } clean) continue;
+                var written = File.GetLastWriteTimeUtc(file);
+                File.WriteAllBytes(file, clean);
+                File.SetLastWriteTimeUtc(file, written);
+                cleaned.Add(Path.GetFileName(file));
+                if (!computers.Contains(computer, StringComparer.OrdinalIgnoreCase)) computers.Add(computer);
+            }
+            catch { /* locked or not writable - that one stays */ }
+        }
+        return (cleaned, computers);
     }
 
     /// <summary>Is link tracking switched off - and no computer named any more?</summary>

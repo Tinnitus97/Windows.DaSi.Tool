@@ -62,7 +62,10 @@ die Versionierung folgt [Semantic Versioning](https://semver.org/lang/de/).
   nicht installiert), fragte Windows beim Doppelklick den alten PC im Netzwerk und
   wollte dafür Anmeldedaten („Netzwerkanmeldeinformationen eingeben … TINNITUS-PC“).
   Das Tool entfernt diesen Verweis und schaltet die Verfolgung ab; das Ziel bleibt, nach
-  der Installation des Programms funktioniert die Verknüpfung. Schon beim
+  der Installation des Programms funktioniert die Verknüpfung. Ebenso bei Verknüpfungen, die
+  schon auf dem Desktop liegen (aus einer früheren Wiederherstellung oder mit dem
+  Benutzerprofil gekommen) und noch auf einen anderen PC verweisen; solche, die auf
+  diesen PC selbst verweisen, bleiben unangetastet. Schon beim
   Start fragt ein Fenster
   nach – wie beim Akkubetrieb: Was passiert, was danach nicht funktioniert, „Trotzdem
   fortfahren?“. Mit „Nein“ startet nichts, und das Protokoll sagt, was zu tun ist.

@@ -2906,6 +2906,23 @@ public sealed class BackupService
                         + $"is not in this backup: {UserFonts.Names(data, 15, Loc.Tr)}."));
     }
 
+    /// <summary>
+    /// Shortcuts on the desktop that still refer to another computer - from an
+    /// earlier restore or with the user profile: Windows would ask that computer
+    /// for network credentials on a double-click if the target is missing.
+    /// The reference is removed (<see cref="ShortcutFile"/>).
+    /// </summary>
+    private void CleanDesktopShortcuts()
+    {
+        var (cleaned, computers) = ShortcutFile.CleanFolder(ProfileDesktop(SourcePath), Environment.MachineName);
+        if (cleaned.Count == 0) return;
+        var names = UserFonts.Names(cleaned.Select(DesktopFiles.DisplayName).ToList(), 15, Loc.Tr);
+        _log(Loc.Tr($"[INFO] {cleaned.Count} Verknüpfung(en) auf dem Desktop verwiesen noch auf den alten PC ({string.Join(", ", computers)}) - "
+                    + $"bei fehlendem Ziel hätte Windows dort nach Anmeldedaten gefragt. Verweis entfernt: {names}.",
+                    $"[INFO] {cleaned.Count} shortcut(s) on the desktop still referred to the old computer ({string.Join(", ", computers)}) - "
+                    + $"with the target missing, Windows would have asked it for network credentials. Reference removed: {names}."));
+    }
+
     private async Task BackupIconPositions()
     {
 
@@ -2963,6 +2980,7 @@ public sealed class BackupService
         // The desktop files first (backed up without the profile) - the icons need to exist before they are put in place.
         RestoreDesktopFiles();
         if (_cancel.IsCancelled) return;
+        CleanDesktopShortcuts();
 
         // The taskbar first: Explorer restarts for it - only then the desktop
         // icons go to their places, otherwise the restart might rearrange them.

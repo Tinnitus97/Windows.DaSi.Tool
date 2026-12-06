@@ -764,6 +764,20 @@ internal static partial class Program
             try { Directory.Delete(onDesktop.BackupPath, recursive: true); } catch { /* the temp cleanup of the test computer */ }
         }
 
+        // A shortcut from an earlier restore that still refers to the old computer -
+        // made from the backed-up one, with "ALTER-PC" as the computer.
+        var oldLink = Path.Combine(realDesktop, "DaSi-Altverknuepfung.lnk");
+        var backedUpLink = File.ReadAllBytes(Path.Combine(savedDesktop, "DaSi-Testbrief.lnk"));
+        var trackedHere = ShortcutFile.TrackedComputer(backedUpLink);
+        if (trackedHere is not null)
+        {
+            var at = backedUpLink.AsSpan().IndexOf(System.Text.Encoding.ASCII.GetBytes(trackedHere));
+            var renamed = (byte[])backedUpLink.Clone();
+            Array.Clear(renamed, at, 16);
+            System.Text.Encoding.ASCII.GetBytes("ALTER-PC").CopyTo(renamed, at);
+            File.WriteAllBytes(oldLink, renamed);
+        }
+
         // On the "new" computer the note and the shortcut are missing - and the letter it points to.
         File.Delete(note);
         File.Delete(link);
@@ -804,7 +818,11 @@ internal static partial class Program
         else
             Console.WriteLine("         folders and files of the old desktop: Explorer did not show the test files - not checked here (SplitFoldersAndFiles is checked on its own)");
         Check("shortcut to data whose target is missing here: a warning, named", log.Has("zeigen hier ins Leere") && log.Has("DaSi-Testbrief"), log.Text);
-        Console.WriteLine($"         computer in the backed-up shortcut: {ShortcutFile.TrackedComputer(File.ReadAllBytes(Path.Combine(savedDesktop, "DaSi-Testbrief.lnk"))) ?? "(none)"}");
+        Console.WriteLine($"         computer in the backed-up shortcut: {trackedHere ?? "(none)"}");
+        if (trackedHere is not null)
+            Check("shortcut already on the desktop that refers to the old computer: reference removed, said so",
+                ShortcutFile.IsLinkTrackingOff(File.ReadAllBytes(oldLink)) && log.Has("verwiesen noch auf den alten PC (ALTER-PC)")
+                && log.Has("DaSi-Altverknuepfung"), log.Text);
         Check("restored shortcut: no reference to the old computer, link tracking off, target unchanged",
             ShortcutFile.IsLinkTrackingOff(File.ReadAllBytes(link)) && string.Equals(Shortcut.Read(link)?.Target, letter, StringComparison.OrdinalIgnoreCase),
             Shortcut.Read(link)?.Target);
@@ -859,7 +877,7 @@ internal static partial class Program
             BackupPath = Path.Combine(root, "echt", "SymboleOriginal"),
         };
         isRestore.RestoreDesktopIcons().Wait();
-        foreach (var f in new[] { note, link, programLink, webLink })
+        foreach (var f in new[] { note, link, programLink, webLink, oldLink })
             try { File.Delete(f); } catch { /* the temp cleanup of the test computer */ }
     }
 

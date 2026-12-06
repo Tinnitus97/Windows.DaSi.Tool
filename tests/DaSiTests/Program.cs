@@ -1928,6 +1928,25 @@ internal static partial class Program
             var untracked = Lnk(0x84, name.ToArray(), knownFolder, terminal);
             Check("shortcut without the computer's block: only tracking switched off",
                 ShortcutFile.WithoutLinkTracking(untracked) is { } u && u.Length == untracked.Length && ShortcutFile.IsLinkTrackingOff(u));
+            // A whole folder: only shortcuts that refer to ANOTHER computer are cleaned, their date stays.
+            var lnkFolder = Path.Combine(root, "verknuepfungen-alt");
+            Directory.CreateDirectory(lnkFolder);
+            File.WriteAllBytes(Path.Combine(lnkFolder, "Alt.lnk"), lnk);
+            var own = Lnk(0x84, name.ToArray(), Block(0xA0000003, 0x60, "DIESER-PC"), terminal);
+            File.WriteAllBytes(Path.Combine(lnkFolder, "Hier.lnk"), own);
+            File.WriteAllBytes(Path.Combine(lnkFolder, "Ohne.lnk"), untracked);
+            File.WriteAllText(Path.Combine(lnkFolder, "Notiz.txt"), "TINNITUS-PC");
+            var oldDate = new DateTime(2020, 1, 2, 3, 4, 5, DateTimeKind.Utc);
+            File.SetLastWriteTimeUtc(Path.Combine(lnkFolder, "Alt.lnk"), oldDate);
+            var (cleanedLinks, computers) = ShortcutFile.CleanFolder(lnkFolder, "dieser-pc");
+            Check("folder: only the shortcut referring to another computer cleaned, its date kept",
+                cleanedLinks.SequenceEqual(new[] { "Alt.lnk" }) && computers.SequenceEqual(new[] { "TINNITUS-PC" })
+                && ShortcutFile.IsLinkTrackingOff(File.ReadAllBytes(Path.Combine(lnkFolder, "Alt.lnk")))
+                && File.ReadAllBytes(Path.Combine(lnkFolder, "Hier.lnk")).SequenceEqual(own)
+                && File.GetLastWriteTimeUtc(Path.Combine(lnkFolder, "Alt.lnk")) == oldDate,
+                string.Join(", ", cleanedLinks));
+            Check("folder that does not exist: nothing cleaned", ShortcutFile.CleanFolder(Path.Combine(root, "gibt-es-nicht"), "X").Cleaned.Count == 0);
+
             var broken = Lnk(0x84, name.ToArray(), new byte[] { 0xFF, 0, 0, 0, 3, 0, 0, 0xA0 });
             Check("not a shortcut or damaged: left as it is",
                 ShortcutFile.WithoutLinkTracking(new byte[10]) is null && ShortcutFile.WithoutLinkTracking(System.Text.Encoding.ASCII.GetBytes(new string('x', 200))) is null
