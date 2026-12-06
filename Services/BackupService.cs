@@ -2864,6 +2864,7 @@ public sealed class BackupService
 
         var put = new List<string>();
         var failed = new List<string>();
+        var referencesRemoved = new List<string>();
         foreach (var name in missing)
         {
             if (_cancel.IsCancelled) return;
@@ -2872,7 +2873,13 @@ public sealed class BackupService
                 // Without the reference to the old computer: with it, Windows would ask that
                 // computer for network credentials when the target is missing (ShortcutFile).
                 var bytes = File.ReadAllBytes(Path.Combine(source, name));
-                if (name.EndsWith(".lnk", StringComparison.OrdinalIgnoreCase)) bytes = ShortcutFile.WithoutLinkTracking(bytes) ?? bytes;
+                if (name.EndsWith(".lnk", StringComparison.OrdinalIgnoreCase))
+                {
+                    if (ShortcutFile.TrackedComputer(bytes) is { } pc && !pc.Equals(Environment.MachineName, StringComparison.OrdinalIgnoreCase)
+                        && !referencesRemoved.Contains(pc, StringComparer.OrdinalIgnoreCase))
+                        referencesRemoved.Add(pc);
+                    bytes = ShortcutFile.WithoutLinkTracking(bytes) ?? bytes;
+                }
                 // CreateNew: never overwrites - a shortcut that appeared meanwhile stays.
                 using (var file = new FileStream(Path.Combine(desktop, name), FileMode.CreateNew, FileAccess.Write))
                     file.Write(bytes);
@@ -2883,6 +2890,11 @@ public sealed class BackupService
         if (put.Count > 0)
             _log(Loc.Tr($"[ERFOLG] Auf den Desktop gelegt: {UserFonts.Names(put.Select(DesktopFiles.DisplayName).ToList(), 15, Loc.Tr)}.",
                         $"[SUCCESS] Put on the desktop: {UserFonts.Names(put.Select(DesktopFiles.DisplayName).ToList(), 15, Loc.Tr)}."));
+        if (referencesRemoved.Count > 0)
+            _log(Loc.Tr($"[INFO] Die Verknüpfungen verweisen nicht mehr auf den alten PC ({string.Join(", ", referencesRemoved)}) - "
+                        + "bei fehlendem Ziel fragt Windows dort nicht mehr nach Anmeldedaten.",
+                        $"[INFO] The shortcuts no longer refer to the old computer ({string.Join(", ", referencesRemoved)}) - "
+                        + "with the target missing, Windows no longer asks it for network credentials."));
         if (failed.Count > 0)
             _log(Loc.Tr($"[FEHLER] {failed.Count} Verknüpfung(en) ließen sich nicht auf den Desktop legen: {string.Join(", ", failed)}.",
                         $"[ERROR] {failed.Count} shortcut(s) could not be put on the desktop: {string.Join(", ", failed)}."));
@@ -2912,15 +2924,40 @@ public sealed class BackupService
     /// for network credentials on a double-click if the target is missing.
     /// The reference is removed (<see cref="ShortcutFile"/>).
     /// </summary>
-    private void CleanDesktopShortcuts()
+    private void CleanDesktopShortcuts(string? oldComputer)
     {
-        var (cleaned, computers) = ShortcutFile.CleanFolder(ProfileDesktop(SourcePath), Environment.MachineName);
-        if (cleaned.Count == 0) return;
-        var names = UserFonts.Names(cleaned.Select(DesktopFiles.DisplayName).ToList(), 15, Loc.Tr);
-        _log(Loc.Tr($"[INFO] {cleaned.Count} Verknüpfung(en) auf dem Desktop verwiesen noch auf den alten PC ({string.Join(", ", computers)}) - "
-                    + $"bei fehlendem Ziel hätte Windows dort nach Anmeldedaten gefragt. Verweis entfernt: {names}.",
-                    $"[INFO] {cleaned.Count} shortcut(s) on the desktop still referred to the old computer ({string.Join(", ", computers)}) - "
-                    + $"with the target missing, Windows would have asked it for network credentials. Reference removed: {names}."));
+        var desktop = ProfileDesktop(SourcePath);
+        var (cleaned, computers) = ShortcutFile.CleanFolder(desktop, Environment.MachineName);
+        if (cleaned.Count > 0)
+        {
+            var names = UserFonts.Names(cleaned.Select(DesktopFiles.DisplayName).ToList(), 15, Loc.Tr);
+            _log(Loc.Tr($"[INFO] {cleaned.Count} Verknüpfung(en) auf dem Desktop verwiesen noch auf den alten PC ({string.Join(", ", computers)}) - "
+                        + $"bei fehlendem Ziel hätte Windows dort nach Anmeldedaten gefragt. Verweis entfernt: {names}.",
+                        $"[INFO] {cleaned.Count} shortcut(s) on the desktop still referred to the old computer ({string.Join(", ", computers)}) - "
+                        + $"with the target missing, Windows would have asked it for network credentials. Reference removed: {names}."));
+        }
+
+        // For finding the cause: does a shortcut still name the old computer somewhere else?
+        if (string.IsNullOrWhiteSpace(oldComputer) || oldComputer.Equals(Environment.MachineName, StringComparison.OrdinalIgnoreCase)) return;
+        var named = new List<string>();
+        try
+        {
+            foreach (var file in Directory.EnumerateFiles(desktop, "*.lnk"))
+            {
+                try
+                {
+                    var places = ShortcutFile.PlacesNaming(File.ReadAllBytes(file), oldComputer);
+                    if (places.Count > 0) named.Add($"{DesktopFiles.DisplayName(Path.GetFileName(file))} ({string.Join(", ", places)})");
+                }
+                catch { /* not readable - not named */ }
+            }
+        }
+        catch { return; }
+        if (named.Count > 0)
+            _log(Loc.Tr($"[WARNUNG] {named.Count} Verknüpfung(en) auf dem Desktop nennen den alten PC ({oldComputer}) noch an anderer Stelle - "
+                        + $"Windows fragt dort womöglich weiter nach Anmeldedaten. Zur Fehlersuche, Teil der Datei in Klammern: {string.Join("; ", named)}.",
+                        $"[WARNING] {named.Count} shortcut(s) on the desktop still name the old computer ({oldComputer}) elsewhere - "
+                        + $"Windows may keep asking it for network credentials. For finding the cause, part of the file in brackets: {string.Join("; ", named)}."));
     }
 
     private async Task BackupIconPositions()
@@ -2980,7 +3017,7 @@ public sealed class BackupService
         // The desktop files first (backed up without the profile) - the icons need to exist before they are put in place.
         RestoreDesktopFiles();
         if (_cancel.IsCancelled) return;
-        CleanDesktopShortcuts();
+        CleanDesktopShortcuts(layout?.Computer);
 
         // The taskbar first: Explorer restarts for it - only then the desktop
         // icons go to their places, otherwise the restart might rearrange them.

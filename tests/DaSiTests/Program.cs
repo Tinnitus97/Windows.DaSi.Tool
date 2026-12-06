@@ -1922,8 +1922,9 @@ internal static partial class Program
             var linkInfo = new List<byte>(BitConverter.GetBytes(28)); linkInfo.AddRange(new byte[24]);
             var full = Lnk(0x03, idList.Concat(linkInfo).ToArray(), knownFolder, tracker);
             var fullClean = ShortcutFile.WithoutLinkTracking(full);
-            Check("shortcut with ID list and LinkInfo, without terminal block: cleaned as well",
+            Check("shortcut with ID list and LinkInfo, without terminal block: cleaned as well, LinkInfo ignored from now on",
                 fullClean is not null && fullClean.Length == full.Length - 0x60 && ShortcutFile.IsLinkTrackingOff(fullClean)
+                && (BitConverter.ToUInt32(fullClean, 0x14) & ShortcutFile.ForceNoLinkInfo) != 0
                 && fullClean.AsSpan(0x4C, 6 + 28).SequenceEqual(full.AsSpan(0x4C, 6 + 28)));
             var untracked = Lnk(0x84, name.ToArray(), knownFolder, terminal);
             Check("shortcut without the computer's block: only tracking switched off",
@@ -1946,6 +1947,20 @@ internal static partial class Program
                 && File.GetLastWriteTimeUtc(Path.Combine(lnkFolder, "Alt.lnk")) == oldDate,
                 string.Join(", ", cleanedLinks));
             Check("folder that does not exist: nothing cleaned", ShortcutFile.CleanFolder(Path.Combine(root, "gibt-es-nicht"), "X").Cleaned.Count == 0);
+
+            // Where the old computer is still named - for finding the cause in the log.
+            const string unc = @"\\TINNITUS-PC\daten\x";
+            var uncPath = new List<byte>(BitConverter.GetBytes((ushort)unc.Length));
+            uncPath.AddRange(System.Text.Encoding.Unicode.GetBytes(unc));
+            var store = Block(0xA0000009, 0x40);
+            System.Text.Encoding.Unicode.GetBytes("tinnitus-pc").CopyTo(store, 13);   // Unicode at an odd place
+            var named = Lnk(0x8C, name.Concat(uncPath).ToArray(), store, tracker, terminal);   // name + relative path
+            Check("old computer named: in which parts of the file (any case, also Unicode)",
+                ShortcutFile.PlacesNaming(named, "TINNITUS-PC").SequenceEqual(new[] { "StringData", "PropertyStoreDataBlock", "TrackerDataBlock" }),
+                string.Join(", ", ShortcutFile.PlacesNaming(named, "TINNITUS-PC")));
+            Check("old computer named: nowhere after cleaning a plain shortcut, nothing without a name or for a damaged file",
+                ShortcutFile.PlacesNaming(clean, "TINNITUS-PC").Count == 0 && ShortcutFile.PlacesNaming(lnk, " ").Count == 0
+                && ShortcutFile.PlacesNaming(new byte[10], "TINNITUS-PC").Count == 0 && ShortcutFile.PlacesNaming(full, "TINNITUS-PC").SequenceEqual(new[] { "TrackerDataBlock" }));
 
             var broken = Lnk(0x84, name.ToArray(), new byte[] { 0xFF, 0, 0, 0, 3, 0, 0, 0xA0 });
             Check("not a shortcut or damaged: left as it is",

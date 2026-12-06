@@ -16,7 +16,10 @@ namespace WindowsDaSiTool.Services;
 /// that old computer over the network where the file went, and wants network
 /// credentials for it ("Netzwerkanmeldeinformationen eingeben ... TINNITUS-PC").
 /// A shortcut put on a new computer therefore loses that reference and gets
-/// link tracking switched off. Its target stays as it is: once the program is
+/// link tracking switched off. Windows also searches the target's original
+/// place (LinkInfo) - which on a copied shortcut can lead to the old computer
+/// too; if the shortcut knows its target from its ID list as well, LinkInfo is
+/// ignored from then on. Its target stays as it is: once the program is
 /// installed, the shortcut works.
 /// </summary>
 public static class ShortcutFile
@@ -29,6 +32,9 @@ public static class ShortcutFile
     private static readonly uint[] StringFlags = { 0x04, 0x08, 0x10, 0x20, 0x40 };   // name, relative path, working dir, arguments, icon
     /// <summary>"ForceNoLinkTrack": Windows does not track the target across computers.</summary>
     public const uint ForceNoLinkTrack = 0x00040000;
+
+    /// <summary>"ForceNoLinkInfo": Windows ignores the original place of the target (LinkInfo).</summary>
+    public const uint ForceNoLinkInfo = 0x00000100;
 
     /// <summary>Signature of the TrackerDataBlock - the one with the computer's name.</summary>
     private const uint TrackerSignature = 0xA0000003;
@@ -45,9 +51,13 @@ public static class ShortcutFile
         var blocks = ExtraDataBlocks(lnk, start);
         if (blocks is null) return null;
 
-        // Everything up to the ExtraData blocks, with link tracking switched off.
+        // Everything up to the ExtraData blocks, with link tracking switched off - and
+        // the original place ignored if the ID list names the target as well (without
+        // it, LinkInfo may be all the shortcut knows of its target).
         var head = lnk.AsSpan(0, start).ToArray();
-        BitConverter.GetBytes(BitConverter.ToUInt32(lnk, FlagsOffset) | ForceNoLinkTrack).CopyTo(head, FlagsOffset);
+        var flags = BitConverter.ToUInt32(lnk, FlagsOffset) | ForceNoLinkTrack;
+        if ((flags & HasLinkTargetIdList) != 0) flags |= ForceNoLinkInfo;
+        BitConverter.GetBytes(flags).CopyTo(head, FlagsOffset);
         var result = new List<byte>(lnk.Length);
         result.AddRange(head);
         // The blocks without the one naming the computer.
@@ -106,6 +116,57 @@ public static class ShortcutFile
         }
         return (cleaned, computers);
     }
+
+    /// <summary>
+    /// Where a computer's name still appears in the shortcut (as text, any case,
+    /// also as Unicode) - for the log, to find what else refers to the old
+    /// computer. Empty if nowhere or if the file is not a shortcut.
+    /// </summary>
+    public static List<string> PlacesNaming(byte[] lnk, string computer)
+    {
+        var places = new List<string>();
+        if (string.IsNullOrWhiteSpace(computer)) return places;
+        var start = ExtraDataStart(lnk);
+        if (start < 0 || ExtraDataBlocks(lnk, start) is not { } blocks) return places;
+        var flags = BitConverter.ToUInt32(lnk, FlagsOffset);
+
+        // The parts in the order of the file.
+        var parts = new List<(string Name, int Offset, int Length)> { ("Header", 0, HeaderSize) };
+        int pos = HeaderSize;
+        if ((flags & HasLinkTargetIdList) != 0) { int n = 2 + BitConverter.ToUInt16(lnk, pos); parts.Add(("IDList", pos, n)); pos += n; }
+        if ((flags & HasLinkInfo) != 0) { int n = (int)BitConverter.ToUInt32(lnk, pos); parts.Add(("LinkInfo", pos, n)); pos += n; }
+        if (start > pos) parts.Add(("StringData", pos, start - pos));
+        foreach (var (offset, size, signature) in blocks.Blocks)
+            parts.Add((BlockName(signature), offset, size));
+
+        foreach (var (name, offset, length) in parts)
+        {
+            var ascii = Encoding.Latin1.GetString(lnk, offset, length);
+            var unicodeEven = Encoding.Unicode.GetString(lnk, offset, length & ~1);
+            var unicodeOdd = length > 1 ? Encoding.Unicode.GetString(lnk, offset + 1, (length - 1) & ~1) : "";
+            if (ascii.Contains(computer, StringComparison.OrdinalIgnoreCase) || unicodeEven.Contains(computer, StringComparison.OrdinalIgnoreCase)
+                || unicodeOdd.Contains(computer, StringComparison.OrdinalIgnoreCase))
+                places.Add(name);
+        }
+        return places;
+    }
+
+    /// <summary>The ExtraData blocks by their name in [MS-SHLLINK].</summary>
+    private static string BlockName(uint signature) => signature switch
+    {
+        0xA0000001 => "EnvironmentVariableDataBlock",
+        0xA0000002 => "ConsoleDataBlock",
+        0xA0000003 => "TrackerDataBlock",
+        0xA0000004 => "ConsoleFEDataBlock",
+        0xA0000005 => "SpecialFolderDataBlock",
+        0xA0000006 => "DarwinDataBlock",
+        0xA0000007 => "IconEnvironmentDataBlock",
+        0xA0000008 => "ShimDataBlock",
+        0xA0000009 => "PropertyStoreDataBlock",
+        0xA000000B => "KnownFolderDataBlock",
+        0xA000000C => "VistaAndAboveIDListDataBlock",
+        _ => $"0x{signature:X8}",
+    };
 
     /// <summary>Is link tracking switched off - and no computer named any more?</summary>
     public static bool IsLinkTrackingOff(byte[] lnk)

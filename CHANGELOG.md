@@ -65,7 +65,10 @@ die Versionierung folgt [Semantic Versioning](https://semver.org/lang/de/).
   der Installation des Programms funktioniert die Verknüpfung. Ebenso bei Verknüpfungen, die
   schon auf dem Desktop liegen (aus einer früheren Wiederherstellung oder mit dem
   Benutzerprofil gekommen) und noch auf einen anderen PC verweisen; solche, die auf
-  diesen PC selbst verweisen, bleiben unangetastet. Schon beim
+  diesen PC selbst verweisen, bleiben unangetastet. Kennt die Verknüpfung ihr Ziel auch
+  aus ihrer ID-Liste, ignoriert Windows außerdem den gespeicherten Ursprungsort (LinkInfo),
+  über den es ebenfalls beim alten PC suchen kann. Nennt eine Verknüpfung den alten PC
+  danach noch irgendwo, sagt das Protokoll, in welchem Teil der Datei – zur Fehlersuche. Schon beim
   Start fragt ein Fenster
   nach – wie beim Akkubetrieb: Was passiert, was danach nicht funktioniert, „Trotzdem
   fortfahren?“. Mit „Nein“ startet nichts, und das Protokoll sagt, was zu tun ist.
