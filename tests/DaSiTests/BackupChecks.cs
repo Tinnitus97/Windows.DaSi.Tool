@@ -729,7 +729,7 @@ internal static partial class Program
             !File.Exists(Path.Combine(savedDesktop, "DaSi-Testnotiz.txt")) && !Directory.Exists(Path.Combine(savedDesktop, "DaSiTest-Ordner"))
             && log.Has("Ordner und Dateien auf dem Desktop werden nur mit dem Benutzerprofil gesichert")
             && log.Has("sind nicht in dieser Sicherung") && log.Has("DaSi-Testnotiz.txt") && log.Has("DaSiTest-Ordner"), log.Text);
-        var affectedLine = log.Text.Split('\n').FirstOrDefault(l => l.Contains("Voraussichtlich betroffen")) ?? "";
+        var affectedLine = log.Lines.FirstOrDefault(l => l.Contains("Voraussichtlich betroffen")) ?? "";
         Check("without the profile: icons partly not working - the shortcut to data named, not the one to a program",
             log.Has("funktionieren nach der Wiederherstellung aber teilweise nicht") && affectedLine.Contains("DaSi-Testbrief")
             && !affectedLine.Contains("DaSi-Testprogramm"), log.Text);
@@ -804,10 +804,10 @@ internal static partial class Program
         else
             Console.WriteLine("         folders and files of the old desktop: Explorer did not show the test files - not checked here (SplitFoldersAndFiles is checked on its own)");
         Check("shortcut to data whose target is missing here: a warning, named", log.Has("zeigen hier ins Leere") && log.Has("DaSi-Testbrief"), log.Text);
-        var programLine = log.Text.Split('\n').FirstOrDefault(l => l.Contains("auf Programme, die hier (noch) nicht installiert sind")) ?? "";
-        var dataLine = log.Text.Split('\n').FirstOrDefault(l => l.Contains("zeigen hier ins Leere")) ?? "";
+        var programLine = log.Lines.FirstOrDefault(l => l.Contains("auf Programme, die hier (noch) nicht installiert sind")) ?? "";
+        var dataLine = log.Lines.FirstOrDefault(l => l.Contains("zeigen hier ins Leere")) ?? "";
         Check("shortcut to a program not installed yet: only a notice, not among the warnings",
-            programLine.StartsWith("[INFO]") && programLine.Contains("DaSi-Testprogramm") && !dataLine.Contains("DaSi-Testprogramm"), log.Text);
+            programLine.TrimStart().StartsWith("[INFO]", StringComparison.Ordinal) && programLine.Contains("DaSi-Testprogramm") && !dataLine.Contains("DaSi-Testprogramm"), log.Text);
         if (log.Has("Taskleiste wiederhergestellt"))
         {
             Check("real taskbar: checked after the restart, everything kept", !log.Has("nicht übernommen") && !log.Has("übernimmt die gesicherten"), log.Text);
