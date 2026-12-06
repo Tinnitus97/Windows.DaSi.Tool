@@ -239,7 +239,8 @@ sichert es die **an die Taskleiste angehefteten Symbole** und heftet sie wieder 
   Profil nicht mitgesichert (oder liegt der Desktop außerhalb des gesicherten Teils,
   etwa in OneDrive ohne *Cloud-Anbieter*), wären nur ihre Positionen in der Sicherung.
   Dann sichert der Punkt den Desktop-Ordner mit (`Desktop-Symbole\Desktop`) und sagt
-  das im Protokoll. Dazu eine Warnung, dass ein Teil der Symbole nach der
+  das schon beim Start – in einem Fenster wie beim Akkubetrieb („Trotzdem
+  fortfahren?“) und im Protokoll. Dazu eine Warnung, dass ein Teil der Symbole nach der
   Wiederherstellung womöglich nicht funktioniert: Verknüpfungen auf Dokumente, Bilder
   & Co. im Profil zeigen ins Leere, weil diese Daten nicht gesichert wurden – das
   Protokoll nennt die betroffenen. Beim Wiederherstellen kommen fehlende Dateien vor

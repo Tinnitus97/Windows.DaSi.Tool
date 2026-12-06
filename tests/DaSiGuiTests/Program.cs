@@ -460,6 +460,23 @@ internal static class Program
         await Answer(w, "Nein", "Erkannte Cloud-Anbieter: OneDrive", "cloud: question names the provider");
         Check("cloud declined: nothing started", await Finished(vm) && vm.LogText.Contains("Cloud-Ordner wurden nicht bestätigt") && !Directory.Exists(target));
 
+        // Desktop icons without the profile: a question first - as in battery mode.
+        vm.SelUser = false;
+        vm.SelUserCloud = false;
+        vm.SelDesignDesktop = true;
+        vm.PartDesign = false;
+        vm.PartIcons = true;
+        vm.PartScreenshot = false;
+        Click(start);
+        var desktopQuestion = await Answer(w, "Nein", "Benutzerprofil wird nicht gesichert", "icons without the profile: a question first, as in battery mode");
+        Check("the question says what happens and what will not work",
+            desktopQuestion.Contains("sichert deshalb die Dateien vom Desktop mit") && desktopQuestion.Contains("teilweise nicht")
+            && desktopQuestion.Contains("Trotzdem fortfahren?"), desktopQuestion);
+        Check("declined: nothing started, both in the log",
+            await Finished(vm) && vm.LogText.Contains("[HINWEIS] Das Windows-Benutzerprofil wird nicht gesichert")
+            && vm.LogText.Contains("Start abgebrochen - bitte \"Windows Benutzerprofil\" mit anhaken") && !Directory.Exists(target), vm.LogText);
+        vm.SelUser = true;
+
         // Now for real: profile with cloud, desktop picture, design - the folder is created.
         vm.SelUserCloud = true;
         vm.SelUserAppData = true;

@@ -2745,15 +2745,26 @@ public sealed class BackupService
     /// only their positions. Then copy them along into Desktop-Symbole\Desktop
     /// and say what may not work after the restore.
     /// </summary>
+    /// <summary>
+    /// Are the desktop's files in the backup anyway (<see cref="DesktopFiles.Check"/>)?
+    /// Shared by the question before the start and the backup itself, so both agree.
+    /// </summary>
+    internal static (DesktopFiles.Coverage Coverage, string Desktop) DesktopCoverage(string profile, string backup, bool profileInRun,
+                                                                                    bool includeAppData, bool includeCloud)
+    {
+        var desktop = ProfileDesktop(profile);
+        var relative = ProfileExcludes.IsInside(desktop, profile) ? Path.GetRelativePath(profile, desktop) : null;
+        var coverage = DesktopFiles.Check(desktop, profile, profileInRun,
+            GetProfileExcludes(profile, includeAppData, includeCloud),
+            includeCloud ? CloudProviders.Detect(profile).Select(c => c.Path) : Enumerable.Empty<string>(),
+            relative is not null && backup.Length > 0 && Directory.Exists(Path.Combine(backup, "Benutzerprofil", relative)));
+        return (coverage, desktop);
+    }
+
     private async Task BackupDesktopFiles()
     {
         var target = DesktopFiles.BackupFolder(BackupPath);
-        var desktop = ProfileDesktop(SourcePath);
-        var relative = ProfileExcludes.IsInside(desktop, SourcePath) ? Path.GetRelativePath(SourcePath, desktop) : null;
-        var coverage = DesktopFiles.Check(desktop, SourcePath, BacksUpProfile,
-            GetProfileExcludes(SourcePath, IncludeAppData, IncludeCloud),
-            IncludeCloud ? CloudProviders.Detect(SourcePath).Select(c => c.Path) : Enumerable.Empty<string>(),
-            relative is not null && Directory.Exists(Path.Combine(BackupPath, "Benutzerprofil", relative)));
+        var (coverage, desktop) = DesktopCoverage(SourcePath, BackupPath, BacksUpProfile, IncludeAppData, IncludeCloud);
         if (coverage == DesktopFiles.Coverage.InBackup)
         {
             // From an earlier backup into the same folder - the profile has them now.

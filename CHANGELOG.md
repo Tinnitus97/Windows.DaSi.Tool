@@ -46,7 +46,9 @@ die Versionierung folgt [Semantic Versioning](https://semver.org/lang/de/).
   Benutzerprofil fehlen, und nennt die Verknüpfungen, die ins Profil zeigen. Beim
   Wiederherstellen kommen fehlende Dateien vor dem Anordnen auf den Desktop, vorhandene
   bleiben unangetastet; Verknüpfungen, deren Ziel fehlt, werden genannt. Die
-  Speicherberechnung zählt den Desktop dann mit.
+  Speicherberechnung zählt den Desktop dann mit. Schon beim Start fragt ein Fenster
+  nach – wie beim Akkubetrieb: Was passiert, was danach nicht funktioniert, „Trotzdem
+  fortfahren?“. Mit „Nein“ startet nichts, und das Protokoll sagt, was zu tun ist.
 
 ### Behoben
 

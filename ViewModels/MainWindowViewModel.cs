@@ -1203,6 +1203,56 @@ public partial class MainWindowViewModel : ObservableObject
     /// changed and uploads everything again, which causes conflicts in shared
     /// folders.
     /// </summary>
+    /// <summary>
+    /// "Desktop icons + taskbar" while the desktop's files are not backed up
+    /// with the profile - the profile is not ticked, or the desktop lies in a
+    /// cloud folder left out. The backup then copies them along, but some
+    /// icons will not work after the restore. Said before the start, like
+    /// battery mode: in a window and in the log.
+    /// </summary>
+    private async Task<bool> ConfirmDesktopWithoutProfileAsync()
+    {
+        var (source, backup, profile, appData, cloud) = (SourcePath, BackupPath, SelUser, SelUserAppData, SelUserCloud);
+        var (coverage, desktop) = await Task.Run(() => BackupService.DesktopCoverage(source, backup, profile, appData, cloud));
+        if (coverage == DesktopFiles.Coverage.InBackup) return true;
+
+        bool noProfile = coverage == DesktopFiles.Coverage.ProfileNotBackedUp;
+        Log(noProfile
+            ? Tr($"[HINWEIS] Das Windows-Benutzerprofil wird nicht gesichert - die Desktop-Symbole werden als Dateien mitgesichert, funktionieren nach der Wiederherstellung aber teilweise nicht.",
+                 $"[NOTE] The Windows user profile is not backed up - the desktop icons are backed up as files, but will partly not work after the restore.")
+            : Tr($"[HINWEIS] Der Desktop ({desktop}) liegt außerhalb des gesicherten Teils des Benutzerprofils - seine Dateien werden mit den Desktop-Symbolen gesichert.",
+                 $"[NOTE] The desktop ({desktop}) lies outside the backed-up part of the user profile - its files are backed up with the desktop icons."));
+        var goOn = await ShowYesNo(
+            noProfile ? Tr("Benutzerprofil wird nicht gesichert", "User profile is not backed up") : Tr("Desktop wird nicht mitgesichert", "Desktop is not included"),
+            noProfile
+                ? Tr($"\"{TgPartIcons}\" ist angehakt, \"{TgUserProfile}\" aber nicht.\n\n"
+                     + "Die Desktop-Symbole selbst sind Dateien und Verknüpfungen im Benutzerprofil. Ohne das Profil wären nur ihre Positionen "
+                     + "in der Sicherung - das Tool sichert deshalb die Dateien vom Desktop mit.\n\n"
+                     + "Nach der Wiederherstellung funktionieren die Symbole aber teilweise nicht: Verknüpfungen auf Dokumente, Bilder, Downloads "
+                     + "usw. im Benutzerprofil zeigen ins Leere, weil diese Daten nicht gesichert werden. Verknüpfungen auf Programme gehen wieder, "
+                     + "sobald das Programm installiert ist.\n\nTrotzdem fortfahren?",
+                     $"\"{TgPartIcons}\" is ticked, but \"{TgUserProfile}\" is not.\n\n"
+                     + "The desktop icons themselves are files and shortcuts in the user profile. Without the profile only their positions would be "
+                     + "in the backup - so the tool backs up the files from the desktop as well.\n\n"
+                     + "After the restore, however, some icons will not work: shortcuts to documents, pictures, downloads etc. in the user profile "
+                     + "point to nothing, because that data is not backed up. Shortcuts to programs work again once the program is installed.\n\n"
+                     + "Continue anyway?")
+                : Tr($"Der Desktop liegt außerhalb des gesicherten Teils des Benutzerprofils:\n{desktop}\n\n"
+                     + "Das ist etwa so, wenn er in OneDrive liegt und die Cloud-Ordner nicht mitgesichert werden. "
+                     + $"\"{TgPartIcons}\" sichert die Dateien vom Desktop deshalb mit.\n\n"
+                     + "Verknüpfungen auf Daten, die nicht gesichert werden, funktionieren nach der Wiederherstellung nicht.\n\nTrotzdem fortfahren?",
+                     $"The desktop lies outside the backed-up part of the user profile:\n{desktop}\n\n"
+                     + "This is the case, for instance, if it is in OneDrive and the cloud folders are not backed up. "
+                     + $"\"{TgPartIcons}\" therefore backs up the files from the desktop as well.\n\n"
+                     + "Shortcuts to data that is not backed up will not work after the restore.\n\nContinue anyway?"));
+        if (!goOn)
+            Log(noProfile
+                ? Tr($"[INFO] Start abgebrochen - bitte \"{TgUserProfile}\" mit anhaken oder \"{TgPartIcons}\" abwählen.",
+                     $"[INFO] Start cancelled - please tick \"{TgUserProfile}\" as well or untick \"{TgPartIcons}\".")
+                : Tr("[INFO] Start abgebrochen.", "[INFO] Start cancelled."));
+        return goOn;
+    }
+
     private async Task<bool> ConfirmCloudAsync()
     {
         // On restore, what matters is what is IN THE BACKUP - that is what gets
@@ -1403,6 +1453,7 @@ public partial class MainWindowViewModel : ObservableObject
         // ---- Confirmation prompts for the extra options of the user profile ----
         if (SelUserCloud && !await ConfirmCloudAsync()) return;
         if (SelUserAppData && IsRestoreMode && !await ConfirmAppDataRestoreAsync()) return;
+        if (!IsRestoreMode && SelDesignDesktop && PartIcons && !await ConfirmDesktopWithoutProfileAsync()) return;
 
         // ---- winget: check first, then work ----
         //
