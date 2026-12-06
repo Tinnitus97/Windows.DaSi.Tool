@@ -9,7 +9,7 @@ using System.Text.Json.Serialization;
 namespace WindowsDaSiTool.Services;
 
 /// <summary>A value from the user's registry (HKEY_CURRENT_USER).</summary>
-/// <param name="Group">For the log: "Farben", "Akzentfarbe", "Mauszeiger", "Taskleiste", "Start".</param>
+/// <param name="Group">For the log: "Farben", "Akzentfarbe", "Mauszeiger", "Taskleiste", "Start", "Ordneroptionen".</param>
 /// <param name="Key">Path under HKEY_CURRENT_USER.</param>
 /// <param name="Name">Name of the value; "" is the default value.</param>
 public sealed record DesignValue(string Group, string Key, string Name);
@@ -43,12 +43,39 @@ public sealed class DesignBackup
     /// <summary>Image or solid color; null if there was nothing fixed to back up (slideshow).</summary>
     [JsonPropertyName("Hintergrund")] public WallpaperSetting? Wallpaper { get; set; }
     [JsonPropertyName("Werte")] public List<DesignEntry> Values { get; set; } = new();
+
+    /// <summary>
+    /// "Automatically hide the taskbar". Not a plain value: Windows keeps it as
+    /// one bit in a binary value together with the taskbar's position and size
+    /// on this screen - see <see cref="DesignSettings.AutoHideOf"/>. null:
+    /// unknown (older backup). Not written when null, so files of older
+    /// versions stay character for character the same.
+    /// </summary>
+    [JsonPropertyName("TaskleisteAutomatischAusblenden")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public bool? TaskbarAutoHide { get; set; }
+
+    /// <summary>
+    /// Fonts the user installed (not those of Windows) - the files lie in
+    /// Design\Schriftarten. null in older backups.
+    /// </summary>
+    [JsonPropertyName("Schriftarten")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public List<FontEntry>? Fonts { get; set; }
+}
+
+/// <summary>An installed font: its name in the registry and its file in Design\Schriftarten.</summary>
+public sealed class FontEntry
+{
+    /// <summary>As Windows lists it, e.g. "Roboto Regular (TrueType)".</summary>
+    public string Name { get; set; } = "";
+    [JsonPropertyName("Datei")] public string File { get; set; } = "";
 }
 
 /// <summary>
 /// Windows' design settings (Personalization) - what belongs to it besides
 /// the wallpaper: light/dark for Windows and apps, transparency, accent
-/// color, mouse pointers, taskbar and Start.
+/// color, mouse pointers, taskbar, Start and the folder options of Explorer.
 ///
 /// These are values in HKEY_CURRENT_USER. A fixed list is backed up - not
 /// the whole key: next to them live interim states and machine-bound values
@@ -74,6 +101,7 @@ public static class DesignSettings
     private const string Personalize = @"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize";
     private const string Accent = @"Software\Microsoft\Windows\CurrentVersion\Explorer\Accent";
     private const string Dwm = @"Software\Microsoft\Windows\DWM";
+    private const string Explorer = @"Software\Microsoft\Windows\CurrentVersion\Explorer";
     private const string Advanced = @"Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced";
     private const string Search = @"Software\Microsoft\Windows\CurrentVersion\Search";
     private const string Cursors = @"Control Panel\Cursors";
@@ -124,11 +152,47 @@ public static class DesignSettings
             new("Taskleiste", Advanced, "MMTaskbarMode"),
             new("Taskleiste", Advanced, "MMTaskbarGlomLevel"),
             new("Taskleiste", Search, "SearchboxTaskbarMode"),
+            new("Taskleiste", Advanced, "ShowCopilotButton"),
+            new("Taskleiste", Advanced, "TaskbarBadges"),
+            new("Taskleiste", Advanced, "TaskbarFlashing"),
+            new("Taskleiste", Advanced, "TaskbarSd"),
+            new("Taskleiste", Advanced, "ShowSecondsInSystemClock"),
+            new("Taskleiste", Advanced + @"\TaskbarDeveloperSettings", "TaskbarEndTask"),
+            new("Taskleiste", Explorer, "EnableAutoTray"),
             // Settings > Personalization > Start
             new("Start", Advanced, "Start_Layout"),
             new("Start", Advanced, "Start_TrackDocs"),
             new("Start", Advanced, "Start_TrackProgs"),
             new("Start", Advanced, "Start_IrisRecommendations"),
+            // Explorer > Options (folder options): view and navigation. Not the
+            // per-folder views ("Bags") - those are bound to this computer.
+            new("Ordneroptionen", Advanced, "Hidden"),
+            new("Ordneroptionen", Advanced, "HideFileExt"),
+            new("Ordneroptionen", Advanced, "ShowSuperHidden"),
+            new("Ordneroptionen", Advanced, "LaunchTo"),
+            new("Ordneroptionen", Advanced, "SeparateProcess"),
+            new("Ordneroptionen", Advanced, "PersistBrowsers"),
+            new("Ordneroptionen", Advanced, "NavPaneExpandToCurrentFolder"),
+            new("Ordneroptionen", Advanced, "NavPaneShowAllFolders"),
+            new("Ordneroptionen", Advanced, "AutoCheckSelect"),
+            new("Ordneroptionen", Advanced, "ShowInfoTip"),
+            new("Ordneroptionen", Advanced, "FolderContentsInfoTip"),
+            new("Ordneroptionen", Advanced, "ShowStatusBar"),
+            new("Ordneroptionen", Advanced, "ShowPreviewHandlers"),
+            new("Ordneroptionen", Advanced, "IconsOnly"),
+            new("Ordneroptionen", Advanced, "ShowCompColor"),
+            new("Ordneroptionen", Advanced, "ShowEncryptCompressedColor"),
+            new("Ordneroptionen", Advanced, "HideDrivesWithNoMedia"),
+            new("Ordneroptionen", Advanced, "HideMergeConflicts"),
+            new("Ordneroptionen", Advanced, "ShowSyncProviderNotifications"),
+            new("Ordneroptionen", Advanced, "SharingWizardOn"),
+            new("Ordneroptionen", Advanced, "DontPrettyPath"),
+            new("Ordneroptionen", Advanced, "UseCompactMode"),
+            new("Ordneroptionen", Explorer, "ShowFrequent"),
+            new("Ordneroptionen", Explorer, "ShowRecent"),
+            new("Ordneroptionen", Explorer, "ShowCloudFilesInQuickAccess"),
+            new("Ordneroptionen", Explorer, "ShowDriveLettersFirst"),
+            new("Ordneroptionen", Explorer + @"\CabinetState", "FullPath"),
         });
         return k;
     }
@@ -186,7 +250,33 @@ public static class DesignSettings
         var schema = values.FirstOrDefault(x => x.Key == Cursors && x.Name == "")?.Value;
         if (!string.IsNullOrWhiteSpace(schema)) parts.Add(tr($"Mauszeiger \"{schema}\"", $"pointer \"{schema}\""));
         if (Number(Advanced, "TaskbarAl") is { } al) parts.Add(al == 0 ? tr("Taskleiste links", "taskbar left") : tr("Taskleiste zentriert", "taskbar centered"));
+        if (Number(Advanced, "HideFileExt") is { } ext)
+            parts.Add(ext == 0 ? tr("Dateiendungen sichtbar", "file extensions shown") : tr("Dateiendungen ausgeblendet", "file extensions hidden"));
+        if (Number(Advanced, "Hidden") == 1) parts.Add(tr("versteckte Dateien sichtbar", "hidden files shown"));
         return string.Join(", ", parts);
+    }
+
+    /// <summary>Where Windows keeps the taskbar's state: position, size - and "hide automatically".</summary>
+    public const string TaskbarStateKey = Explorer + @"\StuckRects3";
+    public const string TaskbarStateName = "Settings";
+
+    /// <summary>
+    /// "Hide the taskbar automatically" from the binary value StuckRects3\Settings:
+    /// bit 0 of byte 8. null if the value is too short to tell.
+    ///
+    /// Only this bit is carried over, never the whole value: it also holds the
+    /// taskbar's position and size in pixels of the old screen.
+    /// </summary>
+    public static bool? AutoHideOf(byte[]? state)
+        => state is { Length: > 8 } ? (state[8] & 0x01) != 0 : null;
+
+    /// <summary>The value of this computer with only the auto-hide bit changed; null if it is too short.</summary>
+    public static byte[]? WithAutoHide(byte[]? state, bool on)
+    {
+        if (state is not { Length: > 8 }) return null;
+        var copy = (byte[])state.Clone();
+        copy[8] = (byte)(on ? copy[8] | 0x01 : copy[8] & ~0x01);
+        return copy;
     }
 
     /// <summary>DWM color 0xAABBGGRR -> "#RRGGBB".</summary>
@@ -220,7 +310,7 @@ public static class DesignSettings
                 var d = Path.Combine(backup, FolderName, name);
                 if (!File.Exists(d)) continue;
                 var s = JsonSerializer.Deserialize<DesignBackup>(File.ReadAllText(d));
-                if (s is not null && (s.Values.Count > 0 || s.Wallpaper is not null)) return s;
+                if (s is not null && (s.Values.Count > 0 || s.Wallpaper is not null || s.Fonts is { Count: > 0 })) return s;
             }
             catch { /* next one */ }
         }

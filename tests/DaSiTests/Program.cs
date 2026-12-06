@@ -1697,6 +1697,86 @@ internal static partial class Program
             Check("restore: reason names wallpaper and design settings",
                 AppCatalog.ForRestore(BackupItem.Design, emptyD)?.De == "Die gewählte Sicherung enthält kein Design (weder Hintergrund noch Design-Einstellungen).",
                 AppCatalog.ForRestore(BackupItem.Design, emptyD)?.De);
+
+            // Folder options of Explorer and more of the taskbar.
+            const string exp = @"Software\Microsoft\Windows\CurrentVersion\Explorer";
+            Check("catalog: folder options (extensions, hidden files, open Explorer in, quick access, full path)",
+                InCatalog(adv, "HideFileExt") && InCatalog(adv, "Hidden") && InCatalog(adv, "ShowSuperHidden") && InCatalog(adv, "LaunchTo")
+                && InCatalog(exp, "ShowFrequent") && InCatalog(exp, "ShowRecent") && InCatalog(exp + @"\CabinetState", "FullPath")
+                && designCatalog.Where(k => k.Group == "Ordneroptionen").All(k => k.Key.StartsWith(exp, StringComparison.Ordinal)));
+            Check("catalog: not the views of single folders (Bags)", !designCatalog.Any(k => k.Key.Contains("Bags")));
+            Check("catalog: more of the taskbar (Copilot, seconds, end task, all tray icons)",
+                InCatalog(adv, "ShowCopilotButton") && InCatalog(adv, "ShowSecondsInSystemClock")
+                && InCatalog(adv + @"\TaskbarDeveloperSettings", "TaskbarEndTask") && InCatalog(exp, "EnableAutoTray"));
+            var withFolders = designValues.Concat(new[]
+            {
+                new DesignEntry { Group = "Ordneroptionen", Key = adv, Name = "HideFileExt", Kind = "DWord", Value = "0" },
+                new DesignEntry { Group = "Ordneroptionen", Key = adv, Name = "Hidden", Kind = "DWord", Value = "1" },
+            }).ToList();
+            var folderSummary = DesignSettings.Summary(withFolders, De);
+            Check("summary: file extensions and hidden files", folderSummary.EndsWith("Taskleiste links, Dateiendungen sichtbar, versteckte Dateien sichtbar"), folderSummary);
+            Check("summary: file extensions hidden (English)",
+                DesignSettings.Summary(new[] { new DesignEntry { Key = adv, Name = "HideFileExt", Kind = "DWord", Value = "1" } }, En) == "file extensions hidden");
+            Check("groups: folder options", DesignSettings.Groups(withFolders).EndsWith("Taskleiste, Ordneroptionen"), DesignSettings.Groups(withFolders));
+
+            // Hide the taskbar automatically: bit 0 of byte 8 in StuckRects3\Settings -
+            // the rest is position and size on the old screen and stays as it is here.
+            var stuck = new byte[48];
+            stuck[8] = 0x02; stuck[12] = 3; stuck[40] = 0x80;
+            Check("auto-hide: off", DesignSettings.AutoHideOf(stuck) == false);
+            var hiddenBar = DesignSettings.WithAutoHide(stuck, true)!;
+            Check("auto-hide: switching on changes only that bit",
+                DesignSettings.AutoHideOf(hiddenBar) == true && hiddenBar[8] == 0x03 && stuck[8] == 0x02
+                && hiddenBar.Where((_, i) => i != 8).SequenceEqual(stuck.Where((_, i) => i != 8)));
+            Check("auto-hide: switching off again", DesignSettings.WithAutoHide(hiddenBar, false)!.SequenceEqual(stuck));
+            Check("auto-hide: value too short or missing - unknown",
+                DesignSettings.AutoHideOf(new byte[8]) is null && DesignSettings.AutoHideOf(null) is null && DesignSettings.WithAutoHide(new byte[3], true) is null);
+
+            // The new entries of Design.json - written only when there.
+            var withFonts = Path.Combine(root, "design", "schriften");
+            DesignSettings.Save(withFonts, new DesignBackup
+            {
+                Values = designValues, TaskbarAutoHide = true,
+                Fonts = new() { new FontEntry { Name = "Roboto Regular (TrueType)", File = "Roboto-Regular.ttf" } },
+            });
+            var withFontsJson = File.ReadAllText(Path.Combine(withFonts, "Design", "Design.json"));
+            Check("Design.json: auto-hide and fonts read again",
+                DesignSettings.Load(withFonts) is { TaskbarAutoHide: true, Fonts: [{ Name: "Roboto Regular (TrueType)", File: "Roboto-Regular.ttf" }] }
+                && withFontsJson.Contains("\"TaskleisteAutomatischAusblenden\": true") && withFontsJson.Contains("\"Datei\": \"Roboto-Regular.ttf\""), withFontsJson);
+            Check("Design.json: without them no new entries - as written by older versions",
+                designRestored.TaskbarAutoHide is null && designRestored.Fonts is null
+                && !File.ReadAllText(Path.Combine(designFolder, "Design", "Design.json")).Contains("Ausblenden"));
+            var fontsOnly = Path.Combine(root, "design", "nur-schriften");
+            DesignSettings.Save(fontsOnly, new DesignBackup { Fonts = new() { new FontEntry { Name = "A (TrueType)", File = "a.ttf" } } });
+            Check("fonts alone are a design backup", DesignSettings.Exists(fontsOnly));
+        }
+
+        Console.WriteLine("\n== Fonts the user installed ==");
+        {
+            var winFonts = Path.Combine(root, "Windows", "Fonts");
+            var ownFont = Path.Combine(root, "Users", "Anwender", "AppData", "Local", "Microsoft", "Windows", "Fonts", "Roboto-Regular.ttf");
+            Check("font file: a bare name lies in the fonts folder, a full path stays",
+                UserFonts.FilePath("arial.ttf", winFonts) == Path.Combine(winFonts, "arial.ttf") && UserFonts.FilePath(ownFont, winFonts) == ownFont);
+            var fontList = new List<UserFonts.Font>
+            {
+                new("Arial (TrueType)", Path.Combine(winFonts, "arial.ttf"), false),          // brought by Windows
+                new("Firmenschrift (TrueType)", Path.Combine(winFonts, "Firma.ttf"), false),  // installed for all users
+                new("Roboto (TrueType)", Path.Combine(winFonts, "Roboto-Regular.ttf"), false),// same file name as the own one
+                new("Roboto Regular (TrueType)", ownFont, true),                               // only for me
+                new("Verwaist (TrueType)", Path.Combine(winFonts, "weg.ttf"), false),         // file deleted
+            };
+            var chosenFonts = UserFonts.Select(fontList, p => p.EndsWith("arial.ttf"), p => !p.EndsWith("weg.ttf"));
+            Check("fonts: own ones, not those of Windows, each file once (the user's wins), only existing files",
+                chosenFonts.Select(f => f.Name).SequenceEqual(new[] { "Firmenschrift (TrueType)", "Roboto Regular (TrueType)" }),
+                string.Join(", ", chosenFonts.Select(f => f.Name)));
+            Check("fonts: those only for the user always count as own",
+                UserFonts.Select(new[] { new UserFonts.Font("X (TrueType)", ownFont, true) }, _ => true, _ => true).Count == 1);
+            Check("font name for the log",
+                UserFonts.DisplayName("Roboto Regular (TrueType)") == "Roboto Regular" && UserFonts.DisplayName("Segoe UI Variable (OpenType)") == "Segoe UI Variable"
+                && UserFonts.DisplayName("Courier 10,12,15") == "Courier 10,12,15" && UserFonts.DisplayName("(TrueType)") == "(TrueType)");
+            Check("font names for the log: at most n, then how many more",
+                UserFonts.Names(new[] { "A", "B", "C" }, 2, De) == "A, B und 1 weitere" && UserFonts.Names(new[] { "A", "B", "C" }, 2, En) == "A, B and 1 more"
+                && UserFonts.Names(new[] { "A" }, 2, De) == "A");
         }
 
         Console.WriteLine("\n== Taskbar icons ==");

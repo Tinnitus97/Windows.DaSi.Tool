@@ -82,6 +82,78 @@ public static class DesignRegistry
     private static extern IntPtr SendMessageTimeoutW(IntPtr hWnd, uint msg, UIntPtr wParam, string lParam,
                                                      uint fuFlags, uint uTimeout, out UIntPtr lpdwResult);
 
+    /// <summary>"Hide the taskbar automatically" of the user of <paramref name="root"/>; null if unknown.</summary>
+    public static bool? ReadAutoHide(RegistryKey root)
+        => Read(root, DesignSettings.TaskbarStateKey, DesignSettings.TaskbarStateName) is ("Binary", var data)
+            ? DesignSettings.AutoHideOf(Convert.FromBase64String(data))
+            : null;
+
+    /// <summary>
+    /// Switches "hide the taskbar automatically": in the registry for the next
+    /// sign-in - only that one bit, the rest of the value is this screen's
+    /// position and size - and on the running taskbar, which then keeps it.
+    /// Explorer holds the state in memory and writes it back itself, so the
+    /// registry alone would not be enough while it runs.
+    /// </summary>
+    /// <returns>Stored: written to the registry. Live: the running taskbar was told.</returns>
+    public static (bool Stored, bool Live) SetAutoHide(RegistryKey root, bool on)
+    {
+        bool stored = false;
+        try
+        {
+            if (Read(root, DesignSettings.TaskbarStateKey, DesignSettings.TaskbarStateName) is ("Binary", var data)
+                && DesignSettings.WithAutoHide(Convert.FromBase64String(data), on) is { } changed)
+            {
+                using var k = root.OpenSubKey(DesignSettings.TaskbarStateKey, writable: true);
+                if (k is not null)
+                {
+                    k.SetValue(DesignSettings.TaskbarStateName, changed, RegistryValueKind.Binary);
+                    stored = true;
+                }
+            }
+        }
+        catch { /* then only the running taskbar */ }
+        return (stored, SetAutoHideLive(on));
+    }
+
+    /// <summary>
+    /// Tells the running taskbar (ABM_SETSTATE) - it belongs to the signed-in
+    /// user even if the tool runs under another account. False without a taskbar.
+    /// </summary>
+    private static bool SetAutoHideLive(bool on)
+    {
+        var tray = FindWindowW("Shell_TrayWnd", null);
+        if (tray == IntPtr.Zero) return false;
+        var data = new APPBARDATA { cbSize = (uint)Marshal.SizeOf<APPBARDATA>(), hWnd = tray };
+        var state = (long)SHAppBarMessage(ABM_GETSTATE, ref data);
+        data.lParam = new IntPtr(on ? state | ABS_AUTOHIDE : state & ~ABS_AUTOHIDE);
+        SHAppBarMessage(ABM_SETSTATE, ref data);
+        return true;
+    }
+
+    private const uint ABM_GETSTATE = 0x04, ABM_SETSTATE = 0x0A;
+    private const long ABS_AUTOHIDE = 0x01;
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct APPBARDATA
+    {
+        public uint cbSize;
+        public IntPtr hWnd;
+        public uint uCallbackMessage;
+        public uint uEdge;
+        public RECT rc;
+        public IntPtr lParam;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct RECT { public int Left, Top, Right, Bottom; }
+
+    [DllImport("shell32.dll")]
+    private static extern UIntPtr SHAppBarMessage(uint dwMessage, ref APPBARDATA pData);
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    private static extern IntPtr FindWindowW(string lpClassName, string? lpWindowName);
+
     /// <summary>Writes one backed-up value back. Throws if that is not possible.</summary>
     public static void Write(RegistryKey root, DesignEntry e)
     {

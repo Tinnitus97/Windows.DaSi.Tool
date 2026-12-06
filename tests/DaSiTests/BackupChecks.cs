@@ -490,7 +490,12 @@ internal static partial class Program
         var log = new CapturedLog();
         var profile = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
         var backup = Path.Combine(root, "echt", "Sicherung");
-        var d = new BackupService(runner, c, log.Write) { SourcePath = profile, BackupPath = backup };
+        // Fonts are installed into a folder of the test's own, not into C:\Windows\Fonts.
+        var fontTarget = Path.Combine(root, "echt", "Schriften-installiert");
+        Directory.CreateDirectory(fontTarget);
+        const string fontTestKey = @"Software\DaSiTest\Schriftarten";
+        UserFonts.Target TestFonts() => new(fontTarget, Microsoft.Win32.Registry.CurrentUser.CreateSubKey(fontTestKey, writable: true), Load: true);
+        var d = new BackupService(runner, c, log.Write) { SourcePath = profile, BackupPath = backup, FontTarget = TestFonts };
 
         // Desktop picture: capture, open (without an image viewer), error while opening.
         d.CaptureDesktop().Wait();
@@ -505,10 +510,61 @@ internal static partial class Program
         d.ShowDesktopScreenshot().Wait();
         Check("opening the desktop screenshot fails: error with location", log.Has("konnte nicht geöffnet werden (keine Bildanzeige)"), log.Text);
 
+        // Fonts: those of Windows belong to TrustedInstaller, a copy does not.
+        var arial = Path.Combine(UserFonts.WindowsFontsFolder(), "arial.ttf");
+        Check("arial.ttf came with Windows (owner TrustedInstaller)", UserFonts.IsWindowsFont(arial));
+        var testFont = Path.Combine(root, "echt", "Schriftquelle", "DaSiTest.ttf");
+        Directory.CreateDirectory(Path.GetDirectoryName(testFont)!);
+        File.Copy(arial, testFont, overwrite: true);
+        Check("a copied font did not come with Windows", !UserFonts.IsWindowsFont(testFont));
+        Check("owner not readable: counts as Windows' own (not backed up)", UserFonts.IsWindowsFont(Path.Combine(root, "echt", "fehlt.ttf")));
+        var allFonts = UserFonts.Installed(Microsoft.Win32.Registry.CurrentUser);
+        Check("installed fonts: Arial listed for all users, but not among the own ones",
+            allFonts.Any(f => !f.ForUserOnly && string.Equals(f.Path, arial, StringComparison.OrdinalIgnoreCase))
+            && !UserFonts.OwnFonts(Microsoft.Win32.Registry.CurrentUser).Any(f => string.Equals(f.Path, arial, StringComparison.OrdinalIgnoreCase)),
+            allFonts.Count.ToString());
+        try
+        {
+            using var m = UserFonts.Machine();
+            Check("fonts for all users: the fonts folder of Windows and HKLM",
+                m.Load && m.Folder == UserFonts.WindowsFontsFolder() && m.Key.Name.StartsWith("HKEY_LOCAL_MACHINE", StringComparison.Ordinal), m.Key.Name);
+        }
+        catch (Exception ex) when (ex is UnauthorizedAccessException or System.Security.SecurityException)
+        {
+            Console.WriteLine("         fonts for all users: no administrator rights - skipped");
+        }
+
+        // A font "only for me" goes into the backup with the design.
+        const string testFontName = "DaSi Testschrift (TrueType)";
+        using (var perUser = Microsoft.Win32.Registry.CurrentUser.CreateSubKey(UserFonts.RegistryKeyPath, writable: true))
+            perUser.SetValue(testFontName, testFont);
+
         // Design: back up, set an image from an old backup, reset our own.
         log.Clear();
-        d.ExportDesign().Wait();
+        try
+        {
+            d.ExportDesign().Wait();
+        }
+        finally
+        {
+            using var perUser = Microsoft.Win32.Registry.CurrentUser.OpenSubKey(UserFonts.RegistryKeyPath, writable: true);
+            perUser?.DeleteValue(testFontName, throwOnMissingValue: false);
+        }
         Check("design backed up (Design.json)", DesignSettings.Load(backup) is not null && log.Has("[ERFOLG] Design-Einstellungen gesichert"), log.Text);
+        Check("own font backed up into Design\\Schriftarten",
+            DesignSettings.Load(backup)?.Fonts?.Any(f => f.Name == testFontName && f.File == "DaSiTest.ttf") == true
+            && File.Exists(Path.Combine(backup, DesignSettings.FolderName, UserFonts.FolderName, "DaSiTest.ttf"))
+            && log.Has("selbst installierte Schriftart(en) gesichert") && log.Has("DaSi Testschrift"), log.Text);
+
+        // Hide the taskbar automatically: switch it and back.
+        var hideBefore = DesignRegistry.ReadAutoHide(Microsoft.Win32.Registry.CurrentUser);
+        var (hideStored, hideLive) = DesignRegistry.SetAutoHide(Microsoft.Win32.Registry.CurrentUser, !(hideBefore ?? false));
+        Console.WriteLine($"         auto-hide before: {hideBefore?.ToString() ?? "unknown"}, stored: {hideStored}, live: {hideLive}");
+        Check("auto-hide switched: in the registry (if there is the value) and on the running taskbar (if there is one)",
+            (hideBefore is null || (hideStored && DesignRegistry.ReadAutoHide(Microsoft.Win32.Registry.CurrentUser) == !hideBefore))
+            && hideLive == ExplorerRestart.TaskbarPresent());
+        DesignRegistry.SetAutoHide(Microsoft.Win32.Registry.CurrentUser, hideBefore ?? false);
+        Thread.Sleep(1000);
 
         var old = Path.Combine(root, "echt", "AlteSicherung");
         var imageOld = Path.Combine(old, "Hintergrundbild", "Urlaub.png");
@@ -525,14 +581,19 @@ internal static partial class Program
 
         // A backup with a solid color instead of an image.
         var colored = Path.Combine(root, "echt", "Volltonfarbe");
+        var hideNow = DesignRegistry.ReadAutoHide(Microsoft.Win32.Registry.CurrentUser);
         DesignSettings.Save(colored, new DesignBackup
         {
             Computer = "ALT", Created = DateTime.Now,
             Wallpaper = new WallpaperSetting { Kind = "Volltonfarbe", Color = "30 90 150" },
+            TaskbarAutoHide = hideNow ?? false,
+            Fonts = new() { new FontEntry { Name = "Verloren (TrueType)", File = "verloren.ttf" } },
         });
         log.Clear();
-        new BackupService(runner, c, log.Write) { SourcePath = profile, BackupPath = colored }.ImportDesign().Wait();
+        new BackupService(runner, c, log.Write) { SourcePath = profile, BackupPath = colored, FontTarget = TestFonts }.ImportDesign().Wait();
         Check("solid color from the backup set", log.Has("Volltonfarbe RGB 30, 90, 150") && Wallpaper.ReadColor(UserWallpaper.Read(Microsoft.Win32.Registry.CurrentUser).Color) == (30, 90, 150), log.Text);
+        Check("font listed but missing from the backup: named", log.Has("[FEHLER] 1 Schriftart(en) nicht installiert: Verloren (fehlt in der Sicherung)"), log.Text);
+        Check("auto-hide as on the old computer: nothing to change, no message", hideNow is null || !log.Has("Taskleiste automatisch ausblenden"), log.Text);
 
         // If the tool runs under another account: only register it, Windows shows it after sign-in.
         var foreign = UserWallpaper.SetColor(Microsoft.Win32.Registry.CurrentUser, isOwnUser: false, (40, 40, 40), profile);
@@ -566,6 +627,28 @@ internal static partial class Program
         log.Clear();
         d.ImportDesign().Wait();
         Check("own design restored: settings applied", log.Has("[ERFOLG] Design-Einstellungen übernommen"), log.Text);
+        var installedFont = Path.Combine(fontTarget, "DaSiTest.ttf");
+        try
+        {
+            Check("own design restored: the font installed and loaded",
+                log.Has("Schriftart(en) für alle Benutzer installiert") && log.Has("DaSi Testschrift") && File.Exists(installedFont)
+                && Microsoft.Win32.Registry.CurrentUser.OpenSubKey(fontTestKey)?.GetValue(testFontName) as string == installedFont, log.Text);
+            using var again = TestFonts();
+            var source = Path.Combine(backup, DesignSettings.FolderName, UserFonts.FolderName, "DaSiTest.ttf");
+            Check("a font that is already there stays as it is",
+                UserFonts.Install(source, new FontEntry { Name = testFontName, File = "DaSiTest.ttf" }, again).Outcome == UserFonts.Outcome.Present);
+            var nowhere = new UserFonts.Target(Path.Combine(root, "echt", "gibt-es-nicht"), again.Key, Load: false);
+            var (failedOutcome, failedError) = UserFonts.Install(source, new FontEntry { Name = "Nirgends (TrueType)", File = "DaSiTest.ttf" }, nowhere);
+            Check("font cannot be copied: failed, with a reason, not listed",
+                failedOutcome == UserFonts.Outcome.Failed && !string.IsNullOrWhiteSpace(failedError) && again.Key.GetValue("Nirgends (TrueType)") is null, failedError);
+        }
+        finally
+        {
+            // Everything the restore loaded - also fonts the test computer itself has installed.
+            foreach (var f in Directory.GetFiles(fontTarget)) UserFonts.Unload(f);
+            UserFonts.Announce();
+            Microsoft.Win32.Registry.CurrentUser.DeleteSubKeyTree(@"Software\DaSiTest", throwOnMissingSubKey: false);
+        }
         try { File.Delete(imageNew); } catch { }
     }
 

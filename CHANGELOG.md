@@ -9,6 +9,33 @@ die Versionierung folgt [Semantic Versioning](https://semver.org/lang/de/).
 
 ## [Unveröffentlicht]
 
+### Hinzugefügt
+
+- **Design sichert jetzt auch Ordneroptionen, mehr von der Taskleiste und selbst
+  installierte Schriftarten.**
+  - *Ordneroptionen* des Explorers: Dateiendungen, versteckte und geschützte
+    Systemdateien, „Explorer öffnen mit“, Navigationsbereich, Kontrollkästchen,
+    Schnellzugriff (häufige Ordner, zuletzt verwendete Dateien), Statusleiste,
+    Vorschau, voller Pfad in der Titelleiste und weitere. Die Ansicht einzelner Ordner
+    gehört nicht dazu – sie hängt an diesem Rechner. Die Optionen gelten für neu
+    geöffnete Explorer-Fenster, vollständig nach dem nächsten Anmelden.
+  - *Taskleiste*: zusätzlich Copilot-Schaltfläche, Zähler und Blinken auf
+    Taskleisten-Symbolen, „Desktop anzeigen“ in der Ecke, Sekunden in der Uhr,
+    „Task beenden“ per Rechtsklick und alle Symbole im Infobereich zeigen. Dazu
+    *automatisch ausblenden*: Windows speichert das als ein Bit in einem Wert, der auch
+    Lage und Größe der Taskleiste auf dem alten Bildschirm enthält – übernommen wird
+    nur dieses Bit, auf der laufenden Taskleiste sofort.
+  - *Schriftarten*: die „nur für mich“ installierten und die für alle Benutzer, die
+    nicht von Windows stammen. Woran das Tool das erkennt: Die Dateien von Windows
+    (auch aus Sprachpaketen und optionalen Features) gehören TrustedInstaller, jede
+    später installierte Schriftart dem, der sie installiert hat – dem Benutzer oder
+    dem Setup eines Programms. Sie liegen in `Design\Schriftarten` und werden für alle
+    Benutzer installiert, sofort nutzbar. Eine schon vorhandene Schriftart bleibt
+    unangetastet, sie kann neuer sein als die gesicherte.
+  - `Design.json` bekommt dafür zwei neue Einträge (`TaskleisteAutomatischAusblenden`,
+    `Schriftarten`); ältere Fassungen des Tools lesen die Datei weiterhin und lassen
+    die neuen Einträge aus.
+
 ### Behoben
 
 - **WLAN-Export scheiterte bei einem Leerzeichen im Sicherungspfad.** Lag die Sicherung

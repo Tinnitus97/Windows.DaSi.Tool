@@ -1618,8 +1618,9 @@ public sealed class BackupService
     /// <summary>
     /// "Back up design": the wallpaper (image or solid color) and Windows'
     /// design settings - light/dark, accent color, transparency, mouse
-    /// pointer, taskbar, Start. All in ONE folder "Design": Design.json and, for
-    /// an image, the image file next to it.
+    /// pointer, taskbar, Start, folder options - and the fonts someone installed
+    /// themselves. All in ONE folder "Design": Design.json, for an image the
+    /// image file next to it, the fonts in the subfolder "Schriftarten".
     /// </summary>
     public async Task ExportDesign()
     {
@@ -1629,7 +1630,9 @@ public sealed class BackupService
         var wallpaper = await BackupWallpaper(folder, target);
         if (_cancel.IsCancelled) return;
         var values = ReadDesignSettings(target);
-        if (wallpaper is null && (values is null || values.Count == 0)) return;
+        var autoHide = ReadTaskbarAutoHide(target);
+        var fonts = BackupFonts(folder, target);
+        if (wallpaper is null && (values is null || values.Count == 0) && fonts is null) return;
         try
         {
             DesignSettings.Save(BackupPath, new DesignBackup
@@ -1638,6 +1641,8 @@ public sealed class BackupService
                 Created = DateTime.Now,
                 Wallpaper = wallpaper,
                 Values = values ?? new List<DesignEntry>(),
+                TaskbarAutoHide = autoHide,
+                Fonts = fonts,
             });
             CleanUpDesignFolder(folder, wallpaper?.Image);
         }
@@ -1645,6 +1650,78 @@ public sealed class BackupService
         {
             _log(Loc.Tr($"[FEHLER] {DesignSettings.FileName} konnte nicht geschrieben werden: {ex.Message}",
                         $"[ERROR] {DesignSettings.FileName} could not be written: {ex.Message}"));
+        }
+    }
+
+    /// <summary>"Hide the taskbar automatically" - null if it cannot be read.</summary>
+    private bool? ReadTaskbarAutoHide(DesignTarget target)
+    {
+        try
+        {
+            var on = DesignRegistry.ReadAutoHide(target.Root);
+            if (on == true)
+                _log(Loc.Tr("[INFO] Die Taskleiste wird automatisch ausgeblendet - auch das ist gesichert.",
+                            "[INFO] The taskbar hides automatically - this is backed up too."));
+            return on;
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
+    /// <summary>
+    /// Copies the fonts someone installed themselves to Design\Schriftarten -
+    /// not those of Windows (<see cref="UserFonts"/>). null if there are none
+    /// or they cannot be read.
+    /// </summary>
+    private List<FontEntry>? BackupFonts(string folder, DesignTarget target)
+    {
+        var fontFolder = Path.Combine(folder, UserFonts.FolderName);
+        try
+        {
+            // A new backup into an old folder: fonts removed since must not stay in it.
+            if (Directory.Exists(fontFolder)) Directory.Delete(fontFolder, recursive: true);
+            var own = UserFonts.OwnFonts(target.Root);
+            if (own.Count == 0)
+            {
+                _log(Loc.Tr("[INFO] Keine selbst installierten Schriftarten gefunden - die von Windows werden nicht gesichert.",
+                            "[INFO] No self-installed fonts found - those of Windows are not backed up."));
+                return null;
+            }
+            Directory.CreateDirectory(fontFolder);
+            var saved = new List<FontEntry>();
+            var failed = new List<string>();
+            foreach (var f in own)
+            {
+                if (_cancel.IsCancelled) return null;
+                var file = Path.GetFileName(f.Path);
+                try
+                {
+                    File.Copy(f.Path, Path.Combine(fontFolder, file), overwrite: true);
+                    saved.Add(new FontEntry { Name = f.Name, File = file });
+                }
+                catch (Exception ex)
+                {
+                    failed.Add($"{UserFonts.DisplayName(f.Name)} ({ex.Message})");
+                }
+            }
+            if (saved.Count > 0)
+            {
+                var names = saved.Select(f => UserFonts.DisplayName(f.Name)).ToList();
+                _log(Loc.Tr($"[ERFOLG] {saved.Count} selbst installierte Schriftart(en) gesichert: {UserFonts.Names(names, 15, Loc.Tr)}.",
+                            $"[SUCCESS] {saved.Count} self-installed font(s) backed up: {UserFonts.Names(names, 15, Loc.Tr)}."));
+            }
+            if (failed.Count > 0)
+                _log(Loc.Tr($"[WARNUNG] {failed.Count} Schriftart(en) ließen sich nicht kopieren: {string.Join(", ", failed)}.",
+                            $"[WARNING] {failed.Count} font(s) could not be copied: {string.Join(", ", failed)}."));
+            return saved.Count > 0 ? saved : null;
+        }
+        catch (Exception ex)
+        {
+            _log(Loc.Tr($"[FEHLER] Die Schriftarten konnten nicht gesichert werden: {ex.Message}",
+                        $"[ERROR] The fonts could not be backed up: {ex.Message}"));
+            return null;
         }
     }
 
@@ -1723,6 +1800,8 @@ public sealed class BackupService
         if (values.Count > 0) ApplyDesignSettings(design!, target);
         else _log(Loc.Tr("[INFO] Die Sicherung enthält keine Design-Einstellungen (ältere Fassung des Tools) - nur der Hintergrund wird wiederhergestellt.",
                          "[INFO] The backup contains no design settings (older version of the tool) - only the wallpaper is restored."));
+        if (design?.TaskbarAutoHide is bool autoHide) ApplyTaskbarAutoHide(autoHide, target);
+        if (design?.Fonts is { Count: > 0 } fonts) RestoreFonts(fonts);
         if (_cancel.IsCancelled) return;
 
         // 4. The wallpaper - a solid color only here: the theme registers it, but
@@ -1988,6 +2067,9 @@ public sealed class BackupService
                             $"[WARNING] {notWritable.Count} values could not be set: {string.Join(", ", notWritable)}."));
             _log(Loc.Tr("[INFO] Hell/Dunkel und Transparenz gelten sofort. Die Akzentfarbe auf Titelleisten und Taskleiste übernimmt Windows teils erst nach dem nächsten Anmelden.",
                         "[INFO] Light/dark mode and transparency apply right away. Windows partly applies the accent color on title bars and the taskbar only after the next sign-in."));
+            if (placed.Any(e => e.Group == "Ordneroptionen"))
+                _log(Loc.Tr("[INFO] Die Ordneroptionen gelten für neu geöffnete Explorer-Fenster, vollständig nach dem nächsten Anmelden.",
+                            "[INFO] The folder options apply to newly opened Explorer windows, fully after the next sign-in."));
             if (cursor && !target.IsOwnUser)
                 _log(Loc.Tr("[INFO] Die Mauszeiger übernimmt Windows erst nach der nächsten Anmeldung - das Tool läuft unter einem anderen Konto.",
                             "[INFO] Windows only applies the mouse pointers after the next sign-in - the tool runs under another account."));
@@ -1997,6 +2079,76 @@ public sealed class BackupService
             _log(Loc.Tr($"[FEHLER] Die Design-Einstellungen konnten nicht übernommen werden: {ex.Message}",
                         $"[ERROR] The design settings could not be applied: {ex.Message}"));
         }
+    }
+
+    /// <summary>"Hide the taskbar automatically" as on the old computer - only if it differs.</summary>
+    private void ApplyTaskbarAutoHide(bool on, DesignTarget target)
+    {
+        try
+        {
+            if (DesignRegistry.ReadAutoHide(target.Root) == on) return;
+            var (stored, live) = DesignRegistry.SetAutoHide(target.Root, on);
+            var what = on ? Loc.Tr("eingeschaltet", "switched on") : Loc.Tr("ausgeschaltet", "switched off");
+            if (stored || live)
+                _log(Loc.Tr($"[ERFOLG] Taskleiste automatisch ausblenden: {what}{(live ? "" : " (gilt ab der nächsten Anmeldung)")}.",
+                            $"[SUCCESS] Automatically hide the taskbar: {what}{(live ? "" : " (applies from the next sign-in)")}."));
+            else
+                _log(Loc.Tr("[WARNUNG] \"Taskleiste automatisch ausblenden\" ließ sich nicht setzen - bitte in den Taskleisten-Einstellungen von Hand einstellen.",
+                            "[WARNING] \"Automatically hide the taskbar\" could not be set - please set it by hand in the taskbar settings."));
+        }
+        catch (Exception ex)
+        {
+            _log(Loc.Tr($"[WARNUNG] \"Taskleiste automatisch ausblenden\" ließ sich nicht setzen: {ex.Message}",
+                        $"[WARNING] \"Automatically hide the taskbar\" could not be set: {ex.Message}"));
+        }
+    }
+
+    /// <summary>Where restored fonts are installed - for all users; tests use a folder of their own.</summary>
+    internal Func<UserFonts.Target> FontTarget { get; set; } = UserFonts.Machine;
+
+    /// <summary>Installs the backed-up fonts for all users. Fonts that are already there stay as they are.</summary>
+    private void RestoreFonts(List<FontEntry> fonts)
+    {
+        var folder = Path.Combine(BackupPath, DesignSettings.FolderName, UserFonts.FolderName);
+        var installed = new List<string>();
+        var present = new List<string>();
+        var failed = new List<string>();
+        try
+        {
+            using var target = FontTarget();
+            foreach (var f in fonts)
+            {
+                if (_cancel.IsCancelled) break;
+                var name = UserFonts.DisplayName(f.Name);
+                var source = Path.Combine(folder, Path.GetFileName(f.File));
+                if (f.Name.Trim().Length == 0 || !File.Exists(source))
+                {
+                    failed.Add(Loc.Tr($"{name} (fehlt in der Sicherung)", $"{name} (missing from the backup)"));
+                    continue;
+                }
+                var (outcome, error) = UserFonts.Install(source, f, target);
+                (outcome switch { UserFonts.Outcome.Installed => installed, UserFonts.Outcome.Present => present, _ => failed })
+                    .Add(outcome == UserFonts.Outcome.Failed ? $"{name} ({error})" : name);
+            }
+        }
+        catch (Exception ex)
+        {
+            _log(Loc.Tr($"[FEHLER] Die Schriftarten konnten nicht installiert werden: {ex.Message}",
+                        $"[ERROR] The fonts could not be installed: {ex.Message}"));
+            return;
+        }
+        if (installed.Count > 0)
+        {
+            UserFonts.Announce();
+            _log(Loc.Tr($"[ERFOLG] {installed.Count} Schriftart(en) für alle Benutzer installiert: {UserFonts.Names(installed, 15, Loc.Tr)}.",
+                        $"[SUCCESS] {installed.Count} font(s) installed for all users: {UserFonts.Names(installed, 15, Loc.Tr)}."));
+        }
+        if (present.Count > 0)
+            _log(Loc.Tr($"[INFO] {present.Count} Schriftart(en) waren schon vorhanden und bleiben, wie sie sind: {UserFonts.Names(present, 15, Loc.Tr)}.",
+                        $"[INFO] {present.Count} font(s) were already there and stay as they are: {UserFonts.Names(present, 15, Loc.Tr)}."));
+        if (failed.Count > 0)
+            _log(Loc.Tr($"[FEHLER] {failed.Count} Schriftart(en) nicht installiert: {string.Join(", ", failed)}.",
+                        $"[ERROR] {failed.Count} font(s) not installed: {string.Join(", ", failed)}."));
     }
 
     // ------------------------------------------------------------ Desktop screenshot
