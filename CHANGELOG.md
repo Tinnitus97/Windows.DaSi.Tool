@@ -7,7 +7,7 @@ die Versionierung folgt [Semantic Versioning](https://semver.org/lang/de/).
 
 ---
 
-## [Unveröffentlicht]
+## [1.3.5-beta.1] - 2026-12-06
 
 ### Hinzugefügt
 
@@ -99,6 +99,11 @@ die Versionierung folgt [Semantic Versioning](https://semver.org/lang/de/).
 
 ### Geändert
 
+- **Update-Prüfung kennt Vorabversionen.** Eine Beta trägt ihre Endung in der Nummer
+  (`1.3.5-beta.1`, in der Titelleiste *1.3.5 Beta 1*) und gilt als älter als die fertige
+  Version: Sobald 1.3.5 erscheint, bietet die Beta sie beim Start an. Vorher konnte der
+  Vergleich eine solche Nummer gar nicht lesen – eine Beta hätte nie ein Update bekommen.
+  Bereits eingesetzte Programme bekommen eine Beta nicht angeboten.
 - **Hauptfenster ohne Rollbalken, auch mit grüner Speicherzeile und Fortschritt:** Bei
   1200x720 brauchte die linke Spalte einen Rollbalken, sobald die Speicherzeile erschien
   (16 px zu hoch), und während eines Laufs noch mehr (67 px). Das Fenster bleibt gleich
@@ -120,6 +125,10 @@ die Versionierung folgt [Semantic Versioning](https://semver.org/lang/de/).
 
 ### Intern
 
+- **Vorabversionen veröffentlichen.** Ein Etikett wie `1.3.5-beta.1` (gleich `<Version>`
+  in der `.csproj`) erzeugt eine Veröffentlichung, die als *Vorabversion* markiert ist,
+  mit einem Hinweis im Text. `update.json` bleibt dabei unverändert – die eingesetzten
+  Programme bekommen die Beta nicht angeboten. Beschrieben in `docs/RELEASING.md`.
 - **Deutsche Namen im Quelltext nur noch, wo sie nötig sind.** Die Ordner- und Dateinamen
   einer Sicherung (`Benutzerprofil`, `WLAN-Profile`, `Drucker`, `Hintergrundbild`, die
   Protokolldateien …) bleiben deutsch – sonst ließen sich ältere Sicherungen nicht mehr
@@ -1084,6 +1093,7 @@ PowerShell/WPF-Skripts als native C#-Anwendung mit Avalonia.
 
 ---
 
+[1.3.5-beta.1]: https://github.com/Tinnitus97/Windows.DaSi.Tool/releases/tag/1.3.5-beta.1
 [1.3.0]: https://github.com/Tinnitus97/Windows.DaSi.Tool/releases/tag/1.3.0
 [1.2.8]: https://github.com/Tinnitus97/Windows.DaSi.Tool/releases/tag/1.2.8
 [1.2.7]: https://github.com/Tinnitus97/Windows.DaSi.Tool/releases/tag/1.2.7

@@ -71,6 +71,42 @@ fehlgeschlagener Lauf im Reiter *Actions*.
 
 ---
 
+## Eine Vorabversion (Beta) veröffentlichen
+
+Eine Beta ist zum Testen da – **nicht** für alle eingesetzten Programme.
+
+1. Die Nummer bekommt eine Endung: `1.3.5-beta.1` (auch `-beta.2`, `-rc.1`,
+   `-alpha.1`). Dieselbe Nummer in `<Version>` der `.csproj` und in
+   `VersionString` in `ViewModels/MainWindowViewModel.cs`; in `app.manifest` nur
+   die vier Zahlen (`1.3.5.0`).
+2. `CHANGELOG.md`: der Abschnitt heißt `## [1.3.5-beta.1] - JJJJ-MM-TT`.
+3. Committen, pushen, dann das Etikett **mit Endung** auf diesen Commit setzen und
+   pushen:
+
+   ```bash
+   git tag 1.3.5-beta.1
+   git push origin 1.3.5-beta.1
+   ```
+
+   Eine Beta darf auch von einem anderen Zweig als `main` kommen – das Etikett
+   hängt am Commit, gebaut wird genau dieser.
+
+Der Workflow erkennt die Endung und
+
+- markiert die Veröffentlichung als **Vorabversion** (nie *Latest*), Titel
+  *Windows DaSi Tool 1.3.5 Beta 1*,
+- setzt oben in den Text einen Hinweis, dass es eine Testversion ist,
+- lässt **`update.json` unverändert**: Eingesetzte Programme bekommen die Beta
+  nicht angeboten, sie wird nur von Hand heruntergeladen.
+
+Die Beta selbst zeigt in der Titelleiste *1.3.5 Beta 1*. Die Update-Prüfung ordnet
+sie **vor** der fertigen Version ein: Erscheint später `1.3.5`, meldet die Beta sie
+beim Start und tauscht sich auf Wunsch selbst aus. Für die fertige Version die
+Endung wieder entfernen (`.csproj`, `VersionString`) und den Abschnitt im
+`CHANGELOG.md` in `## [1.3.5] - JJJJ-MM-TT` umbenennen.
+
+---
+
 ## Wie das Programm davon erfährt
 
 Es holt sich beim Start **eine** Datei:

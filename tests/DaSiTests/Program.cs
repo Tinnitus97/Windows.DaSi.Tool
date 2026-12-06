@@ -148,6 +148,19 @@ internal static partial class Program
         Check("an older version is no update", !UpdateService.IsProgramNewer("1.2.0", "1.1.0"));
         Check("four-part number is compared", UpdateService.IsProgramNewer("1.0.5.0", "1.0.5.1"));
         Check("an unreadable value is no update", !UpdateService.IsProgramNewer("1.0.5", "neu"));
+        Check("a beta is older than its final version", UpdateService.IsProgramNewer("1.3.5-beta.1", "1.3.5"));
+        Check("a final version is not replaced by its beta", !UpdateService.IsProgramNewer("1.3.5", "1.3.5-beta.1"));
+        Check("beta 2 follows beta 1, rc follows beta, beta follows alpha",
+            UpdateService.IsProgramNewer("1.3.5-beta.1", "1.3.5-beta.2") && UpdateService.IsProgramNewer("1.3.5-beta.2", "1.3.5-rc.1")
+            && UpdateService.IsProgramNewer("1.3.5-alpha.1", "1.3.5-beta.1"));
+        Check("a beta is newer than the version before", UpdateService.IsProgramNewer("1.3.0", "1.3.5-beta.1")
+            && !UpdateService.IsProgramNewer("1.3.5-beta.1", "1.3.0"));
+        Check("the same beta is no update", !UpdateService.IsProgramNewer("1.3.5-beta.1", "1.3.5-BETA1"));
+        Check("an unknown suffix or a giant round is no update", !UpdateService.IsProgramNewer("1.3.0", "1.3.5-nightly")
+            && !UpdateService.IsProgramNewer("1.3.0", "1.3.5-beta.99999999999") && !UpdateService.IsProgramNewer(null, "1.3.5"));
+        Check("readable: 1.3.5-beta.1 -> 1.3.5 Beta 1", UpdateService.Readable("1.3.5-beta.1") == "1.3.5 Beta 1"
+            && UpdateService.Readable("1.3.5-rc.2") == "1.3.5 RC 2" && UpdateService.Readable("2.0.0-alpha3") == "2.0.0 Alpha 3"
+            && UpdateService.Readable("1.3.0") == "1.3.0", UpdateService.Readable("1.3.5-beta.1"));
 
         Console.WriteLine("\n== Addresses ==");
         Check("default address points to the right repository",

@@ -6,6 +6,7 @@ using System.Net.Http;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
 
@@ -203,12 +204,45 @@ public static class UpdateService
     ///
     /// If either of them cannot be read as a version number, that explicitly
     /// does NOT count as an update: better to offer nothing than the wrong
-    /// thing.
+    /// thing. A pre-release comes before its final version (1.3.5-beta.1 is
+    /// older than 1.3.5) - otherwise a beta would never be offered the final
+    /// version, or could not even read its own number.
     /// </summary>
     public static bool IsProgramNewer(string? installed, string? offered)
-        => Version.TryParse(installed, out var here)
-           && Version.TryParse(offered, out var there)
-           && there > here;
+        => ParseVersion(installed) is { } here
+           && ParseVersion(offered) is { } there
+           && there.CompareTo(here) > 0;
+
+    private const int FinalStage = 3;
+
+    /// <summary>
+    /// "1.3.5" -> (1.3.5, final), "1.3.5-beta.1" -> (1.3.5, beta, 1). The order
+    /// of the parts is the order of the versions: 1.3.5-alpha.1 &lt;
+    /// 1.3.5-beta.1 &lt; 1.3.5-beta.2 &lt; 1.3.5-rc.1 &lt; 1.3.5. null if the text
+    /// is no such number.
+    /// </summary>
+    internal static (Version Number, int Stage, int Round)? ParseVersion(string? text)
+    {
+        if (string.IsNullOrWhiteSpace(text)) return null;
+        var m = Regex.Match(text.Trim(), @"^(\d+(?:\.\d+){1,3})(?:-(alpha|beta|rc)\.?(\d+))?$", RegexOptions.IgnoreCase);
+        if (!m.Success || !Version.TryParse(m.Groups[1].Value, out var number)) return null;
+        if (!m.Groups[2].Success) return (number, FinalStage, 0);
+        if (!int.TryParse(m.Groups[3].Value, out var round)) return null;
+        var stage = m.Groups[2].Value.ToLowerInvariant() switch { "alpha" => 0, "beta" => 1, _ => 2 };
+        return (number, stage, round);
+    }
+
+    /// <summary>
+    /// "1.3.5-beta.1" -> "1.3.5 Beta 1" - for the title bar and messages. A
+    /// final version stays as it is.
+    /// </summary>
+    public static string Readable(string version)
+    {
+        var m = Regex.Match(version, @"^(.+?)-(alpha|beta|rc)\.?(\d+)$", RegexOptions.IgnoreCase);
+        if (!m.Success) return version;
+        var stage = m.Groups[2].Value.ToLowerInvariant() switch { "alpha" => "Alpha", "beta" => "Beta", _ => "RC" };
+        return $"{m.Groups[1].Value} {stage} {m.Groups[3].Value}";
+    }
 
     // ------------------------------------------------------------ Download
 

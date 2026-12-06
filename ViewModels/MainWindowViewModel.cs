@@ -18,7 +18,12 @@ namespace WindowsDaSiTool.ViewModels;
 public partial class MainWindowViewModel : ObservableObject
 {
     // ---- Constants ----
-    private const string VersionString = "1.3.0";
+    // A pre-release carries its suffix ("1.3.5-beta.1"), the same as <Version>
+    // in the project file; the update check orders it before the final version.
+    private const string VersionString = "1.3.5-beta.1";
+
+    /// <summary>The number as people read it: "1.3.5 Beta 1".</summary>
+    private static string ShownVersion => UpdateService.Readable(VersionString);
 
     private readonly CancellationTokenState _cancel = new();
     private readonly ProcessRunner _runner;
@@ -42,7 +47,7 @@ public partial class MainWindowViewModel : ObservableObject
         => Tr("Warte auf Eingabe...\r\nBitte wähle zuerst die benötigten Pfade.\r\n",
               "Waiting for input...\r\nPlease select the required paths first.\r\n");
 
-    public string WindowTitle => $"Windows DaSi Tool {VersionString}";
+    public string WindowTitle => $"Windows DaSi Tool {ShownVersion}";
 
     // ---- Bound state ----
     [ObservableProperty] private string _logText = "";
@@ -288,8 +293,8 @@ public partial class MainWindowViewModel : ObservableObject
     // language on every read, so it follows a language change as well.
     private string? _offeredVersion;
     public string UpdateBannerText => _offeredVersion is null ? "" : Tr(
-        $"\uD83D\uDD04 Neue Version {_offeredVersion} verfügbar  (installiert: {VersionString})",
-        $"\uD83D\uDD04 New version {_offeredVersion} available  (installed: {VersionString})");
+        $"\uD83D\uDD04 Neue Version {_offeredVersion} verfügbar  (installiert: {ShownVersion})",
+        $"\uD83D\uDD04 New version {_offeredVersion} available  (installed: {ShownVersion})");
 
     // ---- Language ----
     // IsEnglish drives the switch; true = English.
@@ -1786,7 +1791,7 @@ public partial class MainWindowViewModel : ObservableObject
             sb.AppendLine($"{Tr("Dauer", "Duration")}: {durStr}");
             sb.AppendLine($"{Tr("Benutzerprofil", "User profile")}: {SourcePath}");
             sb.AppendLine($"{Tr("Backup-Ziel/-Quelle", "Backup target/source")}: {_runTarget}");
-            sb.AppendLine($"{Tr("Version", "Version")}: {VersionString}");
+            sb.AppendLine($"{Tr("Version", "Version")}: {ShownVersion}");
             sb.AppendLine("----------------------------------------");
             sb.AppendLine($"{Tr("Ergebnis", "Result")}: {okCount}/{results.Count} {Tr("erfolgreich", "succeeded")}, {failCount} {Tr("Fehler", "errors")}");
             sb.AppendLine("----------------------------------------");
@@ -1902,10 +1907,10 @@ public partial class MainWindowViewModel : ObservableObject
         if (win is not null)
         {
             var question = Tr(
-                $"Version {entry.Version} herunterladen und die laufende Fassung {VersionString} ersetzen?\n\n" +
+                $"Version {entry.Version} herunterladen und die laufende Fassung {ShownVersion} ersetzen?\n\n" +
                 $"Datei: {current}\n\n" +
                 "Das Programm wird dabei beendet und danach neu gestartet.",
-                $"Download version {entry.Version} and replace the running {VersionString}?\n\n" +
+                $"Download version {entry.Version} and replace the running {ShownVersion}?\n\n" +
                 $"File: {current}\n\n" +
                 "The program will close and restart afterwards.");
 

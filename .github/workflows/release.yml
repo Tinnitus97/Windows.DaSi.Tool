@@ -11,6 +11,11 @@ name: Release
 #   2. Without a tag, without a command line: in the "Actions" tab pick
 #      this workflow on the left, "Run workflow" on the right, enter the
 #      number. The tag is created automatically.
+#
+# A PRE-RELEASE (beta) carries a suffix: tag and <Version> "1.3.5-beta.1".
+# It is published as a pre-release, and update.json stays as it is - the
+# programs out there are not offered a beta. A beta itself is offered the
+# final version later (the update check orders 1.3.5-beta.1 before 1.3.5).
 
 on:
   push:
@@ -57,13 +62,23 @@ jobs:
           $raw = if ($isButton) { '${{ inputs.version }}' } else { '${{ github.ref_name }}' }
 
           # The number is EXTRACTED from the name instead of just cutting off a "v".
-          # That way "1.0.6", "v1.0.6" and "Version-1.0.6" all work.
-          $match = [regex]::Match($raw.Trim(), '\d+\.\d+\.\d+(\.\d+)?')
+          # That way "1.0.6", "v1.0.6" and "Version-1.0.6" all work - and a
+          # pre-release such as "1.3.5-beta.1" keeps its suffix.
+          $match = [regex]::Match($raw.Trim(), '\d+\.\d+\.\d+(\.\d+)?(-(alpha|beta|rc)\.?\d+)?', 'IgnoreCase')
           if (-not $match.Success) {
-            Write-Host "::error::No version number of the form 1.2.3 can be read from '$raw'."
+            Write-Host "::error::No version number of the form 1.2.3 (or 1.2.3-beta.1) can be read from '$raw'."
             exit 1
           }
           $version = $match.Value
+          $prerelease = if ($match.Groups[2].Success) { 'true' } else { 'false' }
+
+          # "1.3.5-beta.1" -> "1.3.5 Beta 1" for the title of the release, the
+          # same as the program shows in its title bar.
+          $pre = [regex]::Match($version, '^(.+?)-(alpha|beta|rc)\.?(\d+)$', 'IgnoreCase')
+          $readable = if ($pre.Success) {
+            $stage = @{ alpha = 'Alpha'; beta = 'Beta'; rc = 'RC' }[$pre.Groups[2].Value.ToLower()]
+            "$($pre.Groups[1].Value) $stage $($pre.Groups[3].Value)"
+          } else { $version }
 
           # For a tag keep using its name unchanged - otherwise a second tag with a
           # different name would appear next to the one that was pushed.
@@ -90,6 +105,8 @@ jobs:
           }
 
           "version=$version"           >> $env:GITHUB_OUTPUT
+          "readable=$readable"         >> $env:GITHUB_OUTPUT
+          "prerelease=$prerelease"     >> $env:GITHUB_OUTPUT
           "tag=$tag"                   >> $env:GITHUB_OUTPUT
           "csproj=$($csproj.FullName)" >> $env:GITHUB_OUTPUT
 
@@ -134,8 +151,10 @@ jobs:
         uses: softprops/action-gh-release@v3
         with:
           tag_name: ${{ steps.version.outputs.tag }}
-          name: Windows DaSi Tool ${{ steps.version.outputs.version }}
+          name: Windows DaSi Tool ${{ steps.version.outputs.readable }}
           body_path: release-notes.md
+          # A beta is marked as a pre-release - GitHub never shows one as "Latest".
+          prerelease: ${{ steps.version.outputs.prerelease == 'true' }}
           files: |
             publish/WindowsDaSiTool.exe
             publish/SHA256SUMS.txt
@@ -146,7 +165,11 @@ jobs:
       # name is deliberately NOT hard-coded but comes from the repository
       # itself: if the default branch is ever renamed, the workflow keeps
       # running instead of failing on the name.
+      #
+      # Not for a beta: update.json is what every program out there asks - a
+      # beta is only for those who download it on purpose.
       - name: Update update.json
+        if: steps.version.outputs.prerelease != 'true'
         shell: pwsh
         env:
           BRANCH: ${{ github.event.repository.default_branch }}
