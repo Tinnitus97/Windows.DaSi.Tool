@@ -1686,6 +1686,12 @@ public sealed class BackupService
             // A new backup into an old folder: fonts removed since must not stay in it.
             if (Directory.Exists(fontFolder)) Directory.Delete(fontFolder, recursive: true);
             var own = UserFonts.OwnFonts(target.Root);
+            // Office's fonts come back with Office - not backed up.
+            var office = own.Where(f => UserFonts.IsOfficeFont(f.Name)).Select(f => UserFonts.DisplayName(f.Name)).ToList();
+            own = own.Where(f => !UserFonts.IsOfficeFont(f.Name)).ToList();
+            if (office.Count > 0)
+                _log(Loc.Tr($"[INFO] {office.Count} Schriftart(en) von Microsoft Office werden nicht gesichert - sie kommen mit der Installation von Office wieder: {UserFonts.Names(office, 8, Loc.Tr)}.",
+                            $"[INFO] {office.Count} font(s) of Microsoft Office are not backed up - they come back with the installation of Office: {UserFonts.Names(office, 8, Loc.Tr)}."));
             if (own.Count == 0)
             {
                 _log(Loc.Tr("[INFO] Keine selbst installierten Schriftarten gefunden - die von Windows werden nicht gesichert.",
@@ -2116,6 +2122,7 @@ public sealed class BackupService
         var installed = new List<string>();
         var present = new List<string>();
         var failed = new List<string>();
+        var office = new List<string>();
         try
         {
             using var target = FontTarget();
@@ -2123,6 +2130,8 @@ public sealed class BackupService
             {
                 if (_cancel.IsCancelled) break;
                 var name = UserFonts.DisplayName(f.Name);
+                // In a backup of an earlier test version - Office brings its fonts itself.
+                if (UserFonts.IsOfficeFont(f.Name)) { office.Add(name); continue; }
                 var source = Path.Combine(folder, Path.GetFileName(f.File));
                 if (f.Name.Trim().Length == 0 || !File.Exists(source))
                 {
@@ -2146,6 +2155,9 @@ public sealed class BackupService
             _log(Loc.Tr($"[ERFOLG] {installed.Count} Schriftart(en) für alle Benutzer installiert: {UserFonts.Names(installed, 15, Loc.Tr)}.",
                         $"[SUCCESS] {installed.Count} font(s) installed for all users: {UserFonts.Names(installed, 15, Loc.Tr)}."));
         }
+        if (office.Count > 0)
+            _log(Loc.Tr($"[INFO] {office.Count} Schriftart(en) von Microsoft Office aus der Sicherung werden nicht installiert - sie kommen mit Office: {UserFonts.Names(office, 8, Loc.Tr)}.",
+                        $"[INFO] {office.Count} font(s) of Microsoft Office from the backup are not installed - they come with Office: {UserFonts.Names(office, 8, Loc.Tr)}."));
         if (present.Count > 0)
             _log(Loc.Tr($"[INFO] {present.Count} Schriftart(en) waren schon vorhanden und bleiben, wie sie sind: {UserFonts.Names(present, 15, Loc.Tr)}.",
                         $"[INFO] {present.Count} font(s) were already there and stay as they are: {UserFonts.Names(present, 15, Loc.Tr)}."));
@@ -2815,15 +2827,18 @@ public sealed class BackupService
             var intoProfile = OperatingSystem.IsWindows()
                 ? DesktopFiles.PointingIntoProfile(DesktopFiles.Shortcuts(desktop), SourcePath, desktop)
                 : new List<string>();
-            var affected = intoProfile.Count > 0
-                ? Loc.Tr($" Voraussichtlich betroffen: {UserFonts.Names(intoProfile, 15, Loc.Tr)}.", $" Probably affected: {UserFonts.Names(intoProfile, 15, Loc.Tr)}.")
-                : "";
-            _log(Loc.Tr("[WARNUNG] Die Desktop-Symbole werden gesichert, funktionieren nach der Wiederherstellung aber teilweise nicht: "
-                        + "Verknüpfungen auf Daten im Benutzerprofil (Dokumente, Bilder, Downloads ...) zeigen ins Leere, weil das Benutzerprofil nicht gesichert wurde. "
-                        + "Verknüpfungen auf Programme gehen wieder, sobald das Programm installiert ist." + affected,
-                        "[WARNING] The desktop icons are backed up but will partly not work after the restore: "
-                        + "shortcuts to data in the user profile (documents, pictures, downloads ...) point to nothing, because the user profile was not backed up. "
-                        + "Shortcuts to programs work again once the program is installed." + affected));
+            // A warning only if there is something to warn about: shortcuts to programs
+            // work again once the program is installed.
+            if (intoProfile.Count > 0)
+                _log(Loc.Tr("[WARNUNG] Die Desktop-Symbole werden gesichert, funktionieren nach der Wiederherstellung aber teilweise nicht: "
+                            + "Verknüpfungen auf Daten im Benutzerprofil (Dokumente, Bilder, Downloads ...) zeigen ins Leere, weil das Benutzerprofil nicht gesichert wurde. "
+                            + $"Voraussichtlich betroffen: {UserFonts.Names(intoProfile, 15, Loc.Tr)}.",
+                            "[WARNING] The desktop icons are backed up but will partly not work after the restore: "
+                            + "shortcuts to data in the user profile (documents, pictures, downloads ...) point to nothing, because the user profile was not backed up. "
+                            + $"Probably affected: {UserFonts.Names(intoProfile, 15, Loc.Tr)}."));
+            else
+                _log(Loc.Tr("[INFO] Keine der gesicherten Verknüpfungen zeigt auf Daten im Benutzerprofil. Verknüpfungen auf Programme gehen nach der Wiederherstellung wieder, sobald das Programm installiert ist.",
+                            "[INFO] None of the backed-up shortcuts points to data in the user profile. Shortcuts to programs work again after the restore once the program is installed."));
         }
     }
 
@@ -2865,13 +2880,21 @@ public sealed class BackupService
 
         if (!OperatingSystem.IsWindows()) return;
         var copied = new HashSet<string>(put, StringComparer.OrdinalIgnoreCase);
-        var broken = DesktopFiles.Broken(DesktopFiles.Shortcuts(desktop).Where(s => copied.Contains(s.Name)),
-                                         t => File.Exists(t) || Directory.Exists(t));
-        if (broken.Count > 0)
-            _log(Loc.Tr($"[WARNUNG] {broken.Count} Verknüpfung(en) auf dem Desktop zeigen hier ins Leere - ihr Ziel fehlt "
-                        + $"(Daten aus dem nicht gesicherten Benutzerprofil oder ein Programm, das noch nicht installiert ist): {UserFonts.Names(broken, 15, Loc.Tr)}.",
-                        $"[WARNING] {broken.Count} shortcut(s) on the desktop point to nothing here - their target is missing "
-                        + $"(data from the user profile that was not backed up, or a program not installed yet): {UserFonts.Names(broken, 15, Loc.Tr)}."));
+        var restored = DesktopFiles.Shortcuts(desktop).Where(s => copied.Contains(s.Name)).ToList();
+        bool Exists(string t) => File.Exists(t) || Directory.Exists(t);
+        // A program that is not installed yet comes back with its installation - only missing data is lost.
+        var programs = DesktopFiles.Broken(restored.Where(s => DesktopFiles.IsProgram(s.Target)), Exists);
+        var data = DesktopFiles.Broken(restored.Where(s => !DesktopFiles.IsProgram(s.Target)), Exists);
+        if (programs.Count > 0)
+            _log(Loc.Tr($"[INFO] {programs.Count} Verknüpfung(en) auf Programme, die hier (noch) nicht installiert sind: {UserFonts.Names(programs, 15, Loc.Tr)}. "
+                        + "Sie funktionieren, sobald das Programm installiert ist.",
+                        $"[INFO] {programs.Count} shortcut(s) to programs not installed here (yet): {UserFonts.Names(programs, 15, Loc.Tr)}. "
+                        + "They work once the program is installed."));
+        if (data.Count > 0)
+            _log(Loc.Tr($"[WARNUNG] {data.Count} Verknüpfung(en) auf dem Desktop zeigen hier ins Leere - ihr Ziel fehlt, die Daten aus dem Benutzerprofil "
+                        + $"sind nicht in dieser Sicherung: {UserFonts.Names(data, 15, Loc.Tr)}.",
+                        $"[WARNING] {data.Count} shortcut(s) on the desktop point to nothing here - their target is missing, the data from the user profile "
+                        + $"is not in this backup: {UserFonts.Names(data, 15, Loc.Tr)}."));
     }
 
     private async Task BackupIconPositions()

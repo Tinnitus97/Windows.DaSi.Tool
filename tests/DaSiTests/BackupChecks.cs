@@ -587,12 +587,19 @@ internal static partial class Program
             Computer = "ALT", Created = DateTime.Now,
             Wallpaper = new WallpaperSetting { Kind = "Volltonfarbe", Color = "30 90 150" },
             TaskbarAutoHide = hideNow ?? false,
-            Fonts = new() { new FontEntry { Name = "Verloren (TrueType)", File = "verloren.ttf" } },
+            Fonts = new() { new FontEntry { Name = "Verloren (TrueType)", File = "verloren.ttf" },
+                            new FontEntry { Name = "Algerian (TrueType)", File = "ALGER.TTF" } },
         });
+        // A font of Office in a backup of an earlier test version: not installed.
+        Directory.CreateDirectory(Path.Combine(colored, DesignSettings.FolderName, UserFonts.FolderName));
+        File.Copy(testFont, Path.Combine(colored, DesignSettings.FolderName, UserFonts.FolderName, "ALGER.TTF"), overwrite: true);
         log.Clear();
         new BackupService(runner, c, log.Write) { SourcePath = profile, BackupPath = colored, FontTarget = TestFonts }.ImportDesign().Wait();
         Check("solid color from the backup set", log.Has("Volltonfarbe RGB 30, 90, 150") && Wallpaper.ReadColor(UserWallpaper.Read(Microsoft.Win32.Registry.CurrentUser).Color) == (30, 90, 150), log.Text);
         Check("font listed but missing from the backup: named", log.Has("[FEHLER] 1 Schriftart(en) nicht installiert: Verloren (fehlt in der Sicherung)"), log.Text);
+        Check("font of Office in the backup: not installed, said so",
+            log.Has("1 Schriftart(en) von Microsoft Office aus der Sicherung werden nicht installiert") && log.Has("Algerian")
+            && !File.Exists(Path.Combine(fontTarget, "ALGER.TTF")), log.Text);
         Check("auto-hide as on the old computer: nothing to change, no message", hideNow is null || !log.Has("Taskleiste automatisch ausblenden"), log.Text);
 
         // If the tool runs under another account: only register it, Windows shows it after sign-in.
@@ -687,9 +694,19 @@ internal static partial class Program
         Console.WriteLine($"         desktop: {realDesktop}");
         // Explorer shows new files on the desktop only after a moment - before that
         // they are not among the icon positions read for the backup.
+        // Explorer on a test machine may not notice them by itself - "Refresh" as from
+        // the desktop's context menu.
+        static void RefreshDesktop()
+        {
+            var t = new Thread(() => { try { using var view = DesktopIcons.OpenDesktop(); view.Refresh(); } catch { /* no desktop */ } });
+            t.SetApartmentState(ApartmentState.STA);
+            t.Start();
+            t.Join();
+        }
         var shown = false;
         for (var wait = Stopwatch.StartNew(); !shown && wait.Elapsed < TimeSpan.FromSeconds(20); Thread.Sleep(500))
         {
+            if (wait.ElapsedMilliseconds % 4000 < 500) RefreshDesktop();
             try
             {
                 var icons = DesktopIcons.Read(Environment.MachineName, Environment.UserName).Icons;
@@ -779,10 +796,18 @@ internal static partial class Program
         Check("shortcuts back on the desktop before the icons are placed",
             File.Exists(link) && File.Exists(programLink) && File.Exists(webLink) && log.Has("Auf den Desktop gelegt") && log.Has("DaSi-Testbrief")
             && log.Text.IndexOf("Auf den Desktop gelegt", StringComparison.Ordinal) < log.Text.IndexOf("an ihre gesicherte Stelle", StringComparison.Ordinal), log.Text);
-        Check("folders and files of the old desktop: not restored, named as belonging to the profile",
-            !File.Exists(note) && !Directory.Exists(folderOnDesktop) && log.Has("sind Ordner oder Dateien vom alten Desktop")
-            && log.Has("DaSi-Testnotiz") && log.Has("DaSiTest-Ordner"), log.Text);
-        Check("shortcut whose target is missing here: named", log.Has("zeigen hier ins Leere") && log.Has("DaSi-Testbrief"), log.Text);
+        // Only if Explorer showed them at backup time - otherwise they are not among the positions.
+        if (shown)
+            Check("folders and files of the old desktop: not restored, named as belonging to the profile",
+                !File.Exists(note) && !Directory.Exists(folderOnDesktop) && log.Has("sind Ordner oder Dateien vom alten Desktop")
+                && log.Has("DaSi-Testnotiz") && log.Has("DaSiTest-Ordner"), log.Text);
+        else
+            Console.WriteLine("         folders and files of the old desktop: Explorer did not show the test files - not checked here (SplitFoldersAndFiles is checked on its own)");
+        Check("shortcut to data whose target is missing here: a warning, named", log.Has("zeigen hier ins Leere") && log.Has("DaSi-Testbrief"), log.Text);
+        var programLine = log.Text.Split('\n').FirstOrDefault(l => l.Contains("auf Programme, die hier (noch) nicht installiert sind")) ?? "";
+        var dataLine = log.Text.Split('\n').FirstOrDefault(l => l.Contains("zeigen hier ins Leere")) ?? "";
+        Check("shortcut to a program not installed yet: only a notice, not among the warnings",
+            programLine.StartsWith("[INFO]") && programLine.Contains("DaSi-Testprogramm") && !dataLine.Contains("DaSi-Testprogramm"), log.Text);
         if (log.Has("Taskleiste wiederhergestellt"))
         {
             Check("real taskbar: checked after the restart, everything kept", !log.Has("nicht übernommen") && !log.Has("übernimmt die gesicherten"), log.Text);

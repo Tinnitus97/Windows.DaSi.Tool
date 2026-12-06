@@ -113,6 +113,63 @@ public static class UserFonts
         }
     }
 
+    /// <summary>
+    /// The font families Microsoft Office installs for all users (the Western set of
+    /// Office 2010 up to Microsoft 365). Windows cannot tell them from fonts someone
+    /// installed - they do not belong to TrustedInstaller either. They come back with
+    /// Office; on a computer without Office they would only be clutter (one test PC
+    /// had 200 of them).
+    /// </summary>
+    private static readonly string[] OfficeFamilies =
+    {
+        "Agency FB", "Algerian", "Arial Narrow", "Arial Rounded MT Bold", "Baskerville Old Face", "Bauhaus 93", "Bell MT",
+        "Berlin Sans FB", "Berlin Sans FB Demi", "Bernard MT Condensed", "Blackadder ITC", "Bodoni MT", "Bodoni MT Black",
+        "Bodoni MT Condensed", "Bodoni MT Poster Compressed", "Book Antiqua", "Bookman Old Style", "Bookshelf Symbol 7",
+        "Bradley Hand ITC", "Britannic Bold", "Broadway", "Brush Script MT", "Californian FB", "Calisto MT", "Castellar",
+        "Centaur", "Century", "Century Gothic", "Century Schoolbook", "Chiller", "Colonna MT", "Cooper Black",
+        "Copperplate Gothic Bold", "Copperplate Gothic Light", "Curlz MT", "Edwardian Script ITC", "Elephant", "Engravers MT",
+        "Eras Bold ITC", "Eras Demi ITC", "Eras Light ITC", "Eras Medium ITC", "Felix Titling", "Footlight MT Light", "Forte",
+        "Franklin Gothic Book", "Franklin Gothic Demi", "Franklin Gothic Demi Cond", "Franklin Gothic Heavy",
+        "Franklin Gothic Medium Cond", "Freestyle Script", "French Script MT", "Garamond", "Gigi", "Gill Sans MT",
+        "Gill Sans MT Condensed", "Gill Sans MT Ext Condensed Bold", "Gill Sans Ultra Bold", "Gill Sans Ultra Bold Condensed",
+        "Gloucester MT Extra Condensed", "Goudy Old Style", "Goudy Stout", "Haettenschweiler", "Harlow Solid Italic",
+        "Harrington", "High Tower Text", "Imprint MT Shadow", "Informal Roman", "Jokerman", "Juice ITC", "Kristen ITC",
+        "Kunstler Script", "Lucida Bright", "Lucida Calligraphy", "Lucida Fax", "Lucida Handwriting", "Lucida Sans",
+        "Lucida Sans Typewriter", "Magneto", "Maiandra GD", "Matura MT Script Capitals", "Mistral", "Modern No. 20",
+        "Monotype Corsiva", "MS Outlook", "MS Reference Sans Serif", "MS Reference Specialty", "MT Extra", "Niagara Engraved",
+        "Niagara Solid", "OCR A Extended", "Old English Text MT", "Onyx", "Palace Script MT", "Papyrus", "Parchment", "Perpetua",
+        "Perpetua Titling MT", "Playbill", "Poor Richard", "Pristina", "Rage Italic", "Ravie", "Rockwell", "Rockwell Condensed",
+        "Rockwell Extra Bold", "Script MT Bold", "Showcard Gothic", "Snap ITC", "Stencil", "Tempus Sans ITC", "Tw Cen MT",
+        "Tw Cen MT Condensed", "Tw Cen MT Condensed Extra Bold", "Viner Hand ITC", "Vivaldi", "Vladimir Script", "Wide Latin",
+        "Wingdings 2", "Wingdings 3",
+    };
+
+    /// <summary>Words a font's name adds to its family for the style - in the German and the English Windows.</summary>
+    private static readonly HashSet<string> StyleWords = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "Fett", "Kursiv", "Standard", "Normal", "Halbfett", "Leicht", "Schmal", "Schräg",
+        "Bold", "Italic", "Regular", "Roman", "Demi", "Demibold", "Semibold", "Light", "Medium", "Heavy", "Black",
+        "Condensed", "Cond", "Compressed", "Extra", "Ext", "Ultra", "Oblique", "Book", "Poster",
+    };
+
+    /// <summary>
+    /// One of the fonts Microsoft Office installs? Its name is an Office family,
+    /// followed by nothing but style words: "Agency FB Fett", "Arial Narrow Bold
+    /// Italic" - but not a font of the user's own like "Garamond Premier Pro".
+    /// </summary>
+    public static bool IsOfficeFont(string registryName)
+    {
+        var name = DisplayName(registryName);
+        foreach (var family in OfficeFamilies)
+        {
+            if (name.Equals(family, StringComparison.OrdinalIgnoreCase)) return true;
+            if (name.StartsWith(family + " ", StringComparison.OrdinalIgnoreCase)
+                && name[(family.Length + 1)..].Split(' ', StringSplitOptions.RemoveEmptyEntries).All(StyleWords.Contains))
+                return true;
+        }
+        return false;
+    }
+
     /// <summary>"Roboto Regular (TrueType)" -> "Roboto Regular" - for the log.</summary>
     public static string DisplayName(string name)
     {

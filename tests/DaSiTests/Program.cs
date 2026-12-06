@@ -1779,6 +1779,15 @@ internal static partial class Program
             Check("font name for the log",
                 UserFonts.DisplayName("Roboto Regular (TrueType)") == "Roboto Regular" && UserFonts.DisplayName("Segoe UI Variable (OpenType)") == "Segoe UI Variable"
                 && UserFonts.DisplayName("Courier 10,12,15") == "Courier 10,12,15" && UserFonts.DisplayName("(TrueType)") == "(TrueType)");
+            Check("Office's fonts: family plus style words, in German and English",
+                UserFonts.IsOfficeFont("Agency FB (TrueType)") && UserFonts.IsOfficeFont("Agency FB Fett (TrueType)")
+                && UserFonts.IsOfficeFont("Arial Narrow Fett Kursiv (TrueType)") && UserFonts.IsOfficeFont("Berlin Sans FB Demi Fett (TrueType)")
+                && UserFonts.IsOfficeFont("Bodoni MT Poster Compressed (TrueType)") && UserFonts.IsOfficeFont("Century Gothic Bold Italic (TrueType)")
+                && UserFonts.IsOfficeFont("Lucida Sans Demibold Roman (TrueType)") && UserFonts.IsOfficeFont("Modern No. 20 (TrueType)"));
+            Check("not Office's: fonts of the user's own, even with an Office family at the start",
+                !UserFonts.IsOfficeFont("Roboto Regular (TrueType)") && !UserFonts.IsOfficeFont("Garamond Premier Pro (OpenType)")
+                && !UserFonts.IsOfficeFont("Century Expanded LT Std (OpenType)") && !UserFonts.IsOfficeFont("Arial (TrueType)")
+                && !UserFonts.IsOfficeFont("Lucida Sans Unicode (TrueType)") && !UserFonts.IsOfficeFont("Wingdings (TrueType)"));
             Check("font names for the log: at most n, then how many more",
                 UserFonts.Names(new[] { "A", "B", "C" }, 2, De) == "A, B und 1 weitere" && UserFonts.Names(new[] { "A", "B", "C" }, 2, En) == "A, B and 1 more"
                 && UserFonts.Names(new[] { "A" }, 2, De) == "A");
@@ -1822,7 +1831,9 @@ internal static partial class Program
             var desktopEntries = DesktopFiles.Entries(desktop);
             Check("desktop entries: files and folders, without desktop.ini", desktopEntries.SequenceEqual(new[] { "notiz.txt", "Ordner" }), string.Join(", ", desktopEntries));
             Check("desktop entries: no folder - none", DesktopFiles.Entries(Path.Combine(root, "desktopdateien", "fehlt")).Count == 0);
-            Check("desktop name for the log: without .lnk", DesktopFiles.DisplayName("Rechnung.pdf.lnk") == "Rechnung.pdf" && DesktopFiles.DisplayName("Notiz.txt") == "Notiz.txt");
+            Check("desktop name for the log: without .lnk and .url",
+                DesktopFiles.DisplayName("Rechnung.pdf.lnk") == "Rechnung.pdf" && DesktopFiles.DisplayName("Mini Metro.url") == "Mini Metro"
+                && DesktopFiles.DisplayName("Notiz.txt") == "Notiz.txt");
             Check("desktop files in the backup: Desktop-Symbole\\Desktop",
                 DesktopFiles.BackupFolder(Path.Combine(root, "B")) == Path.Combine(root, "B", "Desktop-Symbole", "Desktop"));
 

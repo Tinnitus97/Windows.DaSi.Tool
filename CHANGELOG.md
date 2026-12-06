@@ -31,7 +31,12 @@ die Versionierung folgt [Semantic Versioning](https://semver.org/lang/de/).
     später installierte Schriftart dem, der sie installiert hat – dem Benutzer oder
     dem Setup eines Programms. Sie liegen in `Design\Schriftarten` und werden für alle
     Benutzer installiert, sofort nutzbar. Eine schon vorhandene Schriftart bleibt
-    unangetastet, sie kann neuer sein als die gesicherte.
+    unangetastet, sie kann neuer sein als die gesicherte. Die Schriftarten von
+    **Microsoft Office** (Agency FB, Algerian, Bauhaus 93 … – auf einem Test-PC 200
+    Stück) sichert das Tool nicht: Sie kommen mit Office wieder, und Windows kann sie
+    sonst nicht von selbst installierten unterscheiden. Erkannt werden sie an Office'
+    Schriftfamilien samt Schnitt („Fett“, „Kursiv“, „Bold“ …); eine eigene Schrift mit
+    ähnlichem Namen wie „Garamond Premier Pro“ bleibt dabei.
   - `Design.json` bekommt dafür zwei neue Einträge (`TaskleisteAutomatischAusblenden`,
     `Schriftarten`); ältere Fassungen des Tools lesen die Datei weiterhin und lassen
     die neuen Einträge aus.
@@ -47,9 +52,11 @@ die Versionierung folgt [Semantic Versioning](https://semver.org/lang/de/).
   der Symbole nach der Wiederherstellung nicht funktionieren kann, weil die Daten aus dem
   Benutzerprofil fehlen, und nennt die Verknüpfungen auf Daten im Profil – nicht die auf
   Programme, auch nicht auf nur für den Benutzer installierte wie Discord oder Spotify.
+  Zeigt keine Verknüpfung auf Daten im Profil, ist das nur ein Hinweis, keine Warnung.
   Beim Wiederherstellen kommen fehlende Verknüpfungen vor dem Anordnen auf den Desktop,
-  vorhandene bleiben unangetastet; Verknüpfungen, deren Ziel fehlt, und Ordner oder
-  Dateien vom alten Desktop, die nicht in der Sicherung sind, werden genannt. Schon beim
+  vorhandene bleiben unangetastet. Verknüpfungen auf noch nicht installierte Programme
+  nennt ein Hinweis, Verknüpfungen auf fehlende Daten eine Warnung; Ordner oder Dateien
+  vom alten Desktop, die nicht in der Sicherung sind, werden eigens genannt. Schon beim
   Start fragt ein Fenster
   nach – wie beim Akkubetrieb: Was passiert, was danach nicht funktioniert, „Trotzdem
   fortfahren?“. Mit „Nein“ startet nichts, und das Protokoll sagt, was zu tun ist.

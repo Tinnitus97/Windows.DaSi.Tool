@@ -143,9 +143,9 @@ public static class DesktopFiles
         return (data, rest);
     }
 
-    /// <summary>"Rechnung.pdf.lnk" -> "Rechnung.pdf" - for the log.</summary>
+    /// <summary>"Rechnung.pdf.lnk" -> "Rechnung.pdf", "Mini Metro.url" -> "Mini Metro" - for the log.</summary>
     public static string DisplayName(string name)
-        => name.EndsWith(".lnk", StringComparison.OrdinalIgnoreCase) ? name[..^4] : name;
+        => IsShortcut(name) ? name[..^4] : name;
 
     /// <summary>
     /// Shortcuts to data in the profile - documents, pictures ... outside the
