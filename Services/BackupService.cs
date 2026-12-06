@@ -2767,7 +2767,9 @@ public sealed class BackupService
             try { if (Directory.Exists(target)) Directory.Delete(target, recursive: true); } catch { /* then it stays */ }
             return;
         }
-        var entries = DesktopFiles.Entries(desktop);
+        // The backup target may lie on the desktop itself - it must not go into the backup.
+        var entries = DesktopFiles.Entries(desktop)
+            .Where(n => !ProfileExcludes.SameFolder(Path.Combine(desktop, n), BackupPath)).ToList();
         if (entries.Count == 0) return;
 
         _log(coverage == DesktopFiles.Coverage.ProfileNotBackedUp
@@ -2778,6 +2780,8 @@ public sealed class BackupService
 
         // Mirrored: what was deleted from the desktop since an earlier backup into this folder goes too.
         var args = new List<string> { Quote(desktop), Quote(target), "/MIR", "/R:0", "/W:0", "/XJ", "/XF", "desktop.ini" };
+        // Otherwise the backup would copy itself into itself, again and again.
+        if (ProfileExcludes.IsInside(BackupPath, desktop)) { args.Add("/XD"); args.Add(Quote(BackupPath)); }
         if (_cancel.FastMode) args.AddRange(new[] { "/NP", "/NDL" });
         var code = await _runner.RunRobocopyAsync(string.Join(" ", args), _log, OnFilesProgress);
         if (_cancel.IsCancelled) return;

@@ -1836,6 +1836,71 @@ internal static partial class Program
                 brokenLinks.SequenceEqual(new[] { "Rechnung.pdf", "Firefox" }), string.Join(", ", brokenLinks));
         }
 
+        Console.WriteLine("\n== Compatible with 1.3.0 in both directions ==");
+        {
+            // Exactly as version 1.3.0 writes it (generated with its code, 2026-12-06).
+            const string designOf130 = """
+                {
+                  "Version": 2,
+                  "Rechner": "ALT-PC",
+                  "Erstellt": "2026-12-06T00:00:00",
+                  "Hintergrund": {
+                    "Art": "Volltonfarbe",
+                    "Farbe": "10 20 30",
+                    "Darstellung": null,
+                    "Kacheln": null,
+                    "Bild": null,
+                    "BildPfad": null,
+                    "Profil": null
+                  },
+                  "Werte": [
+                    {
+                      "Gruppe": "Farben",
+                      "Schluessel": "Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize",
+                      "Name": "AppsUseLightTheme",
+                      "Typ": "DWord",
+                      "Wert": "0"
+                    },
+                    {
+                      "Gruppe": "Taskleiste",
+                      "Schluessel": "Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Advanced",
+                      "Name": "TaskbarAl",
+                      "Typ": "DWord",
+                      "Wert": "0"
+                    }
+                  ]
+                }
+                """;
+            var old = Path.Combine(root, "kompatibel", "von-1.3.0");
+            Directory.CreateDirectory(Path.Combine(old, DesignSettings.FolderName));
+            File.WriteAllText(DesignSettings.FilePath(old), designOf130);
+            var read130 = DesignSettings.Load(old);
+            Check("a Design.json of 1.3.0 is read completely - without the new entries",
+                read130 is { Version: 2, Computer: "ALT-PC", Values.Count: 2, TaskbarAutoHide: null, Fonts: null }
+                && read130.Wallpaper?.Color == "10 20 30" && read130.Values[1].Name == "TaskbarAl" && read130.Values[1].Key.EndsWith(@"\Advanced"));
+            Check("a backup of 1.3.0: design can be restored", AppCatalog.ForRestore(BackupItem.Design, old) is null);
+
+            // The other way round: what this version writes keeps every name 1.3.0 reads.
+            var newer = Path.Combine(root, "kompatibel", "neu");
+            DesignSettings.Save(newer, new DesignBackup
+            {
+                Computer = "NEU-PC", Created = new DateTime(2026, 12, 6), Wallpaper = read130?.Wallpaper, Values = read130?.Values ?? new(),
+                TaskbarAutoHide = true, Fonts = new() { new FontEntry { Name = "A (TrueType)", File = "a.ttf" } },
+            });
+            var written = File.ReadAllText(DesignSettings.FilePath(newer));
+            var namesOf130 = new[] { "Version", "Rechner", "Erstellt", "Hintergrund", "Art", "Farbe", "Werte", "Gruppe", "Schluessel", "Name", "Typ", "Wert" };
+            var lost = namesOf130.Where(n => !written.Contains("\"" + n + "\":")).ToList();
+            Check("a new Design.json keeps every name 1.3.0 reads (only new entries added)", lost.Count == 0, string.Join(", ", lost));
+            Check("folder and file names of the backup unchanged since 1.3.0",
+                BackupFolders.Profile == "Benutzerprofil" && BackupFolders.Wifi == "WLAN-Profile" && BackupFolders.Printers == "Drucker"
+                && BackupFolders.PrinterExport == "Drucker.printerExport" && BackupFolders.LegacyWallpaper == "Hintergrundbild"
+                && BackupFolders.LegacyWallpaperPathFile == "Hintergrundbild-Pfad.txt" && BackupFolders.LegacyWallpaperProfileFile == "Hintergrundbild-Profil.txt"
+                && BackupFolders.BackupReportPrefix == "Sicherung-Protokoll_" && BackupFolders.RestoreReportPrefix == "Wiederherstellung-Protokoll_"
+                && DesignSettings.FolderName == "Design" && DesignSettings.FileName == "Design.json"
+                && DesktopIcons.FolderName == "Desktop-Symbole" && DesktopIcons.FileName == "Symbolpositionen.json"
+                && AppCatalog.Firefox.BackupFolder == "Firefox-Profil" && AppCatalog.Opera.BackupFolder == "Opera-Profil");
+        }
+
         Console.WriteLine("\n== German names only where they must be ==");
         {
             // The names in a backup stay German for good (BackupFolders). Used as a

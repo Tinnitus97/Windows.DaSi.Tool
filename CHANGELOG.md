@@ -46,7 +46,8 @@ die Versionierung folgt [Semantic Versioning](https://semver.org/lang/de/).
   Benutzerprofil fehlen, und nennt die Verknüpfungen, die ins Profil zeigen. Beim
   Wiederherstellen kommen fehlende Dateien vor dem Anordnen auf den Desktop, vorhandene
   bleiben unangetastet; Verknüpfungen, deren Ziel fehlt, werden genannt. Die
-  Speicherberechnung zählt den Desktop dann mit. Schon beim Start fragt ein Fenster
+  Speicherberechnung zählt den Desktop dann mit. Liegt das Backup-Ziel auf dem Desktop
+  selbst, bleibt es dabei außen vor. Schon beim Start fragt ein Fenster
   nach – wie beim Akkubetrieb: Was passiert, was danach nicht funktioniert, „Trotzdem
   fortfahren?“. Mit „Nein“ startet nichts, und das Protokoll sagt, was zu tun ist.
 
@@ -92,6 +93,12 @@ die Versionierung folgt [Semantic Versioning](https://semver.org/lang/de/).
   Dateiname auf, und nach Deutsch → Englisch → Deutsch steht jede Beschriftung wieder
   genau auf Deutsch da. Die Beschriftung „Log: an/aus“ wird jetzt immer in der aktuellen
   Sprache berechnet statt mit einem deutschen Startwert.
+- **Abwärtskompatibilität mit 1.3.0 geprüft und abgesichert.** Der Code von 1.3.0 liest
+  eine Sicherung dieser Version vollständig (Design, Desktop-Symbole, Profil, Erkennung
+  als Sicherung) und umgekehrt. Eine `Design.json`, wie 1.3.0 sie schreibt, liegt jetzt
+  als feste Vorlage in den Prüfungen; dazu prüfen sie, dass eine neue `Design.json` jeden
+  Schlüssel behält, den 1.3.0 liest, und dass sich kein Ordner- oder Dateiname der
+  Sicherung geändert hat.
 
 ---
 

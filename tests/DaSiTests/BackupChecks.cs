@@ -699,6 +699,25 @@ internal static partial class Program
         Check("with the profile: the desktop files are not copied, no warning",
             !log.Has("wird nicht gesichert") && !log.Has("vom Desktop gesichert") && !Directory.Exists(DesktopFiles.BackupFolder(withProfile.BackupPath)), log.Text);
 
+        // The backup target on the desktop itself: it must not copy itself into itself.
+        var onDesktop = new BackupService(new ProcessRunner(c), c, log.Write)
+        {
+            SourcePath = d.SourcePath, BackupPath = Path.Combine(realDesktop, "DaSiTest-Sicherung"),
+        };
+        try
+        {
+            log.Clear();
+            onDesktop.BackupDesktopIcons().Wait();
+            var copied = DesktopFiles.BackupFolder(onDesktop.BackupPath);
+            Check("backup target on the desktop: the desktop files without the backup itself",
+                File.Exists(Path.Combine(copied, "DaSi-Testnotiz.txt")) && !Directory.Exists(Path.Combine(copied, "DaSiTest-Sicherung"))
+                && !log.Has("Robocopy Fehlercode"), log.Text);
+        }
+        finally
+        {
+            try { Directory.Delete(onDesktop.BackupPath, recursive: true); } catch { /* the temp cleanup of the test computer */ }
+        }
+
         // On the "new" computer the note and the shortcut are missing - and the letter it points to.
         File.Delete(note);
         File.Delete(link);
