@@ -530,7 +530,7 @@ auf der Kommandozeile — steht in **[docs/RELEASING.md](docs/RELEASING.md)**.
 | | |
 | --- | --- |
 | **Sprache** | C# |
-| **UI-Framework** | [Avalonia](https://avaloniaui.net/) 12.1.6 |
+| **UI-Framework** | [Avalonia](https://avaloniaui.net/) 12.2.1 |
 | **Zielplattform** | .NET 10 (LTS), `win-x64`, self-contained, festgelegt in `global.json` |
 | **Dateioperationen** | Robocopy mit Spiegelung, Ausschlusslisten und Multithreading |
 | **Prozess-Handling** | Browser und Thunderbird werden vor dem Backup automatisch geschlossen, um Dateikonflikte zu vermeiden |

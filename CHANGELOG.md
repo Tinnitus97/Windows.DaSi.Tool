@@ -7,6 +7,20 @@ die Versionierung folgt [Semantic Versioning](https://semver.org/lang/de/).
 
 ---
 
+## [Unveröffentlicht]
+
+### Geändert
+
+- **Avalonia 12.2.1** (Beta 1: 12.2.0) für die Oberfläche und `Avalonia.Headless` in den
+  GUI-Prüfungen – der Pull Request von Dependabot (#24), in den Beta-Zweig übernommen.
+  Allein auf `main` war er rot: Er hob nur die Projektdatei des Programms an. Die neue
+  Codeprüfung von Avalonia 12.2 (AVA2003) meldete dort eine Typumwandlung ohne Prüfung in
+  den GUI-Prüfungen, `Avalonia.Headless` blieb auf 12.1.6, und der Abdeckungsbericht
+  scheiterte am erzeugten Code von 12.2. Alle drei Korrekturen stecken schon in diesem
+  Zweig.
+
+---
+
 ## [1.3.5-beta.1] - 2026-12-06
 
 ### Hinzugefügt
