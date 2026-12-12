@@ -65,6 +65,15 @@ public sealed class BackupService
     public bool BacksUpProfile { get; set; }
 
     /// <summary>
+    /// The design options of this run (<see cref="DesignOptions"/>) - chosen in
+    /// the UI like the folders under C:\. null: all of them, as before the
+    /// choice existed.
+    /// </summary>
+    public IReadOnlyCollection<DesignOption>? DesignChoice { get; set; }
+
+    private bool Takes(DesignOption o) => DesignOptions.Takes(DesignChoice, o);
+
+    /// <summary>
     /// Builds the list of folders excluded from the profile backup (fully
     /// qualified paths). Used by the backup itself and by the storage estimate,
     /// so both agree.
@@ -1630,11 +1639,16 @@ public sealed class BackupService
         var folder = Path.Combine(BackupPath, DesignSettings.FolderName);
         using var target = DesignKey(writable: false);
         if (target is null) return;
-        var wallpaper = await BackupWallpaper(folder, target);
+        if (DesignOptions.ChoiceLine(DesignChoice, DesignOptions.All, restore: false, Loc.Tr) is { } chosen) _log(chosen);
+        // Only what was chosen. What is left out is not in the backup either -
+        // not even from an earlier backup into the same folder.
+        var wallpaper = Takes(DesignOption.Wallpaper) ? await BackupWallpaper(folder, target) : null;
         if (_cancel.IsCancelled) return;
-        var values = ReadDesignSettings(target);
-        var autoHide = ReadTaskbarAutoHide(target);
-        var fonts = BackupFonts(folder, target);
+        var values = DesignOptions.TakesValues(DesignChoice) ? ReadDesignSettings(target) : new List<DesignEntry>();
+        var autoHide = Takes(DesignOption.Taskbar) ? ReadTaskbarAutoHide(target) : null;
+        List<FontEntry>? fonts = null;
+        if (Takes(DesignOption.Fonts)) fonts = BackupFonts(folder, target);
+        else RemoveFontFolder(folder);
         if (wallpaper is null && (values is null || values.Count == 0) && fonts is null) return;
         try
         {
@@ -1654,6 +1668,17 @@ public sealed class BackupService
             _log(Loc.Tr($"[FEHLER] {DesignSettings.FileName} konnte nicht geschrieben werden: {ex.Message}",
                         $"[ERROR] {DesignSettings.FileName} could not be written: {ex.Message}"));
         }
+    }
+
+    /// <summary>Fonts not chosen: none from an earlier backup into this folder may stay.</summary>
+    private static void RemoveFontFolder(string folder)
+    {
+        try
+        {
+            var fontFolder = Path.Combine(folder, UserFonts.FolderName);
+            if (Directory.Exists(fontFolder)) Directory.Delete(fontFolder, recursive: true);
+        }
+        catch { /* then it stays - only what Design.json names is read */ }
     }
 
     /// <summary>"Hide the taskbar automatically" - null if it cannot be read.</summary>
@@ -1766,18 +1791,21 @@ public sealed class BackupService
         using var target = DesignKey(writable: true);
         if (target is null) return;
         if (_cancel.IsCancelled) return;
+        var held = DesignOptions.InBackup(BackupPath, Loc.Tr).Where(e => e.Available).Select(e => e.Option);
+        if (DesignOptions.ChoiceLine(DesignChoice, held, restore: true, Loc.Tr) is { } chosen) _log(chosen);
+        var withWallpaper = Takes(DesignOption.Wallpaper);
 
         // If a policy dictates the wallpaper, the policy wins - say so up front.
-        if (OperatingSystem.IsWindows())
+        if (OperatingSystem.IsWindows() && withWallpaper)
             foreach (var e in UserWallpaper.Influences(target.Root, withChange: false, Loc.Tr))
                 _log(Loc.Tr("[WARNUNG] ", "[WARNING] ") + e + ".");
 
         // 1. Prepare the wallpaper: a color or an image (copied into the profile) -
         //    from Design.json or from a backup in the old format
         //    (folder "Hintergrundbild", up to version 1.2.6).
-        var h = design?.Wallpaper;
+        var h = withWallpaper ? design?.Wallpaper : null;
         string? saved = h?.Image is null ? null : Path.Combine(BackupPath, DesignSettings.FolderName, h.Image);
-        if (h is null && AppCatalog.HasWallpaper(BackupPath))
+        if (h is null && withWallpaper && AppCatalog.HasWallpaper(BackupPath))
             (h, saved) = await ReadLegacyBackup();
         (byte R, byte G, byte B)? color = Wallpaper.IsSolidColor(h) ? Wallpaper.ReadColor(h!.Color) : null;
         string? image = null;
@@ -1793,7 +1821,7 @@ public sealed class BackupService
                 image = await ProvideWallpaperImage(saved, h.ImagePath, h.Profile);
             }
         }
-        var values = design?.Values ?? new List<DesignEntry>();
+        var values = DesignOptions.Keep(design?.Values ?? new List<DesignEntry>(), DesignChoice);
 
         // 2. Let Windows apply the theme itself - like double-clicking a .theme
         //    file. Otherwise the theme service writes its old theme back when
@@ -1806,11 +1834,12 @@ public sealed class BackupService
         //    already set before, Windows would see no change while applying and
         //    would not notify the taskbar and windows (found in CLInstall).
         //    Taskbar and Start are not part of the theme file.
-        if (values.Count > 0) ApplyDesignSettings(design!, target);
-        else _log(Loc.Tr("[INFO] Die Sicherung enthält keine Design-Einstellungen (ältere Fassung des Tools) - nur der Hintergrund wird wiederhergestellt.",
-                         "[INFO] The backup contains no design settings (older version of the tool) - only the wallpaper is restored."));
-        if (design?.TaskbarAutoHide is bool autoHide) ApplyTaskbarAutoHide(autoHide, target);
-        if (design?.Fonts is { Count: > 0 } fonts) RestoreFonts(fonts);
+        if (values.Count > 0) ApplyDesignSettings(values, target);
+        else if ((design?.Values.Count ?? 0) == 0 && DesignOptions.TakesValues(DesignChoice))
+            _log(Loc.Tr("[INFO] Die Sicherung enthält keine Design-Einstellungen (ältere Fassung des Tools) - nur der Hintergrund wird wiederhergestellt.",
+                        "[INFO] The backup contains no design settings (older version of the tool) - only the wallpaper is restored."));
+        if (Takes(DesignOption.Taskbar) && design?.TaskbarAutoHide is bool autoHide) ApplyTaskbarAutoHide(autoHide, target);
+        if (Takes(DesignOption.Fonts) && design?.Fonts is { Count: > 0 } fonts) RestoreFonts(fonts);
         if (_cancel.IsCancelled) return;
 
         // 4. The wallpaper - a solid color only here: the theme registers it, but
@@ -1826,7 +1855,7 @@ public sealed class BackupService
             SetImageDirectly(target, image, h);
             placed = true;
         }
-        else if (h is null && !AppCatalog.HasWallpaper(BackupPath))
+        else if (h is null && withWallpaper && !AppCatalog.HasWallpaper(BackupPath))
         {
             _log(Loc.Tr("[INFO] Die Sicherung enthält keinen Hintergrund.", "[INFO] The backup contains no wallpaper."));
         }
@@ -2031,7 +2060,7 @@ public sealed class BackupService
     {
         try
         {
-            var values = DesignSettings.ReadAll((s, n) => DesignRegistry.Read(target.Root, s, n));
+            var values = DesignOptions.Keep(DesignSettings.ReadAll((s, n) => DesignRegistry.Read(target.Root, s, n)), DesignChoice);
             if (values.Count == 0)
             {
                 _log(Loc.Tr("[WARNUNG] Es wurden keine Design-Einstellungen gefunden.", "[WARNING] No design settings were found."));
@@ -2050,14 +2079,14 @@ public sealed class BackupService
         }
     }
 
-    private void ApplyDesignSettings(DesignBackup backup, DesignTarget target)
+    private void ApplyDesignSettings(List<DesignEntry> values, DesignTarget target)
     {
         try
         {
             // Write and notify Windows. Windows loads the mouse pointers from the
             // PROCESS's registry - if the tool runs under another account, they only
             // take effect at the next sign-in.
-            var outcome = DesignRegistry.Apply(target.Root, backup.Values, target.IsOwnUser);
+            var outcome = DesignRegistry.Apply(target.Root, values, target.IsOwnUser);
             var (placed, withoutFile, notWritable) = (outcome.Applied, outcome.MissingFile, outcome.NotWritable);
             bool cursor = outcome.CursorsApplied;
             // Light/dark, accent color and pointers also go into the theme file -
@@ -2498,10 +2527,10 @@ public sealed class BackupService
         if (notApplied.Count > 0)
         {
             _log(Loc.Tr($"[FEHLER] Windows übernimmt die gesicherten Taskleisten-Symbole nicht: {Taskbar.Names(notApplied)}. "
-                        + "Die Verknüpfungen liegen im Ordner \"User Pinned\\TaskBar\" des Profils. Abhilfe: abmelden, wieder anmelden und \"Design & Desktop wiederherstellen\" (Desktop-Symbole + Taskleiste) erneut ausführen - "
+                        + "Die Verknüpfungen liegen im Ordner \"User Pinned\\TaskBar\" des Profils. Abhilfe: abmelden, wieder anmelden und \"Design & Desktop wiederherstellen\" mit \"Angeheftete Programme\" erneut ausführen - "
                         + "oder die Programme von Hand anheften.",
                         $"[ERROR] Windows does not take over the saved taskbar icons: {Taskbar.Names(notApplied)}. "
-                        + "The shortcuts are in the profile's \"User Pinned\\TaskBar\" folder. Remedy: sign out, sign in again and run \"Restore design & desktop\" (desktop icons + taskbar) again - "
+                        + "The shortcuts are in the profile's \"User Pinned\\TaskBar\" folder. Remedy: sign out, sign in again and run \"Restore design & desktop\" with \"Pinned programs\" again - "
                         + "or pin the programs by hand."));
             return true;
         }
@@ -2619,9 +2648,9 @@ public sealed class BackupService
                         + "Windows mostly replaced them with an app (the Snipping Tool e.g. with the app of the same name) - find the app in the Start menu and right-click > \"Pin to taskbar\"."));
         if (missing.Count > 0)
             _log(Loc.Tr($"[WARNUNG] Taskleiste: Diese angehefteten Programme gibt es auf diesem PC (noch) nicht: {string.Join(", ", missing)}. "
-                        + "Nach ihrer Installation \"Design & Desktop wiederherstellen\" (Desktop-Symbole + Taskleiste) erneut ausführen.",
+                        + "Nach ihrer Installation \"Design & Desktop wiederherstellen\" mit \"Angeheftete Programme\" erneut ausführen.",
                         $"[WARNING] Taskbar: these pinned programs do not exist on this PC (yet): {string.Join(", ", missing)}. "
-                        + "After installing them, run \"Restore design & desktop\" (desktop icons + taskbar) again."));
+                        + "After installing them, run \"Restore design & desktop\" with \"Pinned programs\" again."));
         return missingFiles;
     }
 
@@ -2720,17 +2749,23 @@ public sealed class BackupService
     }
 
     /// <summary>
-    /// "Icons + taskbar": remembers which desktop icon sits where and backs up
-    /// the icons pinned to the taskbar.
+    /// Desktop icons and pinned programs - as far as chosen (<see cref="DesignChoice"/>):
+    /// remembers which desktop icon sits where and backs up the icons pinned to
+    /// the taskbar.
     /// </summary>
     public async Task BackupDesktopIcons()
     {
-        if (!DesktopBelongsToProfile("Keine Symbolpositionen gesichert", "No icon positions backed up")) return;
-        await BackupIconPositions();
-        if (_cancel.IsCancelled) return;
-        BackupDesktopFiles();
-        if (_cancel.IsCancelled) return;
-        BackupTaskbar();
+        bool icons = Takes(DesignOption.Icons), pins = Takes(DesignOption.Pins);
+        if (!DesktopBelongsToProfile(icons ? "Keine Symbolpositionen gesichert" : "Taskleiste nicht gesichert",
+                                     icons ? "No icon positions backed up" : "Taskbar not backed up")) return;
+        if (icons)
+        {
+            await BackupIconPositions();
+            if (_cancel.IsCancelled) return;
+            BackupDesktopFiles();
+            if (_cancel.IsCancelled) return;
+        }
+        if (pins) BackupTaskbar();
     }
 
     /// <summary>
@@ -3006,21 +3041,27 @@ public sealed class BackupService
     /// </summary>
     public async Task RestoreDesktopIcons()
     {
+        // As far as chosen: the icons (positions, shortcuts) and the pinned programs.
+        bool icons = Takes(DesignOption.Icons), pins = Takes(DesignOption.Pins);
         var file = DesktopIcons.FilePath(BackupPath);
-        var layout = DesktopIcons.Load(file);
-        var taskbar = Taskbar.Load(BackupPath);
-        if (layout is null && taskbar is null && !Directory.Exists(DesktopFiles.BackupFolder(BackupPath)))
+        var layout = icons ? DesktopIcons.Load(file) : null;
+        var taskbar = pins ? Taskbar.Load(BackupPath) : null;
+        if (layout is null && taskbar is null && !(icons && Directory.Exists(DesktopFiles.BackupFolder(BackupPath))))
         {
             _log(Loc.Tr($"[FEHLER] In der Sicherung liegen weder Symbolpositionen noch Taskleisten-Symbole: {file}",
                         $"[ERROR] The backup contains neither icon positions nor taskbar icons: {file}"));
             return;
         }
-        if (!DesktopBelongsToProfile("Symbolpositionen nicht gesetzt", "Icon positions not applied")) return;
+        if (!DesktopBelongsToProfile(icons ? "Symbolpositionen nicht gesetzt" : "Taskleiste nicht wiederhergestellt",
+                                     icons ? "Icon positions not applied" : "Taskbar not restored")) return;
 
         // The desktop files first (backed up without the profile) - the icons need to exist before they are put in place.
-        RestoreDesktopFiles(layout?.Computer);
-        if (_cancel.IsCancelled) return;
-        CleanDesktopShortcuts(layout?.Computer);
+        if (icons)
+        {
+            RestoreDesktopFiles(layout?.Computer);
+            if (_cancel.IsCancelled) return;
+            CleanDesktopShortcuts(layout?.Computer);
+        }
 
         // The taskbar first: Explorer restarts for it - only then the desktop
         // icons go to their places, otherwise the restart might rearrange them.
@@ -3042,6 +3083,7 @@ public sealed class BackupService
             using var target = new DesignTarget(w, e, !e || UserWallpaper.IsProcessUser(signedIn?.Sid), signedIn?.Name);
             await VerifyWallpaper(target, wpBefore, Loc.Tr("Hintergrund nach dem Explorer-Neustart", "Background after the Explorer restart"));
         }
+        if (!icons) return;
         if (layout is null)
         {
             _log(Loc.Tr("[INFO] Die Sicherung enthält keine Positionen von Desktop-Symbolen.", "[INFO] The backup contains no desktop icon positions."));
@@ -3117,10 +3159,10 @@ public sealed class BackupService
             if (foreign.Count > 0)
                 _log(Loc.Tr($"[WARNUNG] {foreign.Count} von {result.Total} Symbolen fehlen hier und stammen nicht aus dem Benutzerprofil: {Names(foreign)}. "
                             + "Solche Verknüpfungen liegen meist auf dem öffentlichen Desktop (für alle Benutzer) und erscheinen, sobald ihr Programm installiert ist. "
-                            + "Danach \"Design & Desktop wiederherstellen\" (Desktop-Symbole + Taskleiste) noch einmal ausführen, dann kommen auch sie an ihre Stelle.",
+                            + "Danach \"Design & Desktop wiederherstellen\" mit \"Desktop-Symbole\" noch einmal ausführen, dann kommen auch sie an ihre Stelle.",
                             $"[WARNING] {foreign.Count} of {result.Total} icons are missing here and do not come from the user profile: {Names(foreign)}. "
                             + "Such shortcuts usually live on the public desktop (for all users) and appear once their program is installed. "
-                            + "Then run \"Restore design & desktop\" (desktop icons + taskbar) again to put them in place as well."));
+                            + "Then run \"Restore design & desktop\" with \"Desktop icons\" again to put them in place as well."));
         }
         _log(result.Placed > 0
             ? Loc.Tr($"[ERFOLG] {result.Placed} von {result.Total} Desktop-Symbolen an ihre gesicherte Stelle gesetzt.",

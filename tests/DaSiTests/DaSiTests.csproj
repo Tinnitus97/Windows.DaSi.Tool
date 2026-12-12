@@ -71,6 +71,7 @@
     <Compile Include="../../Services/DesktopFiles.cs" />
     <Compile Include="../../Services/BackupFolders.cs" />
     <Compile Include="../../Services/ShortcutFile.cs" />
+    <Compile Include="../../Services/DesignOptions.cs" />
     <Compile Include="../../Services/Taskbar.cs" />
     <Compile Include="../../Services/Shortcut.cs" />
     <Compile Include="../../Services/TaskbarView.cs" />

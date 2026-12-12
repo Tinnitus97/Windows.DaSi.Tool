@@ -39,7 +39,7 @@ Auch die Desktop-Symbole kommen wieder an ihre Stelle.
 | **Drucker** | Warteschlangen, Treiber, Ports und Einstellungen über PrintBRM in einer Datei |
 | **Ordner unter C:\\** | Eigene Ordner direkt auf dem Systemlaufwerk (etwa `C:\Daten`, `C:\Scans`), beim Anhaken der Kachel aus einer Liste vorgemerkt – die Ordner von Windows (Windows, Programme, Benutzer …) sind darin ausgeblendet |
 | **Design & Desktop** – Design | Der **Hintergrund**: das Bild samt Darstellung (*Füllen*, *Anpassen* …), an derselben Stelle im gewählten Profil, auch wenn der Benutzer dort anders heißt – oder eine **Volltonfarbe**. Dazu die **Design-Einstellungen** von Windows: *Hell/Dunkel* für Windows und Apps, *Akzentfarbe* (auch „automatisch“ und auf Start, Taskleiste und Titelleisten), *Transparenz*, *Mauszeiger* (Schema und Größe), *Taskleiste* (Ausrichtung, Suche, Taskansicht, Gruppieren, Copilot, Infobereich, Sekunden in der Uhr, „Task beenden“, automatisch ausblenden), *Start* und die *Ordneroptionen* des Explorers (Dateiendungen, versteckte und geschützte Dateien, Explorer öffnen mit, Navigationsbereich, Kontrollkästchen, Schnellzugriff, Statusleiste, Vorschau …; nicht die Ansicht einzelner Ordner). Außerdem **selbst installierte Schriftarten** – die „nur für mich“ installierten und die für alle Benutzer, die nicht von Windows stammen (Windows-eigene Dateien gehören TrustedInstaller) – ohne die von Microsoft Office, die mit Office wiederkommen; zurück kommen sie für alle Benutzer, schon vorhandene bleiben unangetastet. Gelesen und gesetzt wird beim angemeldeten Benutzer, auch wenn das Tool per Admin-Abfrage unter einem anderen Konto läuft, damit der Hintergrund nach einem Neustart bleibt; Hell/Dunkel gilt sofort, die Akzentfarbe auf Titelleisten teils erst nach dem nächsten Anmelden. Alles liegt im Ordner `Design` der Sicherung (`Design.json`, bei einem Bild die Datei daneben, die Schriftarten in `Design\Schriftarten`) |
-| **Design & Desktop** – Symbole, Screenshot | Die Positionen der Desktop-Symbole (wie DesktopOK, beim Wiederherstellen automatisch zurückgesetzt) samt der an die Taskleiste angehefteten Symbole und auf Wunsch ein Foto des Desktops, ein Bild pro Monitor |
+| **Design & Desktop** – Desktop | Die Positionen der Desktop-Symbole (wie DesktopOK, beim Wiederherstellen automatisch zurückgesetzt), die an die Taskleiste angehefteten Programme und auf Wunsch ein Foto des Desktops, ein Bild pro Monitor. Jeder Teil von *Design & Desktop* ist einzeln wählbar – beim Anhaken erscheint die Liste, wie bei *Ordner unter C:\* |
 
 > **WLAN-Schlüssel liegen im Klartext in der Sicherung.** Damit sie auf einem anderen
 > Rechner funktionieren, exportiert das Tool sie mit `key=clear` — verschlüsselt wären
@@ -56,7 +56,9 @@ Sichern und Wiederherstellen teilen sich eine Ansicht. Der Umschalter oben wechs
 die Richtung, die Beschriftungen passen sich automatisch an — aus *Programme
 exportieren* wird *Programme installieren*, aus *Design & Desktop sichern* wird
 *Design & Desktop wiederherstellen*. Die Auswahl bleibt beim Umschalten erhalten, soweit
-die neue Richtung sie zulässt (siehe nächster Abschnitt).
+die neue Richtung sie zulässt (siehe nächster Abschnitt). Nur was in einer Liste
+vorgemerkt wurde – *Ordner unter C:\* und *Design & Desktop* –, gilt allein für die
+Richtung, in der es gewählt wurde.
 
 <div align="center">
 <img src="docs/images/mode-switch.png" alt="Die Auswahl im Modus Sichern und im Modus Wiederherstellen, nicht verfügbare Punkte ausgegraut" width="640">
@@ -73,10 +75,9 @@ Punkte, die nichts zu tun hätten, sind **ausgegraut** und lassen sich nicht ank
 - **Wiederherstellen:** Jeder Punkt ist gesperrt, den die gewählte Sicherung nicht
   enthält. Unten im Bild: Gesichert wurden Profil samt AppData, Firefox, Edge,
   Opera, die Programmliste und die Symbolpositionen des Desktops. Alles andere ist
-  grau, auch *Ordner unter C:\* sowie *Design & Schriften* und *Desktop-Foto* in der Kachel
-  *Design & Desktop* – dort bleibt nur *Desktop-Symbole + Taskleiste* angehakt. Die oben
-  vorgemerkten Ordner unter `C:\` gelten nur fürs Sichern und sind beim Umschalten
-  verworfen. *WLAN-Profile* sind nur frei, wenn die
+  grau, auch *Ordner unter C:\*. In der Liste von *Design & Desktop* lässt sich nur
+  *Desktop-Symbole* wählen, alles andere steht dort mit „nicht in der Sicherung“. Die oben vorgemerkten Ordner unter `C:\` gelten nur fürs
+  Sichern und sind beim Umschalten verworfen. *WLAN-Profile* sind nur frei, wenn die
   Sicherung welche enthält und dieser PC einen WLAN-Adapter hat, in den sie sich
   einspielen lassen.
 
@@ -223,16 +224,25 @@ verworfen.
 
 Nach einer Neuinstallation ist der Desktop leer, und kaum jemand weiß noch, wo seine
 Verknüpfungen lagen. Die Kachel **Design & Desktop** fasst alles zusammen, was zum
-Aussehen des Arbeitsplatzes gehört. Rechts in der Kachel wählt man die Teile:
-**Design & Schriften** (siehe oben), **Desktop-Symbole + Taskleiste** und **Desktop-Foto**.
-Beim Sichern sind Design und Symbole vorgewählt, das Foto nimmt man bei Bedarf dazu – auch
-zusammen mit den Symbolen. Wer nur einen Teil anhakt, etwa *Desktop-Foto*, bekommt die
-Kachel automatisch mit dazu. Beim Wiederherstellen ist vorgewählt, was in der Sicherung
-liegt; das Foto nur, wenn es keine Symbolpositionen gibt (dann ordnet man nach ihm).
+Aussehen des Arbeitsplatzes gehört – und jeder Teil davon ist einzeln wählbar, so wie bei
+*Ordner unter C:\*: Beim Anhaken erscheint eine Liste mit elf Punkten – **Hintergrund**,
+**Farben**, **Akzentfarbe**, **Mauszeiger**, **Taskleiste**, **Start**, **Ordneroptionen**,
+**Schriftarten** (siehe oben), **Desktop-Symbole**, **Angeheftete Programme** und
+**Desktop-Foto**. Rechts neben jedem Punkt steht beim Sichern, was dazugehört, beim
+Wiederherstellen, was die Sicherung davon enthält (etwa „dunkel“, „#0063B1“, „2
+Schriftarten“). „Übernehmen“ merkt die Auswahl nur vor; los geht es mit *Ausgewählte
+Aktionen starten*. Der Knopf in der Kachel zeigt, wie viele Punkte vorgemerkt sind
+(„10 Optionen …“), und öffnet die Liste wieder. Beim Sichern ist alles außer dem Foto
+vorgewählt; was nicht gewählt ist, kommt auch nicht in die Sicherung. Beim
+Wiederherstellen ist vorgewählt, was in der Sicherung liegt – das Foto nur, wenn es
+weder Symbolpositionen noch angeheftete Programme gibt (dann ordnet man nach ihm). Bis
+1.3.5 Beta 1 hatte die Kachel dafür drei eigene Haken (*Design & Schriften*,
+*Desktop-Symbole + Taskleiste*, *Desktop-Foto*).
 
-**Desktop-Symbole + Taskleiste** (wie *DesktopOK*): Das Tool merkt sich, welches Symbol wo
-liegt, und setzt beim Wiederherstellen jedes wieder an seine Stelle — automatisch. Dazu
-sichert es die **an die Taskleiste angehefteten Symbole** und heftet sie wieder an.
+**Desktop-Symbole** (wie *DesktopOK*): Das Tool merkt sich, welches Symbol wo liegt, und
+setzt beim Wiederherstellen jedes wieder an seine Stelle — automatisch.
+**Angeheftete Programme**: Das Tool sichert die **an die Taskleiste angehefteten
+Symbole** samt Reihenfolge und heftet sie wieder an (der Explorer startet dafür kurz neu).
 
 - **Ohne Benutzerprofil:** Die Symbole selbst sind Dateien und Verknüpfungen im
   Desktop-Ordner des Profils und kommen normalerweise mit dem Profil zurück. Wird das
@@ -310,7 +320,7 @@ denen unter *Einstellungen → Anzeige → Identifizieren* überein. Beim
 Nachsehen und Anordnen von Hand.
 
 Beim Wiederherstellen ist nur wählbar, was in der Sicherung liegt: Enthält sie nur
-Symbole und Taskleiste, ist *Desktop-Foto* ausgegraut und umgekehrt. Sicherungen
+Symbole und Taskleiste, lässt sich *Desktop-Foto* in der Liste nicht wählen und umgekehrt. Sicherungen
 früherer Versionen (getrennte Kacheln *Design* und *Desktop-Layout*) lassen sich
 unverändert wiederherstellen – die Ordner in der Sicherung sind dieselben.
 

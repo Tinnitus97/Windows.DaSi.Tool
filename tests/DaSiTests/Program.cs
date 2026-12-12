@@ -1769,6 +1769,96 @@ internal static partial class Program
             Check("fonts alone are a design backup", DesignSettings.Exists(fontsOnly));
         }
 
+        Console.WriteLine("\n== Design & Desktop: each part on its own ==");
+        {
+            var all = Enum.GetValues<DesignOption>();
+            Check("eleven parts: eight of the design, three of the desktop", all.Length == 11 && DesignOptions.All.Count == 8
+                && DesignOptions.All.All(DesignOptions.IsDesign) && !DesignOptions.IsDesign(DesignOption.Icons)
+                && !DesignOptions.IsDesign(DesignOption.Pins) && !DesignOptions.IsDesign(DesignOption.Screenshot));
+            Check("every part has a name, a short and a long text - in both languages",
+                all.All(o => DesignOptions.Label(o, De).Length > 0 && DesignOptions.Label(o, En).Length > 0 && DesignOptions.Label(o, De) != DesignOptions.Label(o, En) | o == DesignOption.Start
+                             && DesignOptions.Contents(o, De).Length > 0 && DesignOptions.Contents(o, De) != DesignOptions.Contents(o, En)
+                             && DesignOptions.Tip(o, De).Length > 20 && DesignOptions.Tip(o, De) != DesignOptions.Tip(o, En)));
+            Check("names in the list: the parts of the three former boxes",
+                string.Join(", ", all.Select(o => DesignOptions.Label(o, De)))
+                == "Hintergrund, Farben, Akzentfarbe, Mauszeiger, Taskleiste, Start, Ordneroptionen, Schriftarten, Desktop-Symbole, Angeheftete Programme, Desktop-Foto",
+                string.Join(", ", all.Select(o => DesignOptions.Label(o, De))));
+            Check("a group of registry values for each design part but wallpaper and fonts",
+                DesignOptions.GroupOf(DesignOption.Colors) == DesignGroups.Colors && DesignOptions.GroupOf(DesignOption.Accent) == DesignGroups.Accent
+                && DesignOptions.GroupOf(DesignOption.Pointer) == DesignGroups.Pointer && DesignOptions.GroupOf(DesignOption.Taskbar) == DesignGroups.Taskbar
+                && DesignOptions.GroupOf(DesignOption.Start) == DesignGroups.Start && DesignOptions.GroupOf(DesignOption.FolderOptions) == DesignGroups.FolderOptions
+                && DesignOptions.GroupOf(DesignOption.Wallpaper) is null && DesignOptions.GroupOf(DesignOption.Fonts) is null && DesignOptions.GroupOf(DesignOption.Icons) is null);
+
+            var forBackup = DesignOptions.ForBackup(De).Concat(DesignOptions.DesktopEntries(false, false, false, false, De)).ToList();
+            Check("backup: all eleven available, with what belongs to them", forBackup.Count == 11 && forBackup.All(e => e.Available)
+                && forBackup[0].Detail == "Bild oder Volltonfarbe" && forBackup[9].Detail == "Taskleiste, mit Reihenfolge", string.Join(" | ", forBackup.Select(e => e.Detail)));
+
+            // Restore: what the backup holds.
+            var held = Path.Combine(root, "auswahl", "sicherung");
+            var adv = @"Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced";
+            DesignSettings.Save(held, new DesignBackup
+            {
+                Wallpaper = new WallpaperSetting { Kind = WallpaperSetting.KindSolidColor, Color = "0 99 177" },
+                Values = new()
+                {
+                    new DesignEntry { Group = DesignGroups.Accent, Key = @"Software\Microsoft\Windows\DWM", Name = "AccentColor", Kind = "DWord", Value = "4289815296" },
+                    new DesignEntry { Group = DesignGroups.Start, Key = adv, Name = "Start_Layout", Kind = "DWord", Value = "1" },
+                    new DesignEntry { Group = DesignGroups.FolderOptions, Key = adv, Name = "HideFileExt", Kind = "DWord", Value = "0" },
+                    new DesignEntry { Group = DesignGroups.FolderOptions, Key = adv, Name = "ShowStatusBar", Kind = "DWord", Value = "1" },
+                },
+                TaskbarAutoHide = true,
+                Fonts = new() { new FontEntry { Name = "A (TrueType)", File = "a.ttf" }, new FontEntry { Name = "B (TrueType)", File = "b.ttf" } },
+            });
+            var inBackup = DesignOptions.InBackup(held, De);
+            string Detail(DesignOption o) => inBackup.First(e => e.Option == o).Detail;
+            Check("restore: what the backup holds, without repeating the name",
+                Detail(DesignOption.Wallpaper) == "Volltonfarbe #0063B1" && Detail(DesignOption.Accent) == "#0063B1" && Detail(DesignOption.Start) == "1 Wert"
+                && Detail(DesignOption.FolderOptions) == "Dateiendungen sichtbar" && Detail(DesignOption.Taskbar) == "automatisch ausblenden"
+                && Detail(DesignOption.Fonts) == "2 Schriftarten", string.Join(" | ", inBackup.Select(e => e.Detail)));
+            Check("restore: what is missing is not available and says so",
+                !inBackup.First(e => e.Option == DesignOption.Colors).Available && Detail(DesignOption.Pointer) == "nicht in der Sicherung"
+                && inBackup.Count(e => e.Available) == 6);
+            var noAutoHide = new DesignBackup { TaskbarAutoHide = false, Fonts = new() { new FontEntry { Name = "A", File = "a" } },
+                                                Wallpaper = new WallpaperSetting { Kind = WallpaperSetting.KindImage, Image = "Berge.jpg", ImagePath = @"C:\Users\A\Pictures\Berge.jpg" },
+                                                Values = new() { new DesignEntry { Group = DesignGroups.Start, Key = adv, Name = "Start_Layout", Kind = "DWord", Value = "1" },
+                                                                 new DesignEntry { Group = DesignGroups.Start, Key = adv, Name = "Start_TrackDocs", Kind = "DWord", Value = "1" } } };
+            Check("restore: details in English, an image by its name, a taskbar that is always visible",
+                DesignOptions.Held(DesignOption.Taskbar, noAutoHide, false, En) == "always visible" && DesignOptions.Held(DesignOption.Fonts, noAutoHide, false, De) == "1 Schriftart"
+                && DesignOptions.Held(DesignOption.Wallpaper, noAutoHide, false, En) == "image Berge.jpg" && DesignOptions.Held(DesignOption.Start, noAutoHide, false, En) == "2 values"
+                && DesignOptions.Held(DesignOption.Wallpaper, null, true, De) == "Bild (ältere Sicherung)" && DesignOptions.Held(DesignOption.Wallpaper, null, false, De) is null
+                && DesignOptions.Held(DesignOption.Wallpaper, new DesignBackup { Wallpaper = new WallpaperSetting { Kind = WallpaperSetting.KindSolidColor, Color = "kaputt" } }, false, De) == "Bild"
+                && DesignOptions.Held(DesignOption.Wallpaper, new DesignBackup { Wallpaper = new WallpaperSetting() }, false, En) == "image");
+            var desktopRestore = DesignOptions.DesktopEntries(true, true, false, true, En);
+            Check("restore: the desktop parts as far as in the backup", desktopRestore.Select(e => (e.Option, e.Available, e.Detail)).SequenceEqual(new[]
+                { (DesignOption.Icons, true, "icon positions"), (DesignOption.Pins, false, "not in the backup"), (DesignOption.Screenshot, true, "open the picture") }),
+                string.Join(" | ", desktopRestore.Select(e => e.Detail)));
+
+            // Only the chosen ones.
+            var values = new List<DesignEntry>
+            {
+                new() { Group = DesignGroups.Colors, Name = "a" }, new() { Group = DesignGroups.Taskbar, Name = "b" }, new() { Group = "Neu", Name = "c" },
+            };
+            var colors = new[] { DesignOption.Colors, DesignOption.Icons };
+            Check("no choice: everything, also a group of a newer version", DesignOptions.Keep(values, null).Count == 3
+                && DesignOptions.Takes(null, DesignOption.Fonts) && DesignOptions.TakesValues(null));
+            Check("a choice: only its groups - an unknown one does not slip past it",
+                DesignOptions.Keep(values, colors).Select(v => v.Name).SequenceEqual(new[] { "a" }) && DesignOptions.Takes(colors, DesignOption.Colors)
+                && !DesignOptions.Takes(colors, DesignOption.Fonts) && DesignOptions.TakesValues(colors)
+                && !DesignOptions.TakesValues(new[] { DesignOption.Wallpaper, DesignOption.Fonts, DesignOption.Pins }));
+            Check("names in the order of the list", DesignOptions.Names(new[] { DesignOption.Screenshot, DesignOption.Colors, DesignOption.Wallpaper, DesignOption.Colors }, De)
+                == "Hintergrund, Farben, Desktop-Foto");
+            Check("log line: what is left out of the design - the desktop parts do not count",
+                DesignOptions.ChoiceLine(colors, DesignOptions.All, false, De)!.StartsWith("[INFO] Ausgewählt: Farben. Nicht gesichert: Hintergrund, Akzentfarbe")
+                && DesignOptions.ChoiceLine(colors, new[] { DesignOption.Colors, DesignOption.Fonts, DesignOption.Icons }, true, En) == "[INFO] Selected: Colors. Not restored: Fonts."
+                && DesignOptions.ChoiceLine(null, DesignOptions.All, false, De) is null
+                && DesignOptions.ChoiceLine(colors, new[] { DesignOption.Colors, DesignOption.Pins }, true, De) is null,
+                DesignOptions.ChoiceLine(colors, DesignOptions.All, false, De));
+            Check("availability: icon positions, shortcuts and pinned programs on their own",
+                !AppCatalog.HasIconPositions(held) && !AppCatalog.HasPinnedPrograms(held) && !AppCatalog.HasDesktopIcons(held));
+            Directory.CreateDirectory(DesktopFiles.BackupFolder(held));
+            Check("availability: the shortcuts alone count as desktop icons", AppCatalog.HasIconPositions(held) && AppCatalog.HasDesktopIcons(held) && !AppCatalog.HasPinnedPrograms(held));
+        }
+
         Console.WriteLine("\n== Fonts the user installed ==");
         {
             var winFonts = Path.Combine(root, "Windows", "Fonts");
@@ -2128,7 +2218,9 @@ internal static partial class Program
                 for (int i = 0; i < lines.Length; i++)
                 {
                     var code = lines[i].TrimStart();
-                    if (code.StartsWith("//", StringComparison.Ordinal) || code.Contains("Tr(")) continue;
+                    // A translated text (Tr, or the translation passed in as tr) is shown, not stored.
+                    if (code.StartsWith("//", StringComparison.Ordinal) || code.Contains("Tr(")
+                        || System.Text.RegularExpressions.Regex.IsMatch(code, @"\btr\(")) continue;
                     if (!storedValues.Any(v => code.Contains("\"" + v + "\""))) continue;
                     if (owners.TryGetValue(Path.GetFileName(source), out var allowed) && allowed.Any(code.Contains)) continue;
                     loose.Add($"{Path.GetFileName(source)}:{i + 1}");

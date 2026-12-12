@@ -9,7 +9,7 @@ using Microsoft.Win32;
 namespace WindowsDaSiTool.Services;
 
 /// <summary>
-/// The shortcuts on the desktop - for "Desktop icons + taskbar" when the user
+/// The shortcuts on the desktop - for "Desktop icons" when the user
 /// profile is NOT backed up.
 ///
 /// The icons part only remembers WHERE each icon sits. The icons themselves

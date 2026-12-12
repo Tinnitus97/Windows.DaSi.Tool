@@ -7,7 +7,39 @@ die Versionierung folgt [Semantic Versioning](https://semver.org/lang/de/).
 
 ---
 
-## [Unveröffentlicht]
+## [1.3.5-beta.2] - 2026-12-12
+
+Alles aus [1.3.5 Beta 1](https://github.com/Tinnitus97/Windows.DaSi.Tool/releases/tag/1.3.5-beta.1), dazu:
+
+### Hinzugefügt
+
+- **Design & Desktop: jeder Teil einzeln wählbar – wie bei „Ordner unter C:\“.** Die drei
+  Haken in der Kachel (*Design & Schriften*, *Desktop-Symbole + Taskleiste*,
+  *Desktop-Foto*) sind aufgelöst. Beim Anhaken von *Design & Desktop* erscheint eine
+  Liste mit elf Einzelpunkten: Hintergrund, Farben, Akzentfarbe, Mauszeiger, Taskleiste,
+  Start, Ordneroptionen, Schriftarten, Desktop-Symbole, Angeheftete Programme und
+  Desktop-Foto. Rechts neben jedem Punkt steht beim Sichern, was dazugehört, beim
+  Wiederherstellen, was die Sicherung davon enthält („dunkel“, „#0063B1“, „2
+  Schriftarten“, „nicht in der Sicherung“); der Tooltip erklärt den Punkt ausführlich.
+  „Übernehmen“ merkt die Auswahl nur vor, gestartet wird mit *Ausgewählte Aktionen
+  starten*. Der Knopf in der Kachel zeigt die Anzahl („10 Optionen …“) und ändert die
+  Auswahl, der Tooltip der Kachel nennt sie. Vorgewählt ist beim Sichern alles außer dem
+  Foto, beim Wiederherstellen, was die Sicherung enthält (das Foto nur ohne
+  Symbolpositionen und angeheftete Programme). Abbrechen ohne frühere Auswahl nimmt den
+  Haken wieder heraus; die Auswahl gilt nur für die Richtung und die Sicherung, für die
+  sie getroffen wurde.
+  - Was nicht gewählt ist, kommt nicht in die Sicherung und wird nicht wiederhergestellt.
+    Das Protokoll nennt zu Beginn der Aktion, was ausgelassen wird („Ausgewählt: Farben.
+    Nicht gesichert: Hintergrund, Akzentfarbe …“). Ein Ordner `Design\Schriftarten` aus
+    einer früheren Sicherung in denselben Ordner fällt weg, wenn die Schriftarten nicht
+    gewählt sind.
+  - *Desktop-Symbole* und *Angeheftete Programme* laufen jetzt auch getrennt: Nur die
+    angehefteten Programme wiederherzustellen lässt die Symbole in Ruhe, nur die Symbole
+    startet den Explorer nicht neu. Die Frage „Benutzerprofil wird nicht gesichert“ kommt
+    nur noch, wenn die Desktop-Symbole gewählt sind – die angehefteten Programme brauchen
+    das Profil nicht.
+  - Am Aufbau der Sicherung ändert sich nichts: Eine Sicherung mit nur einigen Teilen ist
+    eine gewöhnliche Sicherung, der die anderen fehlen – jede Version liest sie.
 
 ### Geändert
 
@@ -18,6 +50,19 @@ die Versionierung folgt [Semantic Versioning](https://semver.org/lang/de/).
   den GUI-Prüfungen, `Avalonia.Headless` blieb auf 12.1.6, und der Abdeckungsbericht
   scheiterte am erzeugten Code von 12.2. Alle drei Korrekturen stecken schon in diesem
   Zweig.
+
+### Intern
+
+- **Prüfungen für die Auswahl von Design & Desktop.** Die Dienste: Namen und Texte aller
+  elf Punkte in beiden Sprachen, was die Liste beim Sichern und aus einer Sicherung
+  anbietet, dass nur die Werte der gewählten Gruppen mitgehen (eine unbekannte Gruppe
+  einer neueren Version nur ohne Auswahl), die Zeile im Protokoll. Unter Windows am
+  echten Rechner: nur die Farben sichern, nur die Schriftarten wiederherstellen (der
+  Hintergrund bleibt), nur die angehefteten Programme. Die Oberfläche: das echte
+  Auswahlfenster mit Abbrechen, Keine, Alle, Ändern über den Knopf, Schließen mit dem X,
+  Englisch, Wiederherstellen mit gesperrten Punkten und eine andere Sicherung, die die
+  Auswahl verwirft. Die Quelltext-Prüfung auf deutsche gespeicherte Werte nimmt
+  übersetzte Texte (`tr(…)`) jetzt wie `Tr(…)` aus.
 
 ---
 
@@ -1110,6 +1155,7 @@ PowerShell/WPF-Skripts als native C#-Anwendung mit Avalonia.
 
 ---
 
+[1.3.5-beta.2]: https://github.com/Tinnitus97/Windows.DaSi.Tool/releases/tag/1.3.5-beta.2
 [1.3.5-beta.1]: https://github.com/Tinnitus97/Windows.DaSi.Tool/releases/tag/1.3.5-beta.1
 [1.3.0]: https://github.com/Tinnitus97/Windows.DaSi.Tool/releases/tag/1.3.0
 [1.2.8]: https://github.com/Tinnitus97/Windows.DaSi.Tool/releases/tag/1.2.8

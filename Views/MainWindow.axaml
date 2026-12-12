@@ -208,24 +208,18 @@
                                     </Grid>
                                 </Border>
 
-                                <!-- Design & Desktop: one card, its three parts in two fixed rows on the
-                                     right - flush with the boxes of the right card column, like the
-                                     sub-items of the user profile. Fixed, so they do not jump when
-                                     switching between backup and restore. Checking a part checks the
-                                     card as well (see PartChanged). On restore a part can only be used
-                                     if the backup contains it. -->
+                                <!-- Design & Desktop: like the folders under C:\ - checking the box shows
+                                     the list of all its parts (wallpaper, colors ... fonts, desktop icons,
+                                     pinned programs, desktop picture), the choice is only pre-selected. The
+                                     button on the right shows how many and changes the choice. -->
                                 <Border Grid.Row="5" Grid.ColumnSpan="2" Classes="cardHost">
-                                    <Grid ColumnDefinitions="*,*">
-                                        <CheckBox Grid.Column="0" Classes="card" Content="{Binding TgDesignDesktop}" IsChecked="{Binding SelDesignDesktop}" IsEnabled="{Binding EnDesignDesktop}" ToolTip.Tip="{Binding TipDesignDesktop}" ToolTip.ShowOnDisabled="True"/>
-                                        <Grid Grid.Column="1" Margin="18,0,0,0" VerticalAlignment="Center"
-                                              ColumnDefinitions="Auto,Auto" RowDefinitions="Auto,Auto">
-                                            <Grid.Resources>
-                                                <x:Double x:Key="CheckBoxMinHeight">21</x:Double>
-                                            </Grid.Resources>
-                                            <CheckBox Grid.Row="0" Grid.Column="0" Classes="subCard" Margin="0,0,14,2" Content="{Binding TgPartDesign}" IsChecked="{Binding PartDesign}" IsEnabled="{Binding EnPartDesign}" ToolTip.Tip="{Binding TipPartDesign}" ToolTip.ShowOnDisabled="True"/>
-                                            <CheckBox Grid.Row="0" Grid.Column="1" Classes="subCard" Margin="0,0,0,2" Content="{Binding TgPartScreenshot}" IsChecked="{Binding PartScreenshot}" IsEnabled="{Binding EnPartScreenshot}" ToolTip.Tip="{Binding TipPartScreenshot}" ToolTip.ShowOnDisabled="True"/>
-                                            <CheckBox Grid.Row="1" Grid.Column="0" Grid.ColumnSpan="2" Classes="subCard" Content="{Binding TgPartIcons}" IsChecked="{Binding PartIcons}" IsEnabled="{Binding EnPartIcons}" ToolTip.Tip="{Binding TipPartIcons}" ToolTip.ShowOnDisabled="True"/>
-                                        </Grid>
+                                    <Grid ColumnDefinitions="*,Auto">
+                                        <CheckBox Classes="card" Content="{Binding TgDesignDesktop}" IsChecked="{Binding SelDesignDesktop}" IsEnabled="{Binding EnDesignDesktop}" ToolTip.Tip="{Binding TipDesignDesktop}" ToolTip.ShowOnDisabled="True"/>
+                                        <Button Grid.Column="1" Classes="secondary" Height="20" Padding="7,0" Margin="6,0,0,0" FontSize="11"
+                                                VerticalAlignment="Center" VerticalContentAlignment="Center"
+                                                Content="{Binding DesignButtonText}" IsVisible="{Binding DesignButtonVisible}"
+                                                Command="{Binding ChangeDesignOptionsCommand}" IsEnabled="{Binding UiEnabled}"
+                                                ToolTip.Tip="{Binding TipDesignDesktop}"/>
                                     </Grid>
                                 </Border>
                             </Grid>

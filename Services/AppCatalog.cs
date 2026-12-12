@@ -246,8 +246,14 @@ public static class AppCatalog
     public static bool HasDesktopScreenshot(string backup)
         => DesktopScreenshot.FindImages(Path.Combine(backup, DesktopScreenshot.FolderName)).Count > 0;
 
-    /// <summary>Design &amp; Desktop, part Icons + taskbar: icon positions or taskbar in the backup?</summary>
-    public static bool HasDesktopIcons(string backup) => DesktopIcons.Exists(backup) || Taskbar.Exists(backup);
+    /// <summary>Design &amp; Desktop: icon positions or taskbar in the backup?</summary>
+    public static bool HasDesktopIcons(string backup) => HasIconPositions(backup) || HasPinnedPrograms(backup);
+
+    /// <summary>Design &amp; Desktop, option desktop icons: their positions, or the shortcuts backed up without the profile.</summary>
+    public static bool HasIconPositions(string backup) => DesktopIcons.Exists(backup) || Directory.Exists(DesktopFiles.BackupFolder(backup));
+
+    /// <summary>Design &amp; Desktop, option pinned programs.</summary>
+    public static bool HasPinnedPrograms(string backup) => Taskbar.Exists(backup);
 
     /// <summary>Is there a wallpaper image in the backup?</summary>
     public static bool HasWallpaper(string backup)

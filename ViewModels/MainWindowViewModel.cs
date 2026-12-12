@@ -20,7 +20,7 @@ public partial class MainWindowViewModel : ObservableObject
     // ---- Constants ----
     // A pre-release carries its suffix ("1.3.5-beta.1"), the same as <Version>
     // in the project file; the update check orders it before the final version.
-    private const string VersionString = "1.3.5-beta.1";
+    private const string VersionString = "1.3.5-beta.2";
 
     /// <summary>The number as people read it: "1.3.5 Beta 1".</summary>
     private static string ShownVersion => UpdateService.Readable(VersionString);
@@ -256,8 +256,9 @@ public partial class MainWindowViewModel : ObservableObject
     partial void OnBackupPathChanged(string value)
     {
         OnPropertyChanged(nameof(OwnFolderTip));
-        // Another backup, other folders in it: the selection no longer applies.
+        // Another backup, other folders and design in it: the selection no longer applies.
         if (IsRestoreMode && SelDrive) SelDrive = false;
+        if (IsRestoreMode && SelDesignDesktop) SelDesignDesktop = false;
         CheckAvailability();
         // Show the free space on the target drive right away (lightweight).
         if (string.IsNullOrWhiteSpace(value))
@@ -500,16 +501,130 @@ public partial class MainWindowViewModel : ObservableObject
         }
     }
 
+    // ---- Design & Desktop: pre-select the choice, like the folders under C:\\ ----
+    //
+    // Checking the item shows the list - each part on its own: the design
+    // (wallpaper, colors ... fonts), the desktop icons, the pinned programs and
+    // the desktop picture. "Übernehmen" (Apply) remembers them, and only the
+    // chosen ones run with "Ausgewählte Aktionen starten". The button in the
+    // item shows the count and changes the choice. Until 1.3.5 Beta 1 the item
+    // had three boxes of its own for this (design, icons + taskbar, picture).
+    private List<DesignOption>? _designChosen;
+    private bool _designPicking;
+
+    /// <summary>The pre-selected options - empty as long as none are chosen.</summary>
+    public IReadOnlyList<DesignOption> ChosenDesignOptions => _designChosen ?? new List<DesignOption>();
+    public string DesignButtonText
+    {
+        get
+        {
+            var n = ChosenDesignOptions.Count;
+            return Tr($"{n} {(n == 1 ? "Option" : "Optionen")} …", $"{n} {(n == 1 ? "option" : "options")} …");
+        }
+    }
+    public bool DesignButtonVisible => SelDesignDesktop && ChosenDesignOptions.Count > 0;
+
+    /// <summary>What the run does with the item - derived from the choice: the design action, ...</summary>
+    public bool PartDesign => SelDesignDesktop && ChosenDesignOptions.Any(DesignOptions.IsDesign);
+    /// <summary>... the action for desktop icons and pinned programs (either or both), ...</summary>
+    public bool PartIcons => SelDesignDesktop && ChosenDesignOptions.Any(o => o is DesignOption.Icons or DesignOption.Pins);
+    /// <summary>... the desktop picture.</summary>
+    public bool PartScreenshot => SelDesignDesktop && ChosenDesignOptions.Contains(DesignOption.Screenshot);
+
+    /// <summary>The desktop icons themselves - only they need the profile (see ConfirmDesktopWithoutProfileAsync).</summary>
+    private bool DesktopIconsChosen => SelDesignDesktop && ChosenDesignOptions.Contains(DesignOption.Icons);
+
+    /// <summary>The name of the icons part - for the question about the profile.</summary>
+    private static string IconsLabel => DesignOptions.Label(DesignOption.Icons, Tr);
+
+    // On restore: only what is in the backup (see CheckAvailability).
+    private bool _hasScreenshot = true, _hasIcons = true, _hasPins = true;
+
+    /// <summary>The list: backup - everything; restore - what the backup holds is available.</summary>
+    private List<DesignOptions.Entry> DesignEntries()
+    {
+        var list = IsRestoreMode ? DesignOptions.InBackup(BackupPath, Tr) : DesignOptions.ForBackup(Tr);
+        list.AddRange(DesignOptions.DesktopEntries(IsRestoreMode, _hasIcons, _hasPins, _hasScreenshot, Tr));
+        return list;
+    }
+
+    /// <summary>
+    /// What the list ticks the first time. Backup: everything but the picture,
+    /// that only on request. Restore: everything the backup holds; the picture
+    /// only if there are neither icon positions nor pinned programs (then one
+    /// arranges by it by hand).
+    /// </summary>
+    private List<DesignOption> DesignDefaults()
+        => DesignEntries().Where(e => e.Available && (e.Option != DesignOption.Screenshot || (IsRestoreMode && !_hasIcons && !_hasPins)))
+                          .Select(e => e.Option).ToList();
+
+    private void NotifyDesignOptions()
+    {
+        foreach (var n in new[]
+                 {
+                     nameof(DesignButtonText), nameof(DesignButtonVisible), nameof(ChosenDesignOptions), nameof(TipDesignDesktop),
+                     nameof(PartDesign), nameof(PartIcons), nameof(PartScreenshot),
+                 })
+            OnPropertyChanged(n);
+    }
+
+    [RelayCommand]
+    private async Task ChangeDesignOptions() => await ChooseDesignOptions();
+
+    /// <summary>
+    /// Shows the list and remembers the choice. Cancelled: the previous choice
+    /// stays - if there was none, the item is unchecked again. Nothing chosen:
+    /// item unchecked.
+    /// </summary>
+    private async Task ChooseDesignOptions()
+    {
+        if (_designPicking) return;
+        _designPicking = true;
+        try
+        {
+            var entries = DesignEntries();
+            var before = ChosenDesignOptions.Count > 0 ? ChosenDesignOptions.ToList() : DesignDefaults();
+            List<DesignOption>? picked = null;
+            if (PickDesignOptions is not null) picked = await PickDesignOptions(entries, IsRestoreMode, before);
+            else if (GetMainWindow() is { } win) picked = await DesignSelectionDialog.Show(win, entries, IsRestoreMode, before);
+            if (picked is null)
+            {
+                if (ChosenDesignOptions.Count == 0) SelDesignDesktop = false;
+                return;
+            }
+            // Only what can be chosen here.
+            var offered = entries.Where(e => e.Available).Select(e => e.Option).ToHashSet();
+            picked = picked.Where(offered.Contains).Distinct().OrderBy(o => o).ToList();
+            if (picked.Count == 0)
+            {
+                _designChosen = null;
+                SelDesignDesktop = false;
+                return;
+            }
+            _designChosen = picked;
+            SelDesignDesktop = true;
+            var names = DesignOptions.Names(picked, Tr);
+            Log(IsRestoreMode
+                ? Tr($"[INFO] Vorgemerkt - Design & Desktop: {names}. Wiederhergestellt wird mit \"Ausgewählte Aktionen starten\".",
+                     $"[INFO] Selected - design & desktop: {names}. They are restored with \"Start selected actions\".")
+                : Tr($"[INFO] Vorgemerkt - Design & Desktop: {names}. Gesichert wird mit \"Ausgewählte Aktionen starten\".",
+                     $"[INFO] Selected - design & desktop: {names}. They are backed up with \"Start selected actions\"."));
+        }
+        finally
+        {
+            _designPicking = false;
+            NotifyDesignOptions();
+            ScheduleAutoStorageCheck();
+        }
+    }
+
     partial void OnSelDesignDesktopChanged(bool value)
     {
-        // Item on but no part selected: the defaults. Item off: all parts off -
-        // only what actually runs stays checked. If the change comes from a part
-        // (PartChanged), the parts stay as they are.
-        if (!_settingParts)
-        {
-            if (value && !PartDesign && !PartIcons && !PartScreenshot) SetParts(_partsDefault);
-            else if (!value) SetParts((false, false, false));
-        }
+        if (value && ChosenDesignOptions.Count == 0 && !_designPicking)
+            // Only after the click: if the box is unchecked again by then, no list.
+            Dispatcher.UIThread.Post(async () => { if (SelDesignDesktop && ChosenDesignOptions.Count == 0) await ChooseDesignOptions(); });
+        else if (!value) _designChosen = null;
+        NotifyDesignOptions();
         ScheduleAutoStorageCheck();
     }
 
@@ -563,10 +678,16 @@ public partial class MainWindowViewModel : ObservableObject
             : Tr($"Beim Anhaken erscheint die Liste der Ordner unter {DriveFolders.Root} (etwa Daten, Scans) zum Vormerken. Gesichert wird mit \"Ausgewählte Aktionen starten\". Die Windows-Ordner (Windows, Programme, Benutzer …) sind in der Liste ausgeblendet.",
                  $"When ticked, the list of the folders under {DriveFolders.Root} (such as data or scans) appears for selection. They are backed up with \"Start selected actions\". The Windows folders (Windows, Program Files, Users …) are hidden in the list."));
     // Also when available: everything that belongs to it.
+    // Also when available: what is pre-selected, or everything that belongs to it.
     public string? TipDesignDesktop => !IsAvailable(BackupItem.Design) && !IsAvailable(BackupItem.DesktopShot)
         ? Tr("Die gewählte Sicherung enthält weder Design noch Desktop-Symbole oder Screenshot.", "The selected backup contains neither design nor desktop icons or a screenshot.")
-        : Tr("Wie der Arbeitsplatz aussieht: Design (Hintergrund, Farben, Mauszeiger, Taskleiste, Start, Ordneroptionen, selbst installierte Schriftarten), die Lage der Desktop-Symbole, die angehefteten Taskleisten-Symbole und auf Wunsch ein Foto des Desktops.",
-             "How the workspace looks: design (wallpaper, colors, pointer, taskbar, Start, folder options, self-installed fonts), where the desktop icons are, the icons pinned to the taskbar and, if wanted, a picture of the desktop.");
+        : ChosenDesignOptions.Count > 0
+            ? Tr($"Vorgemerkt: {DesignOptions.Names(ChosenDesignOptions, Tr)}. Ändern über den Knopf rechts.",
+                 $"Selected: {DesignOptions.Names(ChosenDesignOptions, Tr)}. Change with the button on the right.")
+            : Tr("Wie der Arbeitsplatz aussieht: Design (Hintergrund, Farben, Akzentfarbe, Mauszeiger, Taskleiste, Start, Ordneroptionen, selbst installierte Schriftarten), die Lage der Desktop-Symbole, die angehefteten Taskleisten-Symbole und auf Wunsch ein Foto des Desktops. "
+                 + "Beim Anhaken erscheint die Liste zum Auswählen; los geht es mit \"Ausgewählte Aktionen starten\".",
+                 "How the workspace looks: design (wallpaper, colors, accent color, pointer, taskbar, Start, folder options, self-installed fonts), where the desktop icons are, the icons pinned to the taskbar and, if wanted, a picture of the desktop. "
+                 + "When ticked, the list appears for selection; it starts with \"Start selected actions\".");
     // For Opera also when available: which editions were found.
     public string? TipOpera => Reason(BackupItem.Opera)
         ?? (_operaFinds is null ? null : Tr($"Gefunden: {_operaFinds}", $"Found: {_operaFinds}"));
@@ -585,16 +706,15 @@ public partial class MainWindowViewModel : ObservableObject
         var finds = operaLocation is null ? new System.Collections.Generic.List<string>() : AppCatalog.Opera.Variants(operaLocation);
         _operaFinds = finds.Count == 0 ? null : string.Join(", ", finds.Select(AppCatalog.Opera.DisplayName));
 
-        // Design & Desktop: which parts are in the backup? When backing up, all of
-        // them exist. If that changes (mode, another backup), the parts go back to
-        // their defaults - see ApplyPartDefaults.
-        _hasScreenshot = _hasIcons = true;
+        // Design & Desktop: which desktop parts are in the backup? When backing up,
+        // all of them exist. The list offers only these (see DesignEntries).
+        _hasScreenshot = _hasIcons = _hasPins = true;
         if (IsRestoreMode && !string.IsNullOrWhiteSpace(BackupPath) && Directory.Exists(BackupPath))
         {
             _hasScreenshot = AppCatalog.HasDesktopScreenshot(BackupPath);
-            _hasIcons = AppCatalog.HasDesktopIcons(BackupPath);
+            _hasIcons = AppCatalog.HasIconPositions(BackupPath);
+            _hasPins = AppCatalog.HasPinnedPrograms(BackupPath);
         }
-        ApplyPartDefaults();
 
         // What is locked cannot stay selected.
         if (!IsAvailable(BackupItem.Profile)) SelUser = false;
@@ -625,8 +745,6 @@ public partial class MainWindowViewModel : ObservableObject
                      nameof(TipUser), nameof(TipAppData), nameof(TipCloud), nameof(TipFirefox), nameof(TipEdge),
                      nameof(TipChrome), nameof(TipBrave), nameof(TipOpera), nameof(TipThunderbird), nameof(TipWinget),
                      nameof(TipWlan), nameof(TipPrinter), nameof(TipDesignDesktop), nameof(TipDrive),
-                     nameof(EnPartDesign), nameof(EnPartIcons), nameof(EnPartScreenshot),
-                     nameof(TipPartDesign), nameof(TipPartIcons), nameof(TipPartScreenshot),
                  })
             OnPropertyChanged(n);
     }
@@ -653,6 +771,7 @@ public partial class MainWindowViewModel : ObservableObject
         OnPropertyChanged(nameof(TgDrive));
         // The choice only applies to the direction it was made for.
         SelDrive = false;
+        SelDesignDesktop = false;
         OnPropertyChanged(nameof(OwnFolderToggleEnabled));
         ShowTarget();
         CheckAvailability();
@@ -676,103 +795,13 @@ public partial class MainWindowViewModel : ObservableObject
         ? Tr("Design & Desktop wiederherstellen", "Restore design & desktop")
         : Tr("Design & Desktop sichern", "Back up design & desktop");
 
-    // ---- Design & Desktop: the three parts ----
-    //
-    // Formerly two items: "Design" and "Desktop layout" (screenshot OR icon
-    // positions). Now one item; the boxes next to it choose what belongs to
-    // it - icons AND picture together, too. Item and parts are linked:
-    // checking a part checks the item, unchecking the last one unchecks it.
-    [ObservableProperty] private bool _partDesign;
-    [ObservableProperty] private bool _partIcons;
-    [ObservableProperty] private bool _partScreenshot;
-
-    partial void OnPartDesignChanged(bool value) { PartChanged(value); ScheduleAutoStorageCheck(); }
-    partial void OnPartIconsChanged(bool value) { PartChanged(value); ScheduleAutoStorageCheck(); }
-    partial void OnPartScreenshotChanged(bool value) => PartChanged(value);
-
-    /// <summary>A part checked: the item too. The last one unchecked: the item off.</summary>
-    private void PartChanged(bool on)
-    {
-        if (_settingParts) return;
-        _settingParts = true;
-        try
-        {
-            if (on) SelDesignDesktop = true;
-            else if (!PartDesign && !PartIcons && !PartScreenshot) SelDesignDesktop = false;
-        }
-        finally { _settingParts = false; }
-    }
-
-    /// <summary>The parts are being set by code right now - then do not feed back into the item.</summary>
-    private bool _settingParts;
-
-    /// <summary>The parts that checking the item selects - see ApplyPartDefaults.</summary>
-    private (bool Design, bool Icons, bool Screenshot) _partsDefault = (true, true, false);
-
-    private void SetParts((bool Design, bool Icons, bool Screenshot) t)
-    {
-        var before = _settingParts;
-        _settingParts = true;
-        try { PartDesign = t.Design; PartIcons = t.Icons; PartScreenshot = t.Screenshot; }
-        finally { _settingParts = before; }
-    }
-
-    public string TgPartDesign => Tr("Design & Schriften", "Design & fonts");
-    public string TgPartIcons => Tr("Desktop-Symbole + Taskleiste", "Desktop icons + taskbar");
-    public string TgPartScreenshot => Tr("Desktop-Foto", "Desktop picture");
-
-    // On restore: only what is in the backup.
-    private bool _hasScreenshot = true, _hasIcons = true;
-    private (bool, bool, bool, bool)? _partsState;
-    // Usable as far as the part exists - even with the item unchecked.
-    public bool EnPartDesign => EnDesignDesktop && IsAvailable(BackupItem.Design);
-    public bool EnPartIcons => EnDesignDesktop && _hasIcons;
-    public bool EnPartScreenshot => EnDesignDesktop && _hasScreenshot;
-
-    /// <summary>
-    /// The default parts, determined anew as soon as the mode or the content of
-    /// the backup changes - otherwise the user's choice stays. Backup: design
-    /// and icons, the picture only on request. Restore: everything the backup
-    /// contains; the picture only if there are no icon positions (then one
-    /// arranges by it by hand). If the item is on, the new default applies at
-    /// once, otherwise when it is checked.
-    /// </summary>
-    private void ApplyPartDefaults()
-    {
-        var design = IsAvailable(BackupItem.Design);
-        var state = (IsRestoreMode, design, _hasIcons, _hasScreenshot);
-        if (_partsState == state) return;
-        _partsState = state;
-        _partsDefault = (design, _hasIcons, IsRestoreMode && _hasScreenshot && !_hasIcons);
-        if (SelDesignDesktop) SetParts(_partsDefault);
-    }
-
-    public string? TipPartDesign => Reason(BackupItem.Design)
-        ?? Tr("Hintergrund (Bild oder Volltonfarbe), Hell/Dunkel für Windows und Apps, Akzentfarbe, Transparenz, Mauszeiger, Taskleiste (auch automatisch ausblenden), Start, Ordneroptionen des Explorers und selbst installierte Schriftarten (nicht die von Windows)",
-              "Wallpaper (image or solid color), light/dark mode for Windows and apps, accent color, transparency, mouse pointer, taskbar (also auto-hide), Start, Explorer folder options and self-installed fonts (not those of Windows)");
-    public string TipPartIcons => !_hasIcons
-        ? Tr("Die gewählte Sicherung enthält weder Symbolpositionen noch Taskleisten-Symbole.", "The selected backup contains neither icon positions nor taskbar icons.")
-        : IsRestoreMode
-            ? Tr("Heftet die gesicherten Symbole wieder an die Taskleiste (der Explorer startet dafür kurz neu) und setzt jedes Desktop-Symbol an seine Stelle (wie DesktopOK). "
-                 + "Enthält die Sicherung die Verknüpfungen selbst (ohne Benutzerprofil gesichert), kommen fehlende vorher auf den Desktop.",
-                 "Pins the saved icons to the taskbar again (Explorer restarts briefly) and puts every desktop icon back in its place (like DesktopOK). "
-                 + "If the backup contains the shortcuts themselves (backed up without the user profile), missing ones go onto the desktop first.")
-            : Tr("Merkt sich, welches Desktop-Symbol wo liegt (wie DesktopOK), und sichert die an die Taskleiste angehefteten Symbole. "
-                 + "Die Symbole selbst sind Dateien im Benutzerprofil - wird es nicht mitgesichert, sichert dieser Punkt die Verknüpfungen vom Desktop mit. "
-                 + "Ordner und Dateien auf dem Desktop nur mit dem Benutzerprofil.",
-                 "Remembers where each desktop icon is (like DesktopOK) and backs up the icons pinned to the taskbar. "
-                 + "The icons themselves are files in the user profile - if it is not backed up, this part backs up the shortcuts from the desktop as well. "
-                 + "Folders and files on the desktop only with the user profile.");
-    public string TipPartScreenshot => !_hasScreenshot
-        ? Tr("Die gewählte Sicherung enthält keinen Desktop-Screenshot.", "The selected backup contains no desktop screenshot.")
-        : IsRestoreMode
-            ? Tr("Öffnet das Foto des Desktops - die Symbole danach von Hand anordnen.", "Opens the picture of the desktop - then arrange the icons by hand.")
-            : Tr("Fotografiert den Desktop, ein Bild pro Bildschirm - zum Nachschlagen, wie er aussah.", "Takes a picture of the desktop, one per screen - to look up how it looked.");
-
     // ---- Hooks for the tests (tests/DaSiGuiTests) ----
 
     /// <summary>Replaces the selection of folders under C:\ - null: the selection window.</summary>
     internal Func<IReadOnlyList<DriveFolders.Entry>, bool, IReadOnlyCollection<string>, Task<List<DriveFolders.Entry>?>>? PickDriveFolders { get; set; }
+
+    /// <summary>Replaces the selection of the design options - null: the selection window.</summary>
+    internal Func<IReadOnlyList<DesignOptions.Entry>, bool, IReadOnlyCollection<DesignOption>, Task<List<DesignOption>?>>? PickDesignOptions { get; set; }
 
     /// <summary>Replaces the system's folder dialog - null: the real one.</summary>
     internal Func<string, Task<string?>>? FolderDialog { get; set; }
@@ -1226,7 +1255,7 @@ public partial class MainWindowViewModel : ObservableObject
         var goOn = await ShowYesNo(
             noProfile ? Tr("Benutzerprofil wird nicht gesichert", "User profile is not backed up") : Tr("Desktop wird nicht mitgesichert", "Desktop is not included"),
             noProfile
-                ? Tr($"\"{TgPartIcons}\" ist angehakt, \"{TgUserProfile}\" aber nicht.\n\n"
+                ? Tr($"\"{IconsLabel}\" ist ausgewählt, \"{TgUserProfile}\" aber nicht.\n\n"
                      + "Die Desktop-Symbole selbst sind Dateien und Verknüpfungen im Benutzerprofil. Ohne das Profil wären nur ihre Positionen "
                      + "in der Sicherung - das Tool sichert deshalb die Verknüpfungen vom Desktop mit.\n\n"
                      + "Ordner und Dateien auf dem Desktop (Dokumente, Bilder, Videos ...) werden NICHT gesichert - das macht nur die "
@@ -1234,7 +1263,7 @@ public partial class MainWindowViewModel : ObservableObject
                      + "Nach der Wiederherstellung funktionieren die Symbole außerdem teilweise nicht: Verknüpfungen auf Dokumente, Bilder, Downloads "
                      + "usw. im Benutzerprofil zeigen ins Leere, weil diese Daten nicht gesichert werden. Verknüpfungen auf Programme gehen wieder, "
                      + "sobald das Programm installiert ist.\n\nTrotzdem fortfahren?",
-                     $"\"{TgPartIcons}\" is ticked, but \"{TgUserProfile}\" is not.\n\n"
+                     $"\"{IconsLabel}\" is selected, but \"{TgUserProfile}\" is not.\n\n"
                      + "The desktop icons themselves are files and shortcuts in the user profile. Without the profile only their positions would be "
                      + "in the backup - so the tool backs up the shortcuts from the desktop as well.\n\n"
                      + "Folders and files on the desktop (documents, pictures, videos ...) are NOT backed up - only the backup with "
@@ -1244,18 +1273,18 @@ public partial class MainWindowViewModel : ObservableObject
                      + "Continue anyway?")
                 : Tr($"Der Desktop liegt außerhalb des gesicherten Teils des Benutzerprofils:\n{desktop}\n\n"
                      + "Das ist etwa so, wenn er in OneDrive liegt und die Cloud-Ordner nicht mitgesichert werden. "
-                     + $"\"{TgPartIcons}\" sichert die Verknüpfungen vom Desktop deshalb mit - Ordner und Dateien darauf nicht, "
+                     + $"\"{IconsLabel}\" sichert die Verknüpfungen vom Desktop deshalb mit - Ordner und Dateien darauf nicht, "
                      + "die kommen nur mit dem Benutzerprofil bzw. den Cloud-Ordnern mit.\n\n"
                      + "Verknüpfungen auf Daten, die nicht gesichert werden, funktionieren nach der Wiederherstellung nicht.\n\nTrotzdem fortfahren?",
                      $"The desktop lies outside the backed-up part of the user profile:\n{desktop}\n\n"
                      + "This is the case, for instance, if it is in OneDrive and the cloud folders are not backed up. "
-                     + $"\"{TgPartIcons}\" therefore backs up the shortcuts from the desktop - not the folders and files on it, "
+                     + $"\"{IconsLabel}\" therefore backs up the shortcuts from the desktop - not the folders and files on it, "
                      + "those only come along with the user profile or the cloud folders.\n\n"
                      + "Shortcuts to data that is not backed up will not work after the restore.\n\nContinue anyway?"));
         if (!goOn)
             Log(noProfile
-                ? Tr($"[INFO] Start abgebrochen - bitte \"{TgUserProfile}\" mit anhaken oder \"{TgPartIcons}\" abwählen.",
-                     $"[INFO] Start cancelled - please tick \"{TgUserProfile}\" as well or untick \"{TgPartIcons}\".")
+                ? Tr($"[INFO] Start abgebrochen - bitte \"{TgUserProfile}\" mit anhaken oder \"{IconsLabel}\" abwählen.",
+                     $"[INFO] Start cancelled - please tick \"{TgUserProfile}\" as well or untick \"{IconsLabel}\".")
                 : Tr("[INFO] Start abgebrochen.", "[INFO] Start cancelled."));
         return goOn;
     }
@@ -1405,6 +1434,9 @@ public partial class MainWindowViewModel : ObservableObject
     [RelayCommand]
     private async Task Execute()
     {
+        // Design & Desktop ticked, but its list not answered yet: ask now - which
+        // actions run follows from the choice.
+        if (SelDesignDesktop && ChosenDesignOptions.Count == 0) await ChooseDesignOptions();
         var tasks = BuildTaskList();
         if (tasks.Count == 0)
         {
@@ -1460,7 +1492,7 @@ public partial class MainWindowViewModel : ObservableObject
         // ---- Confirmation prompts for the extra options of the user profile ----
         if (SelUserCloud && !await ConfirmCloudAsync()) return;
         if (SelUserAppData && IsRestoreMode && !await ConfirmAppDataRestoreAsync()) return;
-        if (!IsRestoreMode && SelDesignDesktop && PartIcons && !await ConfirmDesktopWithoutProfileAsync()) return;
+        if (!IsRestoreMode && DesktopIconsChosen && !await ConfirmDesktopWithoutProfileAsync()) return;
 
         // ---- winget: check first, then work ----
         //
@@ -1507,6 +1539,13 @@ public partial class MainWindowViewModel : ObservableObject
             Log(Tr($"[INFO] Ordner unter {DriveFolders.Root}: {string.Join(", ", _driveFoldersThisRun.Select(e => e.Name))}",
                    $"[INFO] Folders under {DriveFolders.Root}: {string.Join(", ", _driveFoldersThisRun.Select(e => e.Name))}"));
         }
+
+        // Design & Desktop: exactly the parts pre-selected in the list - for the
+        // design and for the desktop icons and pinned programs alike.
+        _backup.DesignChoice = SelDesignDesktop ? ChosenDesignOptions.ToList() : null;
+        if (_backup.DesignChoice is { Count: > 0 } designChoice)
+            Log(Tr($"[INFO] Design & Desktop: {DesignOptions.Names(designChoice, Tr)}",
+                   $"[INFO] Design & desktop: {DesignOptions.Names(designChoice, Tr)}"));
 
         _cancel.Reset();
         _cancel.FastMode = !DetailedLogging;

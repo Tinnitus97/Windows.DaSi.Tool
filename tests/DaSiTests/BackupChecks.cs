@@ -99,6 +99,8 @@ internal static partial class Program
         RunCase("WiFi restore without a backup", d => d.ImportWlan().Wait(), "WLAN Ordner nicht gefunden");
         RunCase("open desktop screenshot without a screenshot", d => d.ShowDesktopScreenshot().Wait(), "kein Desktop-Screenshot");
         RunCase("icon restore without a backup", d => d.RestoreDesktopIcons().Wait(), "weder Symbolpositionen noch Taskleisten-Symbole");
+        RunCase("only the pinned programs, without a backup", d => { d.DesignChoice = new[] { DesignOption.Pins }; d.RestoreDesktopIcons().Wait(); },
+            "weder Symbolpositionen noch Taskleisten-Symbole");
         if (OperatingSystem.IsWindows())
         {
             RunCase("back up AppData into the own AppData: rejected", d => d.BackupAppDataOnly().Wait(), "Ziel liegt im Quellverzeichnis", profile, Path.Combine(profile, "AppData", "x"));
@@ -106,6 +108,8 @@ internal static partial class Program
             RunCase("design of another user: rejected", d => d.ExportDesign().Wait(), "[FEHLER] Design: Angemeldet ist", profile);
             RunCase("desktop screenshot of another user: rejected", d => d.CaptureDesktop().Wait(), "[FEHLER] Kein Desktop-Screenshot", profile);
             RunCase("icons of another user: rejected", d => d.BackupDesktopIcons().Wait(), "Keine Symbolpositionen gesichert", profile);
+            RunCase("only the pinned programs of another user: rejected, named so",
+                d => { d.DesignChoice = new[] { DesignOption.Pins }; d.BackupDesktopIcons().Wait(); }, "Taskleiste nicht gesichert", profile);
         }
         else
         {
@@ -460,6 +464,11 @@ internal static partial class Program
             log.Clear();
             new BackupService(runner, c, log.Write) { SourcePath = profile, BackupPath = foreignOnly }.RestoreDesktopIcons().Wait();
             Check("no icon to match: error", log.Has("[FEHLER] Kein gesichertes Symbol"), log.Text);
+            // Only the pinned programs chosen: the icon positions in the backup are left alone.
+            log.Clear();
+            new BackupService(runner, c, log.Write) { SourcePath = profile, BackupPath = foreignOnly, DesignChoice = new[] { DesignOption.Pins } }.RestoreDesktopIcons().Wait();
+            Check("only the pinned programs chosen: the icon positions stay untouched", log.Has("weder Symbolpositionen noch Taskleisten-Symbole")
+                && !log.Has("Kein gesichertes Symbol"), log.Text);
 
             // The desktop cannot be opened.
             DesktopIcons.OpenDesktop = () => throw new InvalidOperationException("Explorer laeuft nicht");
@@ -551,6 +560,20 @@ internal static partial class Program
             perUser?.DeleteValue(testFontName, throwOnMissingValue: false);
         }
         Check("design backed up (Design.json)", DesignSettings.Load(backup) is not null && log.Has("[ERFOLG] Design-Einstellungen gesichert"), log.Text);
+        // Only some parts chosen (the list of the UI): only they go into the backup -
+        // a font folder of an earlier backup into the same folder goes away.
+        var partial = Path.Combine(root, "echt", "NurFarben");
+        Directory.CreateDirectory(Path.Combine(partial, DesignSettings.FolderName, UserFonts.FolderName));
+        File.WriteAllText(Path.Combine(partial, DesignSettings.FolderName, UserFonts.FolderName, "alt.ttf"), "x");
+        log.Clear();
+        new BackupService(runner, c, log.Write) { SourcePath = profile, BackupPath = partial, DesignChoice = new[] { DesignOption.Colors, DesignOption.Icons } }
+            .ExportDesign().Wait();
+        var onlyColors = DesignSettings.Load(partial);
+        Check("choice: only the colors in the backup - no wallpaper, no fonts, no auto-hide",
+            onlyColors is not null && onlyColors.Values.Count > 0 && onlyColors.Values.All(v => v.Group == DesignGroups.Colors)
+            && onlyColors.Wallpaper is null && onlyColors.Fonts is null && onlyColors.TaskbarAutoHide is null
+            && !Directory.Exists(Path.Combine(partial, DesignSettings.FolderName, UserFonts.FolderName))
+            && log.Has("[INFO] Ausgewählt: Farben. Nicht gesichert: Hintergrund, Akzentfarbe"), log.Text);
         Check("own font backed up into Design\\Schriftarten",
             DesignSettings.Load(backup)?.Fonts?.Any(f => f.Name == testFontName && f.File == "DaSiTest.ttf") == true
             && File.Exists(Path.Combine(backup, DesignSettings.FolderName, UserFonts.FolderName, "DaSiTest.ttf"))
@@ -601,6 +624,15 @@ internal static partial class Program
             log.Has("1 Schriftart(en) von Microsoft Office aus der Sicherung werden nicht installiert") && log.Has("Algerian")
             && !File.Exists(Path.Combine(fontTarget, "ALGER.TTF")), log.Text);
         Check("auto-hide as on the old computer: nothing to change, no message", hideNow is null || !log.Has("Taskleiste automatisch ausblenden"), log.Text);
+        // Only the fonts chosen: the solid color stays where it is.
+        UserWallpaper.SetColor(Microsoft.Win32.Registry.CurrentUser, isOwnUser: true, (12, 34, 56), profile);
+        log.Clear();
+        new BackupService(runner, c, log.Write) { SourcePath = profile, BackupPath = colored, FontTarget = TestFonts, DesignChoice = new[] { DesignOption.Fonts } }
+            .ImportDesign().Wait();
+        Check("choice on restore: only the fonts - the wallpaper stays, nothing about it in the log",
+            log.Has("[INFO] Ausgewählt: Schriftarten. Nicht wiederhergestellt: Hintergrund, Taskleiste") && log.Has("Verloren (fehlt in der Sicherung)")
+            && !log.Has("Volltonfarbe RGB") && !log.Has("enthält keinen Hintergrund") && !log.Has("enthält keine Design-Einstellungen")
+            && Wallpaper.ReadColor(UserWallpaper.Read(Microsoft.Win32.Registry.CurrentUser).Color) == (12, 34, 56), log.Text);
 
         // If the tool runs under another account: only register it, Windows shows it after sign-in.
         var foreign = UserWallpaper.SetColor(Microsoft.Win32.Registry.CurrentUser, isOwnUser: false, (40, 40, 40), profile);
