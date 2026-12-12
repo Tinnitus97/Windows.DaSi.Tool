@@ -560,6 +560,10 @@ internal static partial class Program
             perUser?.DeleteValue(testFontName, throwOnMissingValue: false);
         }
         Check("design backed up (Design.json)", DesignSettings.Load(backup) is not null && log.Has("[ERFOLG] Design-Einstellungen gesichert"), log.Text);
+        Check("own font backed up into Design\\Schriftarten",
+            DesignSettings.Load(backup)?.Fonts?.Any(f => f.Name == testFontName && f.File == "DaSiTest.ttf") == true
+            && File.Exists(Path.Combine(backup, DesignSettings.FolderName, UserFonts.FolderName, "DaSiTest.ttf"))
+            && log.Has("selbst installierte Schriftart(en) gesichert") && log.Has("DaSi Testschrift"), log.Text);
         // Only some parts chosen (the list of the UI): only they go into the backup -
         // a font folder of an earlier backup into the same folder goes away.
         var partial = Path.Combine(root, "echt", "NurFarben");
@@ -574,10 +578,6 @@ internal static partial class Program
             && onlyColors.Wallpaper is null && onlyColors.Fonts is null && onlyColors.TaskbarAutoHide is null
             && !Directory.Exists(Path.Combine(partial, DesignSettings.FolderName, UserFonts.FolderName))
             && log.Has("[INFO] Ausgewählt: Farben. Nicht gesichert: Hintergrund, Akzentfarbe"), log.Text);
-        Check("own font backed up into Design\\Schriftarten",
-            DesignSettings.Load(backup)?.Fonts?.Any(f => f.Name == testFontName && f.File == "DaSiTest.ttf") == true
-            && File.Exists(Path.Combine(backup, DesignSettings.FolderName, UserFonts.FolderName, "DaSiTest.ttf"))
-            && log.Has("selbst installierte Schriftart(en) gesichert") && log.Has("DaSi Testschrift"), log.Text);
 
         // Hide the taskbar automatically: switch it and back.
         var hideBefore = DesignRegistry.ReadAutoHide(Microsoft.Win32.Registry.CurrentUser);
