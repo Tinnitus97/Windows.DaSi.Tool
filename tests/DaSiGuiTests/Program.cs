@@ -931,12 +931,15 @@ internal static class Program
             vm.BackupPath = backup;
             Click(Element<CheckBox>(w, "Design & Desktop wiederherstellen"));
             d = await Dialog(w);
-            Check("restore: only what the backup holds can be ticked, with what it holds",
-                d.Title == "Design & Desktop wiederherstellen" && Row(DesignOption.FolderOptions).IsChecked == true && Row(DesignOption.FolderOptions).IsEffectivelyEnabled
-                && !Row(DesignOption.Wallpaper).IsEffectivelyEnabled && DialogText(d).Contains("Dateiendungen sichtbar")
-                && DialogText(d).Contains("nicht in der Sicherung") && DialogText(d).Contains("1 von 1 gewählt"), DialogText(d));
+            var listed = All<CheckBox>(d).Where(cb => cb.Tag is DesignOptions.Entry).Select(cb => ((DesignOptions.Entry)cb.Tag!).Option).ToList();
+            Check("restore: only what the backup holds is listed at all, with what it holds",
+                d.Title == "Design & Desktop wiederherstellen" && listed.SequenceEqual(new[] { DesignOption.FolderOptions })
+                && Row(DesignOption.FolderOptions).IsChecked == true && DialogText(d).Contains("Dateiendungen sichtbar")
+                && !DialogText(d).Contains("nicht in der Sicherung") && DialogText(d).Contains("Zur Wahl steht nur, was die Sicherung enthält")
+                && DialogText(d).Contains("1 von 1 gewählt"), DialogText(d));
+            Click(FindButton(d, "Keine"));
             Click(FindButton(d, "Alle"));
-            Check("restore: 'Alle' only ticks what is there", Row(DesignOption.Wallpaper).IsChecked != true);
+            Check("restore: 'Alle' ticks what is there", Row(DesignOption.FolderOptions).IsChecked == true && DialogText(d).Contains("1 von 1 gewählt"), DialogText(d));
             Click(FindButton(d, "Übernehmen"));
             Check("restore: marked", await WaitFor(() => vm.DesignButtonVisible)
                 && vm.LogText.Contains("Vorgemerkt - Design & Desktop: Ordneroptionen. Wiederhergestellt wird"), vm.LogText);

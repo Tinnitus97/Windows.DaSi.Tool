@@ -75,8 +75,8 @@ Punkte, die nichts zu tun hätten, sind **ausgegraut** und lassen sich nicht ank
 - **Wiederherstellen:** Jeder Punkt ist gesperrt, den die gewählte Sicherung nicht
   enthält. Unten im Bild: Gesichert wurden Profil samt AppData, Firefox, Edge,
   Opera, die Programmliste und die Symbolpositionen des Desktops. Alles andere ist
-  grau, auch *Ordner unter C:\*. In der Liste von *Design & Desktop* lässt sich nur
-  *Desktop-Symbole* wählen, alles andere steht dort mit „nicht in der Sicherung“. Die oben vorgemerkten Ordner unter `C:\` gelten nur fürs
+  grau, auch *Ordner unter C:\*. In der Liste von *Design & Desktop* steht dann nur
+  *Desktop-Symbole* – was die Sicherung nicht enthält, ist dort ausgeblendet. Die oben vorgemerkten Ordner unter `C:\` gelten nur fürs
   Sichern und sind beim Umschalten verworfen. *WLAN-Profile* sind nur frei, wenn die
   Sicherung welche enthält und dieser PC einen WLAN-Adapter hat, in den sie sich
   einspielen lassen.
@@ -230,7 +230,7 @@ Aussehen des Arbeitsplatzes gehört – und jeder Teil davon ist einzeln wählba
 **Schriftarten** (siehe oben), **Desktop-Symbole**, **Desktop-Symbole + Public- und
 Default-Ordner**, **Angeheftete Programme** und **Desktop-Foto**. Rechts neben jedem Punkt steht beim Sichern, was dazugehört, beim
 Wiederherstellen, was die Sicherung davon enthält (etwa „dunkel“, „#0063B1“, „2
-Schriftarten“). „Übernehmen“ merkt die Auswahl nur vor; los geht es mit *Ausgewählte
+Schriftarten“) – und nur das: Was nicht in der Sicherung ist, steht dann nicht in der Liste. „Übernehmen“ merkt die Auswahl nur vor; los geht es mit *Ausgewählte
 Aktionen starten*. Der Knopf in der Kachel zeigt, wie viele Punkte vorgemerkt sind
 („10 Optionen …“), und öffnet die Liste wieder. Beim Sichern ist alles außer dem Foto und
 den Public- und Default-Ordnern vorgewählt; was nicht gewählt ist, kommt auch nicht in die Sicherung. Beim
@@ -330,7 +330,7 @@ denen unter *Einstellungen → Anzeige → Identifizieren* überein. Beim
 Nachsehen und Anordnen von Hand.
 
 Beim Wiederherstellen ist nur wählbar, was in der Sicherung liegt: Enthält sie nur
-Symbole und Taskleiste, lässt sich *Desktop-Foto* in der Liste nicht wählen und umgekehrt. Sicherungen
+Symbole und Taskleiste, fehlt *Desktop-Foto* in der Liste und umgekehrt. Sicherungen
 früherer Versionen (getrennte Kacheln *Design* und *Desktop-Layout*) lassen sich
 unverändert wiederherstellen – die Ordner in der Sicherung sind dieselben.
 

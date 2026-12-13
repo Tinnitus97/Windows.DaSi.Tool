@@ -30,6 +30,13 @@ die Versionierung folgt [Semantic Versioning](https://semver.org/lang/de/).
   wenn die Sicherung die Ordner enthält. Ohne diesen Punkt ändert sich nichts – auch
   nicht für Sicherungen älterer Versionen.
 
+### Geändert
+
+- **Liste von Design & Desktop beim Wiederherstellen: nur, was die Sicherung enthält.**
+  Was nicht darin ist, steht nicht mehr ausgegraut mit „nicht in der Sicherung“ in der
+  Liste, sondern ist ausgeblendet. Die Zählung („3 von 3 gewählt“) und „Alle“ beziehen
+  sich auf das, was angezeigt wird.
+
 ---
 
 ## [1.3.5-beta.2] - 2026-12-12

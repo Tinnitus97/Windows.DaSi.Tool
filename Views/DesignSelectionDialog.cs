@@ -14,7 +14,7 @@ namespace WindowsDaSiTool.Views;
 /// every part on its own line - wallpaper, colors ... fonts, desktop icons,
 /// pinned programs, desktop picture. Next to each part: when backing up what
 /// belongs to it, when restoring what the backup holds. What the backup does
-/// not hold cannot be ticked.
+/// not hold is not listed at all.
 /// "Übernehmen" (Apply) only pre-selects the choice - the backup or restore
 /// only runs with "Ausgewählte Aktionen starten" (Start selected actions) in
 /// the main window.
@@ -32,7 +32,8 @@ public static class DesignSelectionDialog
 
         var lines = new List<(CheckBox Cb, DesignOptions.Entry E)>();
         var stack = new StackPanel { Spacing = 3 };
-        foreach (var e in entries)
+        // Restore: only what the backup holds - the rest is not offered at all.
+        foreach (var e in entries.Where(e => e.Available))
         {
             var detail = new TextBlock
             {
@@ -49,15 +50,13 @@ public static class DesignSelectionDialog
             var cb = new CheckBox
             {
                 Content = content,
-                IsChecked = e.Available && (before.Count == 0 || before.Contains(e.Option)),
-                IsEnabled = e.Available,
+                IsChecked = before.Count == 0 || before.Contains(e.Option),
                 Classes = { "dialogItem" },
                 HorizontalAlignment = HorizontalAlignment.Stretch,
                 HorizontalContentAlignment = HorizontalAlignment.Stretch,
                 Tag = e,
             };
             ToolTip.SetTip(cb, e.Tip);
-            ToolTip.SetShowOnDisabled(cb, true);
             lines.Add((cb, e));
             stack.Children.Add(cb);
         }
@@ -85,9 +84,8 @@ public static class DesignSelectionDialog
         {
             var chosen = lines.Count(z => z.Cb.IsChecked == true);
             // Of a pair that excludes each other only one counts.
-            var offered = lines.Count(z => z.E.Available
-                                           && !(DesignOptions.ExclusiveWith(z.E.Option) is { } other && z.E.Option < other
-                                                && lines.Any(y => y.E.Option == other && y.E.Available)));
+            var offered = lines.Count(z => !(DesignOptions.ExclusiveWith(z.E.Option) is { } other && z.E.Option < other
+                                             && lines.Any(y => y.E.Option == other)));
             btnOk.IsEnabled = chosen > 0;
             sum.Text = chosen == 0 ? Loc.Tr("Nichts gewählt", "Nothing selected")
                 : Loc.Tr($"{chosen} von {offered} gewählt", $"{chosen} of {offered} selected");
@@ -105,7 +103,7 @@ public static class DesignSelectionDialog
             };
         }
         // In the order of the list - of the desktop icons the one with Public and Default stays.
-        btnAll.Click += (_, _) => { foreach (var z in lines.Where(z => z.E.Available)) z.Cb.IsChecked = true; };
+        btnAll.Click += (_, _) => { foreach (var z in lines) z.Cb.IsChecked = true; };
         btnNone.Click += (_, _) => { foreach (var z in lines) z.Cb.IsChecked = false; };
 
         var dialog = new Window
@@ -121,7 +119,7 @@ public static class DesignSelectionDialog
         btnCancel.Click += (_, _) => { tcs.TrySetResult(null); dialog.Close(); };
         btnOk.Click += (_, _) =>
         {
-            tcs.TrySetResult(lines.Where(z => z.E.Available && z.Cb.IsChecked == true).Select(z => z.E.Option).ToList());
+            tcs.TrySetResult(lines.Where(z => z.Cb.IsChecked == true).Select(z => z.E.Option).ToList());
             dialog.Close();
         };
 
@@ -141,9 +139,9 @@ public static class DesignSelectionDialog
         var text = new TextBlock
         {
             Text = restore
-                ? Loc.Tr("Wähle, was wiederhergestellt werden soll. Rechts steht, was die Sicherung enthält; was sie nicht enthält, lässt sich nicht wählen. "
+                ? Loc.Tr("Wähle, was wiederhergestellt werden soll. Zur Wahl steht nur, was die Sicherung enthält - rechts, was darin ist. "
                          + "\"Übernehmen\" merkt die Auswahl vor; los geht es mit \"Ausgewählte Aktionen starten\".",
-                         "Select what to restore. On the right is what the backup holds; what it does not hold cannot be selected. "
+                         "Select what to restore. Only what the backup holds is offered - on the right, what is in it. "
                          + "\"Apply\" selects it; it starts with \"Start selected actions\".")
                 : Loc.Tr("Wähle, was gesichert werden soll. Was nicht gewählt ist, kommt auch nicht in die Sicherung. "
                          + "\"Übernehmen\" merkt die Auswahl vor; gesichert wird mit \"Ausgewählte Aktionen starten\".",
