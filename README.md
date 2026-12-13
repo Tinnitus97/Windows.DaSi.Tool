@@ -248,7 +248,9 @@ Windows jedem Benutzer – Installationsprogramme legen ihre Symbole meist dort 
 werden nur die Verknüpfungen (`.lnk`, `.url`) nach `Desktop-Symbole\Public` und
 `Desktop-Symbole\Default`; Ordner und Dateien dort nennt das Protokoll. Beim
 Wiederherstellen kommen fehlende Verknüpfungen in dieselben Ordner neben dem gewählten
-Profil, vorhandene bleiben unangetastet, Verweise auf den alten PC werden entfernt.
+Profil, vorhandene bleiben unangetastet, Verweise auf den alten PC werden entfernt. Von
+*Desktop-Symbole* und *Desktop-Symbole + Public- und Default-Ordner* lässt sich immer
+nur einer anhaken – der zweite enthält den ersten.
 **Angeheftete Programme**: Das Tool sichert die **an die Taskleiste angehefteten
 Symbole** samt Reihenfolge und heftet sie wieder an (der Explorer startet dafür kurz neu).
 

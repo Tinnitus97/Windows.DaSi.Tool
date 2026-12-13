@@ -873,7 +873,12 @@ internal static class Program
                 rows.Count == 12 && rows.Count(cb => cb.IsChecked == true) == 10 && Row(DesignOption.Screenshot).IsChecked != true
                 && Row(DesignOption.SharedIcons).IsChecked != true
                 && DialogText(d).Contains("Desktop-Symbole + Public- und Default-Ordner")
-                && d.Title == "Design & Desktop sichern" && DialogText(d).Contains("10 von 12 gewählt"), DialogText(d));
+                && d.Title == "Design & Desktop sichern" && DialogText(d).Contains("10 von 11 gewählt"), DialogText(d));
+            Click(Row(DesignOption.SharedIcons));
+            Check("desktop icons with Public and Default ticked: the plain desktop icons go out",
+                Row(DesignOption.SharedIcons).IsChecked == true && Row(DesignOption.Icons).IsChecked != true && DialogText(d).Contains("10 von 11 gewählt"), DialogText(d));
+            Click(Row(DesignOption.Icons));
+            Check("and the other way round", Row(DesignOption.Icons).IsChecked == true && Row(DesignOption.SharedIcons).IsChecked != true);
             Check("list: what belongs to each part, the long text in the tooltip",
                 DialogText(d).Contains("Dateiendungen, versteckte Dateien") && DialogText(d).Contains("Taskleiste, mit Reihenfolge")
                 && (ToolTip.GetTip(Row(DesignOption.Pins)) as string ?? "").Contains("Explorer kurz neu"), DialogText(d));
@@ -886,7 +891,8 @@ internal static class Program
             Click(FindButton(d, "Keine"));
             Check("none: apply only after a choice", !FindButton(d, "Übernehmen").IsEffectivelyEnabled && DialogText(d).Contains("Nichts gewählt"), DialogText(d));
             Click(FindButton(d, "Alle"));
-            Check("all: twelve", DialogText(d).Contains("12 von 12 gewählt"), DialogText(d));
+            Check("all: eleven - of the desktop icons only the one with Public and Default",
+                DialogText(d).Contains("11 von 11 gewählt") && Row(DesignOption.SharedIcons).IsChecked == true && Row(DesignOption.Icons).IsChecked != true, DialogText(d));
             Click(FindButton(d, "Keine"));
             Click(Row(DesignOption.FolderOptions));
             Click(Row(DesignOption.Pins));

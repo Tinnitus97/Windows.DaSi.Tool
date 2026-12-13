@@ -26,7 +26,8 @@ public static class DesignSelectionDialog
     public static async Task<List<DesignOption>?> Show(Window owner, IReadOnlyList<DesignOptions.Entry> entries, bool restore,
                                                          IReadOnlyCollection<DesignOption>? preselected = null)
     {
-        var before = new HashSet<DesignOption>(preselected ?? Array.Empty<DesignOption>());
+        // Desktop icons on their own or with Public and Default: only one of the two.
+        var before = new HashSet<DesignOption>(DesignOptions.OneOfIcons(preselected ?? Array.Empty<DesignOption>()));
         var tcs = new TaskCompletionSource<List<DesignOption>?>();
 
         var lines = new List<(CheckBox Cb, DesignOptions.Entry E)>();
@@ -83,13 +84,27 @@ public static class DesignSelectionDialog
         void Summarize()
         {
             var chosen = lines.Count(z => z.Cb.IsChecked == true);
-            var offered = lines.Count(z => z.E.Available);
+            // Of a pair that excludes each other only one counts.
+            var offered = lines.Count(z => z.E.Available
+                                           && !(DesignOptions.ExclusiveWith(z.E.Option) is { } other && z.E.Option < other
+                                                && lines.Any(y => y.E.Option == other && y.E.Available)));
             btnOk.IsEnabled = chosen > 0;
             sum.Text = chosen == 0 ? Loc.Tr("Nichts gewählt", "Nothing selected")
                 : Loc.Tr($"{chosen} von {offered} gewählt", $"{chosen} of {offered} selected");
         }
 
-        foreach (var z in lines) z.Cb.IsCheckedChanged += (_, _) => Summarize();
+        foreach (var z in lines)
+        {
+            var line = z;
+            line.Cb.IsCheckedChanged += (_, _) =>
+            {
+                // Ticked: the other one of an exclusive pair goes out.
+                if (line.Cb.IsChecked == true && DesignOptions.ExclusiveWith(line.E.Option) is { } other)
+                    foreach (var y in lines.Where(y => y.E.Option == other)) y.Cb.IsChecked = false;
+                Summarize();
+            };
+        }
+        // In the order of the list - of the desktop icons the one with Public and Default stays.
         btnAll.Click += (_, _) => { foreach (var z in lines.Where(z => z.E.Available)) z.Cb.IsChecked = true; };
         btnNone.Click += (_, _) => { foreach (var z in lines) z.Cb.IsChecked = false; };
 

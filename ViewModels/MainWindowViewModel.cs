@@ -556,10 +556,10 @@ public partial class MainWindowViewModel : ObservableObject
     /// hand).
     /// </summary>
     private List<DesignOption> DesignDefaults()
-        => DesignEntries().Where(e => e.Available
+        => DesignOptions.OneOfIcons(DesignEntries().Where(e => e.Available
                                       && (e.Option != DesignOption.Screenshot || (IsRestoreMode && !_hasIcons && !_hasPins))
                                       && (e.Option != DesignOption.SharedIcons || IsRestoreMode))
-                          .Select(e => e.Option).ToList();
+                          .Select(e => e.Option));
 
     private void NotifyDesignOptions()
     {
@@ -597,7 +597,8 @@ public partial class MainWindowViewModel : ObservableObject
             }
             // Only what can be chosen here.
             var offered = entries.Where(e => e.Available).Select(e => e.Option).ToHashSet();
-            picked = picked.Where(offered.Contains).Distinct().OrderBy(o => o).ToList();
+            // Desktop icons on their own or with Public and Default: only one of the two.
+            picked = DesignOptions.OneOfIcons(picked.Where(offered.Contains)).OrderBy(o => o).ToList();
             if (picked.Count == 0)
             {
                 _designChosen = null;

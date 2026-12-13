@@ -57,6 +57,25 @@ public static class DesignOptions
         => Takes(choice, DesignOption.Icons) || Takes(choice, DesignOption.SharedIcons);
 
     /// <summary>
+    /// Desktop icons on their own or with Public and Default - only one of the
+    /// two can be ticked: the other one of the pair, null for every other part.
+    /// </summary>
+    public static DesignOption? ExclusiveWith(DesignOption o) => o switch
+    {
+        DesignOption.Icons => DesignOption.SharedIcons,
+        DesignOption.SharedIcons => DesignOption.Icons,
+        _ => null,
+    };
+
+    /// <summary>Both desktop icon parts in a choice: the one with Public and Default stays - it holds the other.</summary>
+    public static List<DesignOption> OneOfIcons(IEnumerable<DesignOption> choice)
+    {
+        var result = choice.Distinct().ToList();
+        if (result.Contains(DesignOption.SharedIcons)) result.Remove(DesignOption.Icons);
+        return result;
+    }
+
+    /// <summary>
     /// Does the choice take the shared desktops? Only if chosen: without a choice
     /// (callers of the time before the list) nothing changes.
     /// </summary>

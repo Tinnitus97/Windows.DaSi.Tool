@@ -1835,6 +1835,12 @@ internal static partial class Program
                 { (DesignOption.Icons, true, "icon positions"), (DesignOption.SharedIcons, true, "icon positions, Public, Default"),
                   (DesignOption.Pins, false, "not in the backup"), (DesignOption.Screenshot, true, "open the picture") }),
                 string.Join(" | ", desktopRestore.Select(e => e.Detail)));
+            Check("desktop icons on their own or with Public and Default: only one of the two",
+                DesignOptions.ExclusiveWith(DesignOption.Icons) == DesignOption.SharedIcons && DesignOptions.ExclusiveWith(DesignOption.SharedIcons) == DesignOption.Icons
+                && DesignOptions.ExclusiveWith(DesignOption.Pins) is null
+                && DesignOptions.OneOfIcons(new[] { DesignOption.Icons, DesignOption.Colors, DesignOption.SharedIcons, DesignOption.Colors })
+                       .SequenceEqual(new[] { DesignOption.Colors, DesignOption.SharedIcons })
+                && DesignOptions.OneOfIcons(new[] { DesignOption.Icons, DesignOption.Pins }).SequenceEqual(new[] { DesignOption.Icons, DesignOption.Pins }));
             Check("restore: shared desktops without icon positions", DesignOptions.DesktopEntries(true, false, true, false, false, De)[1].Detail == "Public, Default");
             Check("desktop icons: on their own or with Public and Default - the shared ones only when chosen",
                 DesignOptions.TakesIcons(null) && DesignOptions.TakesIcons(new[] { DesignOption.SharedIcons }) && !DesignOptions.TakesIcons(new[] { DesignOption.Pins })

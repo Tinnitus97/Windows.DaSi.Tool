@@ -22,9 +22,13 @@ die Versionierung folgt [Semantic Versioning](https://semver.org/lang/de/).
   `C:\Users\Public\Desktop`) – auch wenn das Profil auf einer anderen Platte liegt.
   Beim Wiederherstellen kommen fehlende Verknüpfungen dorthin zurück, bevor die Symbole
   an ihre Stelle gesetzt werden; vorhandene bleiben unangetastet, Verweise auf den alten
-  PC werden entfernt wie beim eigenen Desktop. Beim Sichern ist der Punkt nicht
-  vorgewählt, beim Wiederherstellen, wenn die Sicherung die Ordner enthält. Ohne diesen
-  Punkt ändert sich nichts – auch nicht für Sicherungen älterer Versionen.
+  PC werden entfernt wie beim eigenen Desktop. Von den beiden Punkten *Desktop-Symbole*
+  und *Desktop-Symbole + Public- und Default-Ordner* lässt sich immer nur einer anhaken:
+  Wer den einen anhakt, nimmt den anderen heraus, „Alle“ nimmt den mit Public und
+  Default, und die Zählung („10 von 11 gewählt“) rechnet das Paar einmal. Beim Sichern
+  ist der neue Punkt nicht vorgewählt, beim Wiederherstellen statt *Desktop-Symbole*,
+  wenn die Sicherung die Ordner enthält. Ohne diesen Punkt ändert sich nichts – auch
+  nicht für Sicherungen älterer Versionen.
 
 ---
 
