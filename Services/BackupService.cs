@@ -2755,7 +2755,9 @@ public sealed class BackupService
     /// </summary>
     public async Task BackupDesktopIcons()
     {
-        bool icons = Takes(DesignOption.Icons), pins = Takes(DesignOption.Pins);
+        bool icons = DesignOptions.TakesIcons(DesignChoice), pins = Takes(DesignOption.Pins);
+        // The shared desktops are plain folders - whoever is signed in.
+        if (DesignOptions.TakesShared(DesignChoice)) BackupSharedDesktops();
         if (!DesktopBelongsToProfile(icons ? "Keine Symbolpositionen gesichert" : "Taskleiste nicht gesichert",
                                      icons ? "No icon positions backed up" : "Taskbar not backed up")) return;
         if (icons)
@@ -2897,34 +2899,8 @@ public sealed class BackupService
                     + $"{missing.Count} go onto the desktop, {saved.Count - missing.Count} are already there and stay untouched."));
         if (missing.Count == 0) return;
 
-        var put = new List<string>();
-        var failed = new List<string>();
-        // The computer of the backup - only references to it are removed (ShortcutFile).
-        bool cleanUp = !string.IsNullOrWhiteSpace(oldComputer) && !oldComputer.Equals(Environment.MachineName, StringComparison.OrdinalIgnoreCase);
-        int referencesRemoved = 0;
-        foreach (var name in missing)
-        {
-            if (_cancel.IsCancelled) return;
-            try
-            {
-                // Without the reference to the old computer: with it, Windows would ask that
-                // computer for network credentials when the target is missing (ShortcutFile).
-                var bytes = File.ReadAllBytes(Path.Combine(source, name));
-                if (name.EndsWith(".lnk", StringComparison.OrdinalIgnoreCase))
-                {
-                    if (cleanUp && ShortcutFile.RefersTo(bytes, oldComputer!) && ShortcutFile.ForNewComputer(bytes, oldComputer!) is { } clean)
-                    {
-                        bytes = clean;
-                        referencesRemoved++;
-                    }
-                }
-                // CreateNew: never overwrites - a shortcut that appeared meanwhile stays.
-                using (var file = new FileStream(Path.Combine(desktop, name), FileMode.CreateNew, FileAccess.Write))
-                    file.Write(bytes);
-                put.Add(name);
-            }
-            catch (Exception ex) { failed.Add($"{DesktopFiles.DisplayName(name)} ({ex.Message})"); }
-        }
+        var (put, failed, referencesRemoved) = PutShortcuts(source, desktop, missing, oldComputer);
+        if (_cancel.IsCancelled) return;
         if (put.Count > 0)
             _log(Loc.Tr($"[ERFOLG] Auf den Desktop gelegt: {UserFonts.Names(put.Select(DesktopFiles.DisplayName).ToList(), 15, Loc.Tr)}.",
                         $"[SUCCESS] Put on the desktop: {UserFonts.Names(put.Select(DesktopFiles.DisplayName).ToList(), 15, Loc.Tr)}."));
@@ -2954,6 +2930,126 @@ public sealed class BackupService
                         + $"sind nicht in dieser Sicherung: {UserFonts.Names(data, 15, Loc.Tr)}.",
                         $"[WARNING] {data.Count} shortcut(s) on the desktop point to nothing here - their target is missing, the data from the user profile "
                         + $"is not in this backup: {UserFonts.Names(data, 15, Loc.Tr)}."));
+    }
+
+    /// <summary>
+    /// Copies the shortcuts <paramref name="names"/> from the backup into a
+    /// desktop folder - never over an existing one. Without the reference to
+    /// the old computer: with it, Windows would ask that computer for network
+    /// credentials when the target is missing (<see cref="ShortcutFile"/>).
+    /// </summary>
+    private (List<string> Put, List<string> Failed, int ReferencesRemoved) PutShortcuts(string source, string target, IEnumerable<string> names,
+                                                                                         string? oldComputer)
+    {
+        var put = new List<string>();
+        var failed = new List<string>();
+        // The computer of the backup - only references to it are removed (ShortcutFile).
+        bool cleanUp = !string.IsNullOrWhiteSpace(oldComputer) && !oldComputer.Equals(Environment.MachineName, StringComparison.OrdinalIgnoreCase);
+        int referencesRemoved = 0;
+        foreach (var name in names)
+        {
+            if (_cancel.IsCancelled) break;
+            try
+            {
+                var bytes = File.ReadAllBytes(Path.Combine(source, name));
+                if (name.EndsWith(".lnk", StringComparison.OrdinalIgnoreCase)
+                    && cleanUp && ShortcutFile.RefersTo(bytes, oldComputer!) && ShortcutFile.ForNewComputer(bytes, oldComputer!) is { } clean)
+                {
+                    bytes = clean;
+                    referencesRemoved++;
+                }
+                // CreateNew: never overwrites - a shortcut that appeared meanwhile stays.
+                using (var file = new FileStream(Path.Combine(target, name), FileMode.CreateNew, FileAccess.Write))
+                    file.Write(bytes);
+                put.Add(name);
+            }
+            catch (Exception ex) { failed.Add($"{DesktopFiles.DisplayName(name)} ({ex.Message})"); }
+        }
+        return (put, failed, referencesRemoved);
+    }
+
+    /// <summary>
+    /// "Desktop icons + Public and Default": the shortcuts of the shared desktops
+    /// into Desktop-Symbole\Public and \Default (<see cref="DesktopFiles.SharedDesktop"/>).
+    /// Only the shortcuts - what else lies there is named.
+    /// </summary>
+    private void BackupSharedDesktops()
+    {
+        foreach (var name in DesktopFiles.SharedNames)
+        {
+            if (_cancel.IsCancelled) return;
+            var target = DesktopFiles.SharedBackupFolder(BackupPath, name);
+            var label = DesktopFiles.SharedLabel(name, Loc.Tr);
+            // A fresh copy each time: shortcuts removed since must not stay in the backup.
+            try { if (Directory.Exists(target)) Directory.Delete(target, recursive: true); } catch { /* then it stays */ }
+            var desktop = DesktopFiles.SharedDesktop(SourcePath, name);
+            if (!Directory.Exists(desktop))
+            {
+                _log(Loc.Tr($"[INFO] Den Desktop {label} gibt es hier nicht: {desktop}", $"[INFO] The desktop {label} does not exist here: {desktop}"));
+                continue;
+            }
+            var (shortcuts, others) = DesktopFiles.Content(desktop);
+            others = others.Where(n => !ProfileExcludes.SameFolder(Path.Combine(desktop, n), BackupPath)).ToList();
+            if (shortcuts.Count == 0)
+                _log(Loc.Tr($"[INFO] Auf dem Desktop {label} liegen keine Verknüpfungen.", $"[INFO] There are no shortcuts on the desktop {label}."));
+            var saved = new List<string>();
+            var failed = new List<string>();
+            foreach (var s in shortcuts)
+            {
+                try
+                {
+                    Directory.CreateDirectory(target);
+                    File.Copy(Path.Combine(desktop, s), Path.Combine(target, s), overwrite: true);
+                    saved.Add(DesktopFiles.DisplayName(s));
+                }
+                catch (Exception ex) { failed.Add($"{DesktopFiles.DisplayName(s)} ({ex.Message})"); }
+            }
+            if (saved.Count > 0)
+                _log(Loc.Tr($"[ERFOLG] {saved.Count} Verknüpfung(en) vom Desktop {label} gesichert: {UserFonts.Names(saved, 15, Loc.Tr)}.",
+                            $"[SUCCESS] {saved.Count} shortcut(s) from the desktop {label} backed up: {UserFonts.Names(saved, 15, Loc.Tr)}."));
+            if (failed.Count > 0)
+                _log(Loc.Tr($"[WARNUNG] {failed.Count} Verknüpfung(en) vom Desktop {label} ließen sich nicht kopieren: {string.Join(", ", failed)}.",
+                            $"[WARNING] {failed.Count} shortcut(s) from the desktop {label} could not be copied: {string.Join(", ", failed)}."));
+            if (others.Count > 0)
+                _log(Loc.Tr($"[INFO] Ordner und Dateien auf dem Desktop {label} werden nicht gesichert - nur die Verknüpfungen: {UserFonts.Names(others, 15, Loc.Tr)}.",
+                            $"[INFO] Folders and files on the desktop {label} are not backed up - only the shortcuts: {UserFonts.Names(others, 15, Loc.Tr)}."));
+        }
+    }
+
+    /// <summary>
+    /// Puts the backed-up shortcuts of the shared desktops back - next to the
+    /// selected profile, only those not there yet.
+    /// </summary>
+    private void RestoreSharedDesktops(string? oldComputer)
+    {
+        foreach (var name in DesktopFiles.SharedNames)
+        {
+            if (_cancel.IsCancelled) return;
+            var source = DesktopFiles.SharedBackupFolder(BackupPath, name);
+            var saved = DesktopFiles.Content(source).Shortcuts;
+            if (saved.Count == 0) continue;
+            var label = DesktopFiles.SharedLabel(name, Loc.Tr);
+            var desktop = DesktopFiles.SharedDesktop(SourcePath, name);
+            try { Directory.CreateDirectory(desktop); }
+            catch (Exception ex)
+            {
+                _log(Loc.Tr($"[FEHLER] Der Desktop {label} ließ sich nicht anlegen ({desktop}): {ex.Message}",
+                            $"[ERROR] The desktop {label} could not be created ({desktop}): {ex.Message}"));
+                continue;
+            }
+            var missing = saved.Where(n => !File.Exists(Path.Combine(desktop, n)) && !Directory.Exists(Path.Combine(desktop, n))).ToList();
+            var (put, failed, referencesRemoved) = PutShortcuts(source, desktop, missing, oldComputer);
+            _log(Loc.Tr($"[ERFOLG] Desktop {label}: {put.Count} Verknüpfung(en) dazugelegt, {saved.Count - missing.Count} waren schon da und bleiben unangetastet"
+                        + (put.Count > 0 ? $": {UserFonts.Names(put.Select(DesktopFiles.DisplayName).ToList(), 15, Loc.Tr)}." : "."),
+                        $"[SUCCESS] Desktop {label}: {put.Count} shortcut(s) added, {saved.Count - missing.Count} were there already and stay untouched"
+                        + (put.Count > 0 ? $": {UserFonts.Names(put.Select(DesktopFiles.DisplayName).ToList(), 15, Loc.Tr)}." : ".")));
+            if (referencesRemoved > 0)
+                _log(Loc.Tr($"[INFO] {referencesRemoved} davon verweisen nicht mehr auf den alten PC ({oldComputer}).",
+                            $"[INFO] {referencesRemoved} of them no longer refer to the old computer ({oldComputer})."));
+            if (failed.Count > 0)
+                _log(Loc.Tr($"[FEHLER] {failed.Count} Verknüpfung(en) ließen sich nicht auf den Desktop {label} legen: {string.Join(", ", failed)}.",
+                            $"[ERROR] {failed.Count} shortcut(s) could not be put on the desktop {label}: {string.Join(", ", failed)}."));
+        }
     }
 
     /// <summary>
@@ -3042,12 +3138,16 @@ public sealed class BackupService
     public async Task RestoreDesktopIcons()
     {
         // As far as chosen: the icons (positions, shortcuts) and the pinned programs.
-        bool icons = Takes(DesignOption.Icons), pins = Takes(DesignOption.Pins);
+        bool icons = DesignOptions.TakesIcons(DesignChoice), pins = Takes(DesignOption.Pins), shared = DesignOptions.TakesShared(DesignChoice);
         var file = DesktopIcons.FilePath(BackupPath);
         var layout = icons ? DesktopIcons.Load(file) : null;
         var taskbar = pins ? Taskbar.Load(BackupPath) : null;
+        // The shared desktops first - plain folders, whoever is signed in - so their
+        // icons exist when the positions are applied.
+        if (shared) RestoreSharedDesktops(layout?.Computer);
         if (layout is null && taskbar is null && !(icons && Directory.Exists(DesktopFiles.BackupFolder(BackupPath))))
         {
+            if (shared && AppCatalog.HasSharedDesktops(BackupPath)) return;
             _log(Loc.Tr($"[FEHLER] In der Sicherung liegen weder Symbolpositionen noch Taskleisten-Symbole: {file}",
                         $"[ERROR] The backup contains neither icon positions nor taskbar icons: {file}"));
             return;

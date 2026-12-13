@@ -247,10 +247,14 @@ public static class AppCatalog
         => DesktopScreenshot.FindImages(Path.Combine(backup, DesktopScreenshot.FolderName)).Count > 0;
 
     /// <summary>Design &amp; Desktop: icon positions or taskbar in the backup?</summary>
-    public static bool HasDesktopIcons(string backup) => HasIconPositions(backup) || HasPinnedPrograms(backup);
+    public static bool HasDesktopIcons(string backup) => HasIconPositions(backup) || HasPinnedPrograms(backup) || HasSharedDesktops(backup);
 
     /// <summary>Design &amp; Desktop, option desktop icons: their positions, or the shortcuts backed up without the profile.</summary>
     public static bool HasIconPositions(string backup) => DesktopIcons.Exists(backup) || Directory.Exists(DesktopFiles.BackupFolder(backup));
+
+    /// <summary>Design &amp; Desktop, option desktop icons + Public and Default: shortcuts of a shared desktop.</summary>
+    public static bool HasSharedDesktops(string backup)
+        => DesktopFiles.SharedNames.Any(n => DesktopFiles.Content(DesktopFiles.SharedBackupFolder(backup, n)).Shortcuts.Count > 0);
 
     /// <summary>Design &amp; Desktop, option pinned programs.</summary>
     public static bool HasPinnedPrograms(string backup) => Taskbar.Exists(backup);

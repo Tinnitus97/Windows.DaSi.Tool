@@ -225,15 +225,15 @@ verworfen.
 Nach einer Neuinstallation ist der Desktop leer, und kaum jemand weiß noch, wo seine
 Verknüpfungen lagen. Die Kachel **Design & Desktop** fasst alles zusammen, was zum
 Aussehen des Arbeitsplatzes gehört – und jeder Teil davon ist einzeln wählbar, so wie bei
-*Ordner unter C:\*: Beim Anhaken erscheint eine Liste mit elf Punkten – **Hintergrund**,
+*Ordner unter C:\*: Beim Anhaken erscheint eine Liste mit zwölf Punkten – **Hintergrund**,
 **Farben**, **Akzentfarbe**, **Mauszeiger**, **Taskleiste**, **Start**, **Ordneroptionen**,
-**Schriftarten** (siehe oben), **Desktop-Symbole**, **Angeheftete Programme** und
-**Desktop-Foto**. Rechts neben jedem Punkt steht beim Sichern, was dazugehört, beim
+**Schriftarten** (siehe oben), **Desktop-Symbole**, **Desktop-Symbole + Public- und
+Default-Ordner**, **Angeheftete Programme** und **Desktop-Foto**. Rechts neben jedem Punkt steht beim Sichern, was dazugehört, beim
 Wiederherstellen, was die Sicherung davon enthält (etwa „dunkel“, „#0063B1“, „2
 Schriftarten“). „Übernehmen“ merkt die Auswahl nur vor; los geht es mit *Ausgewählte
 Aktionen starten*. Der Knopf in der Kachel zeigt, wie viele Punkte vorgemerkt sind
-(„10 Optionen …“), und öffnet die Liste wieder. Beim Sichern ist alles außer dem Foto
-vorgewählt; was nicht gewählt ist, kommt auch nicht in die Sicherung. Beim
+(„10 Optionen …“), und öffnet die Liste wieder. Beim Sichern ist alles außer dem Foto und
+den Public- und Default-Ordnern vorgewählt; was nicht gewählt ist, kommt auch nicht in die Sicherung. Beim
 Wiederherstellen ist vorgewählt, was in der Sicherung liegt – das Foto nur, wenn es
 weder Symbolpositionen noch angeheftete Programme gibt (dann ordnet man nach ihm). Bis
 1.3.5 Beta 1 hatte die Kachel dafür drei eigene Haken (*Design & Schriften*,
@@ -241,6 +241,14 @@ weder Symbolpositionen noch angeheftete Programme gibt (dann ordnet man nach ihm
 
 **Desktop-Symbole** (wie *DesktopOK*): Das Tool merkt sich, welches Symbol wo liegt, und
 setzt beim Wiederherstellen jedes wieder an seine Stelle — automatisch.
+**Desktop-Symbole + Public- und Default-Ordner**: wie *Desktop-Symbole*, dazu die
+Verknüpfungen der gemeinsamen Desktops. **Public** (`C:\Users\Public\Desktop`) zeigt
+Windows jedem Benutzer – Installationsprogramme legen ihre Symbole meist dort ab.
+**Default** (`C:\Users\Default\Desktop`) ist die Vorlage für neue Benutzerkonten. Gesichert
+werden nur die Verknüpfungen (`.lnk`, `.url`) nach `Desktop-Symbole\Public` und
+`Desktop-Symbole\Default`; Ordner und Dateien dort nennt das Protokoll. Beim
+Wiederherstellen kommen fehlende Verknüpfungen in dieselben Ordner neben dem gewählten
+Profil, vorhandene bleiben unangetastet, Verweise auf den alten PC werden entfernt.
 **Angeheftete Programme**: Das Tool sichert die **an die Taskleiste angehefteten
 Symbole** samt Reihenfolge und heftet sie wieder an (der Explorer startet dafür kurz neu).
 

@@ -7,7 +7,7 @@ namespace WindowsDaSiTool.Services;
 
 /// <summary>
 /// What "Design &amp; Desktop" can back up and restore - each one can be chosen
-/// on its own. The first eight are the design (Design.json), the last three
+/// on its own. The first eight are the design (Design.json), the last four
 /// the desktop. Until 1.3.5 Beta 1 these were three boxes in the item: design,
 /// icons + taskbar, picture.
 /// </summary>
@@ -23,6 +23,11 @@ public enum DesignOption
     Fonts,
     /// <summary>Where the desktop icons are (and the shortcuts without the profile).</summary>
     Icons,
+    /// <summary>
+    /// The desktop icons and, on top, the shortcuts of the shared desktops
+    /// Public (all users) and Default (new accounts) - includes <see cref="Icons"/>.
+    /// </summary>
+    SharedIcons,
     /// <summary>The programs pinned to the taskbar, with their order.</summary>
     Pins,
     /// <summary>A picture of the desktop.</summary>
@@ -45,7 +50,17 @@ public static class DesignOptions
     public static readonly IReadOnlyList<DesignOption> All = Enum.GetValues<DesignOption>().Where(IsDesign).ToList();
 
     /// <summary>A design option - not one of the desktop.</summary>
-    public static bool IsDesign(DesignOption o) => o is not (DesignOption.Icons or DesignOption.Pins or DesignOption.Screenshot);
+    public static bool IsDesign(DesignOption o) => o is not (DesignOption.Icons or DesignOption.SharedIcons or DesignOption.Pins or DesignOption.Screenshot);
+
+    /// <summary>Does the choice take the desktop icons - on their own or with Public and Default?</summary>
+    public static bool TakesIcons(IReadOnlyCollection<DesignOption>? choice)
+        => Takes(choice, DesignOption.Icons) || Takes(choice, DesignOption.SharedIcons);
+
+    /// <summary>
+    /// Does the choice take the shared desktops? Only if chosen: without a choice
+    /// (callers of the time before the list) nothing changes.
+    /// </summary>
+    public static bool TakesShared(IReadOnlyCollection<DesignOption>? choice) => choice?.Contains(DesignOption.SharedIcons) == true;
 
     /// <summary>One line in the list.</summary>
     /// <param name="Detail">Backup: what belongs to it. Restore: what the backup holds.</param>
@@ -77,6 +92,7 @@ public static class DesignOptions
         DesignOption.FolderOptions => tr("Ordneroptionen", "Folder options"),
         DesignOption.Fonts => tr("Schriftarten", "Fonts"),
         DesignOption.Icons => tr("Desktop-Symbole", "Desktop icons"),
+        DesignOption.SharedIcons => tr("Desktop-Symbole + Public- und Default-Ordner", "Desktop icons + Public and Default folders"),
         DesignOption.Pins => tr("Angeheftete Programme", "Pinned programs"),
         _ => tr("Desktop-Foto", "Desktop picture"),
     };
@@ -93,6 +109,7 @@ public static class DesignOptions
         DesignOption.FolderOptions => tr("Dateiendungen, versteckte Dateien …", "file extensions, hidden files …"),
         DesignOption.Fonts => tr("selbst installierte", "self-installed"),
         DesignOption.Icons => tr("Lage der Symbole", "icon positions"),
+        DesignOption.SharedIcons => tr("auch für alle Benutzer", "also for all users"),
         DesignOption.Pins => tr("Taskleiste, mit Reihenfolge", "taskbar, with their order"),
         _ => tr("ein Bild pro Bildschirm", "one picture per screen"),
     };
@@ -122,6 +139,12 @@ public static class DesignOptions
                                  "Remembers where each desktop icon is (like DesktopOK), including system icons such as \"This PC\". "
                                  + "The icons themselves are files in the user profile - if it is not backed up, the shortcuts from the desktop come along. "
                                  + "Folders and files on the desktop only with the user profile."),
+        DesignOption.SharedIcons => tr("Wie \"Desktop-Symbole\" und dazu die Verknüpfungen der gemeinsamen Desktops: \"Public\" (C:\\Users\\Public\\Desktop) zeigt Windows "
+                                       + "jedem Benutzer, Installationsprogramme legen ihre Symbole meist dort ab. \"Default\" (C:\\Users\\Default\\Desktop) ist die Vorlage für neue Benutzerkonten. "
+                                       + "Nur die Verknüpfungen, keine Ordner und Dateien. Beim Wiederherstellen kommen fehlende dazu, vorhandene bleiben unangetastet.",
+                                       "Like \"Desktop icons\" and on top the shortcuts of the shared desktops: Windows shows \"Public\" (C:\\Users\\Public\\Desktop) "
+                                       + "to every user, installers mostly put their icons there. \"Default\" (C:\\Users\\Default\\Desktop) is the template for new user accounts. "
+                                       + "Only the shortcuts, no folders and files. When restoring, missing ones are added, existing ones stay untouched."),
         DesignOption.Pins => tr("Die an die Taskleiste angehefteten Programme samt Reihenfolge. Programme, die auf dem neuen Rechner woanders liegen, werden angepasst. "
                                 + "Beim Wiederherstellen startet der Explorer kurz neu.",
                                 "The programs pinned to the taskbar, with their order. Programs that live somewhere else on the new computer are adjusted. "
@@ -135,7 +158,7 @@ public static class DesignOptions
         => All.Select(o => new Entry(o, Label(o, tr), Contents(o, tr), true, Tip(o, tr))).ToList();
 
     /// <summary>The desktop part of the list - when restoring only what the backup holds.</summary>
-    public static List<Entry> DesktopEntries(bool restore, bool hasIcons, bool hasPins, bool hasScreenshot, Func<string, string, string> tr)
+    public static List<Entry> DesktopEntries(bool restore, bool hasIcons, bool hasShared, bool hasPins, bool hasScreenshot, Func<string, string, string> tr)
     {
         var missing = tr("nicht in der Sicherung", "not in the backup");
         Entry Line(DesignOption o, bool held, string inBackup)
@@ -143,6 +166,9 @@ public static class DesignOptions
         return new List<Entry>
         {
             Line(DesignOption.Icons, hasIcons, tr("Lage der Symbole", "icon positions")),
+            // Restore: the icons along with it, as far as the backup holds them.
+            Line(DesignOption.SharedIcons, hasShared, hasIcons ? tr("Lage der Symbole, Public, Default", "icon positions, Public, Default")
+                                                               : tr("Public, Default", "Public, Default")),
             Line(DesignOption.Pins, hasPins, tr("Taskleiste", "taskbar")),
             Line(DesignOption.Screenshot, hasScreenshot, tr("Foto öffnen", "open the picture")),
         };

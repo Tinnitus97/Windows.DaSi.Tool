@@ -7,6 +7,27 @@ die Versionierung folgt [Semantic Versioning](https://semver.org/lang/de/).
 
 ---
 
+## [Unveröffentlicht]
+
+### Hinzugefügt
+
+- **Desktop-Symbole auch aus den Ordnern Public und Default.** Neuer Punkt in der Liste von
+  *Design & Desktop*: **Desktop-Symbole + Public- und Default-Ordner** – wie
+  *Desktop-Symbole*, dazu die Verknüpfungen der gemeinsamen Desktops. *Public*
+  (`C:\Users\Public\Desktop`) zeigt Windows jedem Benutzer, Installationsprogramme legen
+  ihre Symbole meist dort ab; *Default* (`C:\Users\Default\Desktop`) ist die Vorlage für
+  neue Benutzerkonten. Gesichert werden nur die Verknüpfungen (`.lnk`, `.url`) nach
+  `Desktop-Symbole\Public` und `Desktop-Symbole\Default`, Ordner und Dateien dort nennt
+  das Protokoll. Gesucht wird neben dem gewählten Profil (`C:\Users\Anwender` →
+  `C:\Users\Public\Desktop`) – auch wenn das Profil auf einer anderen Platte liegt.
+  Beim Wiederherstellen kommen fehlende Verknüpfungen dorthin zurück, bevor die Symbole
+  an ihre Stelle gesetzt werden; vorhandene bleiben unangetastet, Verweise auf den alten
+  PC werden entfernt wie beim eigenen Desktop. Beim Sichern ist der Punkt nicht
+  vorgewählt, beim Wiederherstellen, wenn die Sicherung die Ordner enthält. Ohne diesen
+  Punkt ändert sich nichts – auch nicht für Sicherungen älterer Versionen.
+
+---
+
 ## [1.3.5-beta.2] - 2026-12-12
 
 Alles aus [1.3.5 Beta 1](https://github.com/Tinnitus97/Windows.DaSi.Tool/releases/tag/1.3.5-beta.1), dazu:

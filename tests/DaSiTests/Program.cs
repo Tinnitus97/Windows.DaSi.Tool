@@ -1772,8 +1772,8 @@ internal static partial class Program
         Console.WriteLine("\n== Design & Desktop: each part on its own ==");
         {
             var all = Enum.GetValues<DesignOption>();
-            Check("eleven parts: eight of the design, three of the desktop", all.Length == 11 && DesignOptions.All.Count == 8
-                && DesignOptions.All.All(DesignOptions.IsDesign) && !DesignOptions.IsDesign(DesignOption.Icons)
+            Check("twelve parts: eight of the design, four of the desktop", all.Length == 12 && DesignOptions.All.Count == 8
+                && DesignOptions.All.All(DesignOptions.IsDesign) && !DesignOptions.IsDesign(DesignOption.Icons) && !DesignOptions.IsDesign(DesignOption.SharedIcons)
                 && !DesignOptions.IsDesign(DesignOption.Pins) && !DesignOptions.IsDesign(DesignOption.Screenshot));
             Check("every part has a name, a short and a long text - in both languages",
                 all.All(o => DesignOptions.Label(o, De).Length > 0 && DesignOptions.Label(o, En).Length > 0 && DesignOptions.Label(o, De) != DesignOptions.Label(o, En) | o == DesignOption.Start
@@ -1781,7 +1781,8 @@ internal static partial class Program
                              && DesignOptions.Tip(o, De).Length > 20 && DesignOptions.Tip(o, De) != DesignOptions.Tip(o, En)));
             Check("names in the list: the parts of the three former boxes",
                 string.Join(", ", all.Select(o => DesignOptions.Label(o, De)))
-                == "Hintergrund, Farben, Akzentfarbe, Mauszeiger, Taskleiste, Start, Ordneroptionen, Schriftarten, Desktop-Symbole, Angeheftete Programme, Desktop-Foto",
+                == "Hintergrund, Farben, Akzentfarbe, Mauszeiger, Taskleiste, Start, Ordneroptionen, Schriftarten, Desktop-Symbole, "
+                   + "Desktop-Symbole + Public- und Default-Ordner, Angeheftete Programme, Desktop-Foto",
                 string.Join(", ", all.Select(o => DesignOptions.Label(o, De))));
             Check("a group of registry values for each design part but wallpaper and fonts",
                 DesignOptions.GroupOf(DesignOption.Colors) == DesignGroups.Colors && DesignOptions.GroupOf(DesignOption.Accent) == DesignGroups.Accent
@@ -1789,9 +1790,10 @@ internal static partial class Program
                 && DesignOptions.GroupOf(DesignOption.Start) == DesignGroups.Start && DesignOptions.GroupOf(DesignOption.FolderOptions) == DesignGroups.FolderOptions
                 && DesignOptions.GroupOf(DesignOption.Wallpaper) is null && DesignOptions.GroupOf(DesignOption.Fonts) is null && DesignOptions.GroupOf(DesignOption.Icons) is null);
 
-            var forBackup = DesignOptions.ForBackup(De).Concat(DesignOptions.DesktopEntries(false, false, false, false, De)).ToList();
-            Check("backup: all eleven available, with what belongs to them", forBackup.Count == 11 && forBackup.All(e => e.Available)
-                && forBackup[0].Detail == "Bild oder Volltonfarbe" && forBackup[9].Detail == "Taskleiste, mit Reihenfolge", string.Join(" | ", forBackup.Select(e => e.Detail)));
+            var forBackup = DesignOptions.ForBackup(De).Concat(DesignOptions.DesktopEntries(false, false, false, false, false, De)).ToList();
+            Check("backup: all twelve available, with what belongs to them", forBackup.Count == 12 && forBackup.All(e => e.Available)
+                && forBackup[0].Detail == "Bild oder Volltonfarbe" && forBackup.First(e => e.Option == DesignOption.Pins).Detail == "Taskleiste, mit Reihenfolge"
+                && forBackup.First(e => e.Option == DesignOption.SharedIcons).Detail == "auch für alle Benutzer", string.Join(" | ", forBackup.Select(e => e.Detail)));
 
             // Restore: what the backup holds.
             var held = Path.Combine(root, "auswahl", "sicherung");
@@ -1828,10 +1830,22 @@ internal static partial class Program
                 && DesignOptions.Held(DesignOption.Wallpaper, null, true, De) == "Bild (ältere Sicherung)" && DesignOptions.Held(DesignOption.Wallpaper, null, false, De) is null
                 && DesignOptions.Held(DesignOption.Wallpaper, new DesignBackup { Wallpaper = new WallpaperSetting { Kind = WallpaperSetting.KindSolidColor, Color = "kaputt" } }, false, De) == "Bild"
                 && DesignOptions.Held(DesignOption.Wallpaper, new DesignBackup { Wallpaper = new WallpaperSetting() }, false, En) == "image");
-            var desktopRestore = DesignOptions.DesktopEntries(true, true, false, true, En);
+            var desktopRestore = DesignOptions.DesktopEntries(true, true, true, false, true, En);
             Check("restore: the desktop parts as far as in the backup", desktopRestore.Select(e => (e.Option, e.Available, e.Detail)).SequenceEqual(new[]
-                { (DesignOption.Icons, true, "icon positions"), (DesignOption.Pins, false, "not in the backup"), (DesignOption.Screenshot, true, "open the picture") }),
+                { (DesignOption.Icons, true, "icon positions"), (DesignOption.SharedIcons, true, "icon positions, Public, Default"),
+                  (DesignOption.Pins, false, "not in the backup"), (DesignOption.Screenshot, true, "open the picture") }),
                 string.Join(" | ", desktopRestore.Select(e => e.Detail)));
+            Check("restore: shared desktops without icon positions", DesignOptions.DesktopEntries(true, false, true, false, false, De)[1].Detail == "Public, Default");
+            Check("desktop icons: on their own or with Public and Default - the shared ones only when chosen",
+                DesignOptions.TakesIcons(null) && DesignOptions.TakesIcons(new[] { DesignOption.SharedIcons }) && !DesignOptions.TakesIcons(new[] { DesignOption.Pins })
+                && !DesignOptions.TakesShared(null) && !DesignOptions.TakesShared(new[] { DesignOption.Icons }) && DesignOptions.TakesShared(new[] { DesignOption.SharedIcons }));
+            var someProfile = Path.Combine(root, "Users", "Anwender");
+            Check("shared desktops next to the profile, named for the log",
+                DesktopFiles.SharedDesktop(someProfile, DesktopFiles.PublicFolderName) == Path.Combine(root, "Users", "Public", "Desktop")
+                && DesktopFiles.SharedDesktop(someProfile + Path.DirectorySeparatorChar, DesktopFiles.DefaultFolderName) == Path.Combine(root, "Users", "Default", "Desktop")
+                && DesktopFiles.SharedBackupFolder(root, "Public") == Path.Combine(root, "Desktop-Symbole", "Public")
+                && DesktopFiles.SharedLabel(DesktopFiles.PublicFolderName, En) == "for all users (Public)"
+                && DesktopFiles.SharedLabel(DesktopFiles.DefaultFolderName, De) == "für neue Benutzerkonten (Default)");
 
             // Only the chosen ones.
             var values = new List<DesignEntry>

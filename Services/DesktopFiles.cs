@@ -30,6 +30,37 @@ public static class DesktopFiles
     /// <summary>Where the desktop files lie in a backup.</summary>
     public static string BackupFolder(string backup) => Path.Combine(backup, DesktopIcons.FolderName, FolderName);
 
+    // ---- The shared desktops: Public and Default ----
+    //
+    // Next to the user's own desktop Windows shows the one of "Public" - for all
+    // users; installers put their shortcuts there. "Default" is the template a
+    // new user account is made from. Both are folders next to the profiles
+    // (C:\Users\Public\Desktop, C:\Users\Default\Desktop). On request their
+    // shortcuts go into the backup as well - like the user's own, only the
+    // shortcuts.
+
+    /// <summary>The folder names of the shared profiles - in Windows and in the backup (Desktop-Symbole\Public ...).</summary>
+    public const string PublicFolderName = "Public", DefaultFolderName = "Default";
+
+    /// <summary>Public and Default.</summary>
+    public static readonly IReadOnlyList<string> SharedNames = new[] { PublicFolderName, DefaultFolderName };
+
+    /// <summary>
+    /// The desktop of a shared profile next to <paramref name="profile"/>:
+    /// C:\Users\Anwender -> C:\Users\Public\Desktop. Next to the profile, not
+    /// on this computer's C: - the profile may lie on another disk.
+    /// </summary>
+    public static string SharedDesktop(string profile, string name)
+        => Path.Combine(Path.GetDirectoryName(profile.TrimEnd('\\', '/')) ?? profile, name, "Desktop");
+
+    /// <summary>Where the shortcuts of a shared desktop lie in a backup: Desktop-Symbole\Public.</summary>
+    public static string SharedBackupFolder(string backup, string name) => Path.Combine(backup, DesktopIcons.FolderName, name);
+
+    /// <summary>"für alle Benutzer (Public)" - for the log.</summary>
+    public static string SharedLabel(string name, Func<string, string, string> tr)
+        => name == PublicFolderName ? tr("für alle Benutzer (Public)", "for all users (Public)")
+                                    : tr("für neue Benutzerkonten (Default)", "for new user accounts (Default)");
+
     /// <summary>Why the desktop files are (not) in the backup anyway.</summary>
     public enum Coverage
     {

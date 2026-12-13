@@ -504,8 +504,8 @@ public partial class MainWindowViewModel : ObservableObject
     // ---- Design & Desktop: pre-select the choice, like the folders under C:\\ ----
     //
     // Checking the item shows the list - each part on its own: the design
-    // (wallpaper, colors ... fonts), the desktop icons, the pinned programs and
-    // the desktop picture. "Übernehmen" (Apply) remembers them, and only the
+    // (wallpaper, colors ... fonts), the desktop icons (also with the shared
+    // desktops Public and Default), the pinned programs and the desktop picture. "Übernehmen" (Apply) remembers them, and only the
     // chosen ones run with "Ausgewählte Aktionen starten". The button in the
     // item shows the count and changes the choice. Until 1.3.5 Beta 1 the item
     // had three boxes of its own for this (design, icons + taskbar, picture).
@@ -527,35 +527,38 @@ public partial class MainWindowViewModel : ObservableObject
     /// <summary>What the run does with the item - derived from the choice: the design action, ...</summary>
     public bool PartDesign => SelDesignDesktop && ChosenDesignOptions.Any(DesignOptions.IsDesign);
     /// <summary>... the action for desktop icons and pinned programs (either or both), ...</summary>
-    public bool PartIcons => SelDesignDesktop && ChosenDesignOptions.Any(o => o is DesignOption.Icons or DesignOption.Pins);
+    public bool PartIcons => SelDesignDesktop && ChosenDesignOptions.Any(o => o is DesignOption.Icons or DesignOption.SharedIcons or DesignOption.Pins);
     /// <summary>... the desktop picture.</summary>
     public bool PartScreenshot => SelDesignDesktop && ChosenDesignOptions.Contains(DesignOption.Screenshot);
 
     /// <summary>The desktop icons themselves - only they need the profile (see ConfirmDesktopWithoutProfileAsync).</summary>
-    private bool DesktopIconsChosen => SelDesignDesktop && ChosenDesignOptions.Contains(DesignOption.Icons);
+    private bool DesktopIconsChosen => SelDesignDesktop && DesignOptions.TakesIcons(ChosenDesignOptions);
 
     /// <summary>The name of the icons part - for the question about the profile.</summary>
     private static string IconsLabel => DesignOptions.Label(DesignOption.Icons, Tr);
 
     // On restore: only what is in the backup (see CheckAvailability).
-    private bool _hasScreenshot = true, _hasIcons = true, _hasPins = true;
+    private bool _hasScreenshot = true, _hasIcons = true, _hasShared = true, _hasPins = true;
 
     /// <summary>The list: backup - everything; restore - what the backup holds is available.</summary>
     private List<DesignOptions.Entry> DesignEntries()
     {
         var list = IsRestoreMode ? DesignOptions.InBackup(BackupPath, Tr) : DesignOptions.ForBackup(Tr);
-        list.AddRange(DesignOptions.DesktopEntries(IsRestoreMode, _hasIcons, _hasPins, _hasScreenshot, Tr));
+        list.AddRange(DesignOptions.DesktopEntries(IsRestoreMode, _hasIcons, _hasShared, _hasPins, _hasScreenshot, Tr));
         return list;
     }
 
     /// <summary>
-    /// What the list ticks the first time. Backup: everything but the picture,
-    /// that only on request. Restore: everything the backup holds; the picture
-    /// only if there are neither icon positions nor pinned programs (then one
-    /// arranges by it by hand).
+    /// What the list ticks the first time. Backup: everything but the picture
+    /// and the shared desktops (Public, Default), those only on request.
+    /// Restore: everything the backup holds; the picture only if there are
+    /// neither icon positions nor pinned programs (then one arranges by it by
+    /// hand).
     /// </summary>
     private List<DesignOption> DesignDefaults()
-        => DesignEntries().Where(e => e.Available && (e.Option != DesignOption.Screenshot || (IsRestoreMode && !_hasIcons && !_hasPins)))
+        => DesignEntries().Where(e => e.Available
+                                      && (e.Option != DesignOption.Screenshot || (IsRestoreMode && !_hasIcons && !_hasPins))
+                                      && (e.Option != DesignOption.SharedIcons || IsRestoreMode))
                           .Select(e => e.Option).ToList();
 
     private void NotifyDesignOptions()
@@ -708,11 +711,12 @@ public partial class MainWindowViewModel : ObservableObject
 
         // Design & Desktop: which desktop parts are in the backup? When backing up,
         // all of them exist. The list offers only these (see DesignEntries).
-        _hasScreenshot = _hasIcons = _hasPins = true;
+        _hasScreenshot = _hasIcons = _hasShared = _hasPins = true;
         if (IsRestoreMode && !string.IsNullOrWhiteSpace(BackupPath) && Directory.Exists(BackupPath))
         {
             _hasScreenshot = AppCatalog.HasDesktopScreenshot(BackupPath);
             _hasIcons = AppCatalog.HasIconPositions(BackupPath);
+            _hasShared = AppCatalog.HasSharedDesktops(BackupPath);
             _hasPins = AppCatalog.HasPinnedPrograms(BackupPath);
         }
 

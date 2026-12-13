@@ -433,7 +433,7 @@ internal static class Program
             await WaitFor(() => vm.DesignButtonVisible) && vm.SelDesignDesktop && vm.PartScreenshot && !vm.PartIcons && !vm.PartDesign
             && vm.ChosenDesignOptions.SequenceEqual(new[] { DesignOption.Screenshot }) && vm.DesignButtonText == "1 Option …", vm.DesignButtonText);
         Check("only a picture backed up: only it can be chosen in the list, the rest says why",
-            _designList.Count == 11 && _designList.Single(e => e.Available).Option == DesignOption.Screenshot
+            _designList.Count == 12 && _designList.Single(e => e.Available).Option == DesignOption.Screenshot
             && _designList.First(e => e.Option == DesignOption.Icons).Detail == "nicht in der Sicherung"
             && _designList.First(e => e.Option == DesignOption.Screenshot).Tip.Contains("öffnet es sich"),
             string.Join(" | ", _designList.Select(e => e.Detail)));
@@ -455,7 +455,7 @@ internal static class Program
         Click(Element<CheckBox>(w, "Design & Desktop sichern"));
         Check("backup: everything but the picture pre-selected", await WaitFor(() => vm.DesignButtonVisible) && vm.PartDesign && vm.PartIcons && !vm.PartScreenshot
             && vm.ChosenDesignOptions.Count == 10 && vm.DesignButtonText == "10 Optionen …", vm.DesignButtonText);
-        Check("backup: all eleven in the list", _designList.Count == 11 && _designList.All(e => e.Available));
+        Check("backup: all twelve in the list", _designList.Count == 12 && _designList.All(e => e.Available));
         Click(Element<RadioButton>(w, "Wiederherstellen"));
         Check("direction changed: choice discarded", !vm.SelDesignDesktop && vm.ChosenDesignOptions.Count == 0);
         Click(Element<RadioButton>(w, "Sichern"));
@@ -869,9 +869,11 @@ internal static class Program
             var d = await Dialog(w);
             CheckBox Row(DesignOption o) => All<CheckBox>(d).First(cb => cb.Tag is DesignOptions.Entry e && e.Option == o);
             var rows = All<CheckBox>(d).Where(cb => cb.Tag is DesignOptions.Entry).ToList();
-            Check("ticking opens the list: eleven parts, everything but the picture ticked",
-                rows.Count == 11 && rows.Count(cb => cb.IsChecked == true) == 10 && Row(DesignOption.Screenshot).IsChecked != true
-                && d.Title == "Design & Desktop sichern" && DialogText(d).Contains("10 von 11 gewählt"), DialogText(d));
+            Check("ticking opens the list: twelve parts, everything but the picture and Public/Default ticked",
+                rows.Count == 12 && rows.Count(cb => cb.IsChecked == true) == 10 && Row(DesignOption.Screenshot).IsChecked != true
+                && Row(DesignOption.SharedIcons).IsChecked != true
+                && DialogText(d).Contains("Desktop-Symbole + Public- und Default-Ordner")
+                && d.Title == "Design & Desktop sichern" && DialogText(d).Contains("10 von 12 gewählt"), DialogText(d));
             Check("list: what belongs to each part, the long text in the tooltip",
                 DialogText(d).Contains("Dateiendungen, versteckte Dateien") && DialogText(d).Contains("Taskleiste, mit Reihenfolge")
                 && (ToolTip.GetTip(Row(DesignOption.Pins)) as string ?? "").Contains("Explorer kurz neu"), DialogText(d));
@@ -884,7 +886,7 @@ internal static class Program
             Click(FindButton(d, "Keine"));
             Check("none: apply only after a choice", !FindButton(d, "Übernehmen").IsEffectivelyEnabled && DialogText(d).Contains("Nichts gewählt"), DialogText(d));
             Click(FindButton(d, "Alle"));
-            Check("all: eleven", DialogText(d).Contains("11 von 11 gewählt"), DialogText(d));
+            Check("all: twelve", DialogText(d).Contains("12 von 12 gewählt"), DialogText(d));
             Click(FindButton(d, "Keine"));
             Click(Row(DesignOption.FolderOptions));
             Click(Row(DesignOption.Pins));

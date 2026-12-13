@@ -67,6 +67,65 @@ internal static partial class Program
 
     private static bool IsRunning(string name) => Process.GetProcessesByName(name).Length > 0;
 
+    /// <summary>
+    /// "Desktop icons + Public and Default": the shortcuts of the shared desktops
+    /// next to the profile - backed up and put back. Plain folders: the same on
+    /// every system, whoever is signed in.
+    /// </summary>
+    private static void SharedDesktops(string folder, Func<string, string, BackupService> service, CapturedLog log)
+    {
+        var owner = Path.Combine(folder, "Users", "Anwender");
+        Directory.CreateDirectory(owner);
+        var pub = DesktopFiles.SharedDesktop(owner, DesktopFiles.PublicFolderName);
+        Directory.CreateDirectory(Path.Combine(pub, "Ordner"));
+        File.WriteAllText(Path.Combine(pub, "Programm.lnk"), "lnk");
+        File.WriteAllText(Path.Combine(pub, "Seite.url"), "[InternetShortcut]");
+        File.WriteAllText(Path.Combine(pub, "Liesmich.txt"), "x");
+        File.WriteAllText(Path.Combine(pub, "desktop.ini"), "x");
+        var backup = Path.Combine(folder, "Sicherung");
+        // From an earlier backup into the same folder: a Default that is gone by now.
+        var stale = DesktopFiles.SharedBackupFolder(backup, DesktopFiles.DefaultFolderName);
+        Directory.CreateDirectory(stale);
+        File.WriteAllText(Path.Combine(stale, "Alt.lnk"), "alt");
+
+        log.Clear();
+        var d = service(owner, backup);
+        d.DesignChoice = new[] { DesignOption.SharedIcons };
+        d.BackupDesktopIcons().Wait();
+        var saved = DesktopFiles.SharedBackupFolder(backup, DesktopFiles.PublicFolderName);
+        Check("Public: its shortcuts in Desktop-Symbole\\Public - not its folders and files, those named",
+            File.Exists(Path.Combine(saved, "Programm.lnk")) && File.Exists(Path.Combine(saved, "Seite.url"))
+            && !File.Exists(Path.Combine(saved, "Liesmich.txt")) && !Directory.Exists(Path.Combine(saved, "Ordner")) && !File.Exists(Path.Combine(saved, "desktop.ini"))
+            && log.Has("[ERFOLG] 2 Verknüpfung(en) vom Desktop für alle Benutzer (Public) gesichert: Programm, Seite")
+            && log.Has("Ordner und Dateien auf dem Desktop für alle Benutzer (Public) werden nicht gesichert") && log.Has("Liesmich.txt"), log.Text);
+        Check("Default missing here: said so, nothing of an earlier backup stays",
+            log.Has("Den Desktop für neue Benutzerkonten (Default) gibt es hier nicht") && !Directory.Exists(stale), log.Text);
+        Check("the backup holds shared desktops", AppCatalog.HasSharedDesktops(backup) && AppCatalog.HasDesktopIcons(backup));
+
+        // Without choosing them they stay out - also without any choice (as before the list).
+        var without = Path.Combine(folder, "OhneGeteilt");
+        service(owner, without).BackupDesktopIcons().Wait();
+        var onlyIcons = service(owner, without);
+        onlyIcons.DesignChoice = new[] { DesignOption.Icons };
+        onlyIcons.BackupDesktopIcons().Wait();
+        Check("not chosen: the shared desktops stay out", !Directory.Exists(DesktopFiles.SharedBackupFolder(without, DesktopFiles.PublicFolderName)));
+
+        // Restore next to another profile: missing ones added, existing ones untouched.
+        var newOwner = Path.Combine(folder, "Neu", "Users", "Neu");
+        Directory.CreateDirectory(newOwner);
+        var newPub = DesktopFiles.SharedDesktop(newOwner, DesktopFiles.PublicFolderName);
+        Directory.CreateDirectory(newPub);
+        File.WriteAllText(Path.Combine(newPub, "Seite.url"), "schon da");
+        log.Clear();
+        var r = service(newOwner, backup);
+        r.DesignChoice = new[] { DesignOption.SharedIcons };
+        r.RestoreDesktopIcons().Wait();
+        Check("restore: missing shortcuts added on the new Public desktop, existing ones untouched, no error",
+            File.ReadAllText(Path.Combine(newPub, "Programm.lnk")) == "lnk" && File.ReadAllText(Path.Combine(newPub, "Seite.url")) == "schon da"
+            && log.Has("[ERFOLG] Desktop für alle Benutzer (Public): 1 Verknüpfung(en) dazugelegt, 1 waren schon da und bleiben unangetastet: Programm")
+            && !Directory.Exists(DesktopFiles.SharedDesktop(newOwner, DesktopFiles.DefaultFolderName)) && !log.Has("[FEHLER]"), log.Text);
+    }
+
     private static void BackupServiceCheck(string root)
     {
         Console.WriteLine("\n== Backup service: error cases without a backup ==");
@@ -101,6 +160,7 @@ internal static partial class Program
         RunCase("icon restore without a backup", d => d.RestoreDesktopIcons().Wait(), "weder Symbolpositionen noch Taskleisten-Symbole");
         RunCase("only the pinned programs, without a backup", d => { d.DesignChoice = new[] { DesignOption.Pins }; d.RestoreDesktopIcons().Wait(); },
             "weder Symbolpositionen noch Taskleisten-Symbole");
+        SharedDesktops(Path.Combine(baseFolder, "geteilt"), Service, log);
         if (OperatingSystem.IsWindows())
         {
             RunCase("back up AppData into the own AppData: rejected", d => d.BackupAppDataOnly().Wait(), "Ziel liegt im Quellverzeichnis", profile, Path.Combine(profile, "AppData", "x"));
