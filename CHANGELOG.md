@@ -7,7 +7,9 @@ die Versionierung folgt [Semantic Versioning](https://semver.org/lang/de/).
 
 ---
 
-## [Unveröffentlicht]
+## [1.3.5-beta.3] - 2026-12-16
+
+Alles aus [1.3.5 Beta 2](https://github.com/Tinnitus97/Windows.DaSi.Tool/releases/tag/1.3.5-beta.2), dazu:
 
 ### Hinzugefügt
 
@@ -1206,6 +1208,7 @@ PowerShell/WPF-Skripts als native C#-Anwendung mit Avalonia.
 
 ---
 
+[1.3.5-beta.3]: https://github.com/Tinnitus97/Windows.DaSi.Tool/releases/tag/1.3.5-beta.3
 [1.3.5-beta.2]: https://github.com/Tinnitus97/Windows.DaSi.Tool/releases/tag/1.3.5-beta.2
 [1.3.5-beta.1]: https://github.com/Tinnitus97/Windows.DaSi.Tool/releases/tag/1.3.5-beta.1
 [1.3.0]: https://github.com/Tinnitus97/Windows.DaSi.Tool/releases/tag/1.3.0
