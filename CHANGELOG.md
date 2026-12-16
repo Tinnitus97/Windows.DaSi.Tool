@@ -7,7 +7,9 @@ die Versionierung folgt [Semantic Versioning](https://semver.org/lang/de/).
 
 ---
 
-## [Unveröffentlicht]
+## [1.3.5-beta.4] - 2026-12-16
+
+Alles aus [1.3.5 Beta 3](https://github.com/Tinnitus97/Windows.DaSi.Tool/releases/tag/1.3.5-beta.3), dazu:
 
 ### Geändert
 
@@ -45,6 +47,8 @@ die Versionierung folgt [Semantic Versioning](https://semver.org/lang/de/).
 - Beim Wiederherstellen einer älteren Sicherung ohne Design-Einstellungen meldete das
   Protokoll „nur der Hintergrund wird wiederhergestellt“, auch wenn der Hintergrund gar
   nicht gewählt war. Jetzt nur noch, wenn er wirklich wiederhergestellt wird.
+
+---
 
 ## [1.3.5-beta.3] - 2026-12-16
 
@@ -1247,6 +1251,7 @@ PowerShell/WPF-Skripts als native C#-Anwendung mit Avalonia.
 
 ---
 
+[1.3.5-beta.4]: https://github.com/Tinnitus97/Windows.DaSi.Tool/releases/tag/1.3.5-beta.4
 [1.3.5-beta.3]: https://github.com/Tinnitus97/Windows.DaSi.Tool/releases/tag/1.3.5-beta.3
 [1.3.5-beta.2]: https://github.com/Tinnitus97/Windows.DaSi.Tool/releases/tag/1.3.5-beta.2
 [1.3.5-beta.1]: https://github.com/Tinnitus97/Windows.DaSi.Tool/releases/tag/1.3.5-beta.1

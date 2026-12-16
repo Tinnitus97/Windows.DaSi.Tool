@@ -20,7 +20,7 @@ public partial class MainWindowViewModel : ObservableObject
     // ---- Constants ----
     // A pre-release carries its suffix ("1.3.5-beta.1"), the same as <Version>
     // in the project file; the update check orders it before the final version.
-    private const string VersionString = "1.3.5-beta.3";
+    private const string VersionString = "1.3.5-beta.4";
 
     /// <summary>The number as people read it: "1.3.5 Beta 1".</summary>
     private static string ShownVersion => UpdateService.Readable(VersionString);
