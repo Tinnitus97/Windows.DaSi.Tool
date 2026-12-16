@@ -1735,8 +1735,8 @@ public partial class MainWindowViewModel : ObservableObject
         {
             if (_cancel.IsCancelled) { Log(Tr("\r\n[ABBRUCH] Vorgang durch Benutzer abgebrochen!", "\r\n[CANCELLED] Operation cancelled by user!")); break; }
             index++;
-            _currentActionText = Tr($"Aktion {index} von {total}: {FriendlyAction(choice)}",
-                                    $"Action {index} of {total}: {FriendlyAction(choice)}");
+            _currentActionText = Tr($"Aktion {index} von {total}: {FriendlyAction(choice, withParts: false)}",
+                                    $"Action {index} of {total}: {FriendlyAction(choice, withParts: false)}");
             ProgressText = _currentActionText;
             System.Threading.Interlocked.Exchange(ref _actionErrors, 0);
             // The name in the current language - the internal key of the queue is English.
@@ -1892,9 +1892,20 @@ public partial class MainWindowViewModel : ObservableObject
     /// </summary>
     internal static string ResultMark(bool ok) => ok ? "[OK]   " : Loc.Tr("[FEHLER]", "[ERROR] ");
 
-    /// <summary>Translates an internal action name into readable text.</summary>
-    private string FriendlyAction(string choice)
+    /// <summary>
+    /// Translates an internal action name into readable text. Design and desktop
+    /// name the parts chosen in the list (for the log) - or not (for the
+    /// progress line, where the space is short).
+    /// </summary>
+    private string FriendlyAction(string choice, bool withParts = true)
     {
+        // Chosen in the list - nothing chosen means all (as the service does).
+        string Parts(IEnumerable<DesignOption> all, IEnumerable<DesignOption> unchosen)
+        {
+            var parts = ChosenDesignOptions.Where(all.Contains).ToList();
+            return DesignOptions.Names(parts.Count > 0 ? parts : unchosen, Tr);
+        }
+        var desktopParts = new[] { DesignOption.Icons, DesignOption.SharedIcons, DesignOption.Pins };
         return choice switch
         {
             "Backup-User" or "Restore-User"               => Tr("Windows Benutzerprofil", "Windows user profile"),
@@ -1909,10 +1920,12 @@ public partial class MainWindowViewModel : ObservableObject
             "Export-Winget" or "Import-Winget"            => Tr("Programme (Winget)", "Programs (winget)"),
             "Export-Wlan" or "Import-Wlan"                => Tr("WLAN-Profile", "WiFi profiles"),
             "Export-Printer" or "Import-Printer"          => Tr("Drucker & Treiber", "Printers & drivers"),
-            "Export-Design" or "Import-Design"            => Tr("Design (Hintergrund, Farben, Mauszeiger, Taskleiste, Ordneroptionen)", "Design (wallpaper, colors, pointer, taskbar, folder options)"),
+            "Export-Design" or "Import-Design"            => withParts ? $"Design ({Parts(DesignOptions.All, DesignOptions.All)})" : "Design",
             "Export-Fonts" or "Import-Fonts"              => Tr("Schriftarten", "Fonts"),
             "Capture-DesktopShot" or "Show-DesktopShot"   => Tr("Desktop-Foto", "Desktop picture"),
-            "Backup-DesktopIcons" or "Restore-DesktopIcons" => Tr("Desktop-Symbole und Taskleiste", "Desktop icons and taskbar"),
+            "Backup-DesktopIcons" or "Restore-DesktopIcons" => withParts
+                ? $"Desktop ({Parts(desktopParts, new[] { DesignOption.Icons, DesignOption.Pins })})"
+                : "Desktop",
             "Backup-DriveFolders" or "Restore-DriveFolders" => Tr($"Ordner unter {DriveFolders.Root}", $"Folders under {DriveFolders.Root}"),
             _ => choice
         };

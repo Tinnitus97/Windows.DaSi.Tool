@@ -549,6 +549,8 @@ internal static class Program
         Check("the fonts run as an action of their own, after the design",
             vm.LogText.IndexOf("--- Führe Aktion aus: Schriftarten ---", StringComparison.Ordinal) > vm.LogText.IndexOf("--- Führe Aktion aus: Design", StringComparison.Ordinal)
             && vm.LogText.Contains("--- Führe Aktion aus: Design"), vm.LogText);
+        Check("the design action names the parts chosen",
+            vm.LogText.Contains("--- Führe Aktion aus: Design (Hintergrund, Farben, Akzentfarbe, Mauszeiger, Taskleiste, Start, Ordneroptionen) ---"), vm.LogText);
         vm.SelFonts = false;
         Check("the run got exactly the parts chosen in the list", vm.Backup.DesignChoice is { } runChoice && runChoice.Count == 8
             && runChoice.Contains(DesignOption.Screenshot) && !runChoice.Contains(DesignOption.Icons) && !runChoice.Contains(DesignOption.Pins)

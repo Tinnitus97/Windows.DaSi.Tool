@@ -35,6 +35,11 @@ die Versionierung folgt [Semantic Versioning](https://semver.org/lang/de/).
 - *Design & Desktop* sichert und stellt keine Schriftarten mehr mit her – das macht nur
   noch die Kachel *Schriftarten*.
 
+- Die Überschriften im Protokoll nennen die gewählten Teile, etwa
+  „Design (Hintergrund, Farben, Akzentfarbe …)“ und „Desktop (Desktop-Symbole-Alle,
+  Angeheftete Programme)“ – vorher eine feste, unvollständige Liste („Design (Hintergrund,
+  Farben, Mauszeiger, Taskleiste, Ordneroptionen)“, „Desktop-Symbole und Taskleiste“).
+
 ### Behoben
 
 - Beim Wiederherstellen einer älteren Sicherung ohne Design-Einstellungen meldete das
