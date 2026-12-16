@@ -1861,6 +1861,21 @@ internal static partial class Program
             Check("and the old ones go when backing up anew",
                 !Directory.Exists(DesignSettings.LegacyFontsFolder(fontsTwice)) && !File.Exists(DesignSettings.FilePath(fontsTwice))
                 && DesignSettings.Load(fontsTwice)?.Fonts?.Single().File == "neu.ttf");
+            // The fonts cannot move (a file "Schriftarten" is in the way): a Design.json of only the fonts stays.
+            var blocked = Path.Combine(root, "teile", "versperrt");
+            DesignSettings.Save(blocked, new DesignBackup
+            {
+                Values = new() { Value(DesignGroups.Colors, pers, "AppsUseLightTheme", "1") },
+                Fonts = new() { new FontEntry { Name = "Alt (TrueType)", File = "alt.ttf" } },
+            });
+            Directory.CreateDirectory(DesignSettings.LegacyFontsFolder(blocked));
+            File.WriteAllText(Path.Combine(DesignSettings.LegacyFontsFolder(blocked), "alt.ttf"), "font");
+            File.WriteAllText(Path.Combine(blocked, "Schriftarten"), "im Weg");
+            DesignSettings.RemoveSingleFile(blocked);
+            var kept = DesignSettings.Load(blocked);
+            Check("fonts cannot move: they stay in Design\\Schriftarten, listed in a Design.json of only them - the design goes",
+                kept is { Values.Count: 0, Wallpaper: null, Fonts: [{ File: "alt.ttf" }] } && DesignSettings.FontFiles(blocked) == DesignSettings.LegacyFontsFolder(blocked)
+                && File.Exists(Path.Combine(DesignSettings.LegacyFontsFolder(blocked), "alt.ttf")));
             DesignSettings.RemoveSingleFile(Path.Combine(root, "teile", "gibt-es-nicht"));
             Check("nothing there: nothing to clear, nothing read", DesignSettings.Load(Path.Combine(root, "teile", "gibt-es-nicht")) is null);
         }

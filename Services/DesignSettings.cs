@@ -439,26 +439,35 @@ public static class DesignSettings
     /// Before the parts are written anew: the single file of the older layout
     /// goes - otherwise a part not chosen now would come back from it. Its
     /// fonts are another tile; if they have no folder of their own yet, they
-    /// move there first (Design\Schriftarten -> Schriftarten).
+    /// move there first (Design\Schriftarten -> Schriftarten). If that fails,
+    /// a Design.json of only the fonts stays - they are not lost.
     /// </summary>
     public static void RemoveSingleFile(string backup)
     {
         var old = LoadSingleFile(backup);
-        try
+        var fonts = old?.Fonts is { Count: > 0 } f && !File.Exists(FontsFile(backup)) ? f : null;
+        var moved = false;
+        if (fonts is not null)
         {
-            if (old?.Fonts is { Count: > 0 } fonts && !File.Exists(FontsFile(backup)))
+            try
             {
+                // Copied first, listed last: only a complete copy counts.
                 Remove(FontsFolder(backup));
-                if (Directory.Exists(LegacyFontsFolder(backup))) Directory.Move(LegacyFontsFolder(backup), FontsFolder(backup));
-                SaveFonts(backup, new DesignPart { Computer = old.Computer, Created = old.Created, Fonts = fonts });
+                Directory.CreateDirectory(FontsFolder(backup));
+                if (Directory.Exists(LegacyFontsFolder(backup)))
+                    foreach (var file in Directory.EnumerateFiles(LegacyFontsFolder(backup)))
+                        File.Copy(file, Path.Combine(FontsFolder(backup), Path.GetFileName(file)), overwrite: true);
+                SaveFonts(backup, new DesignPart { Computer = old!.Computer, Created = old.Created, Fonts = fonts });
+                moved = true;
             }
+            catch { /* then they stay where they are */ }
         }
-        catch { /* then they stay where they are */ }
         var design = Path.Combine(backup, FolderName);
         try
         {
             if (Directory.Exists(design))
-                foreach (var f in Directory.EnumerateFiles(design)) File.Delete(f);
+                foreach (var file in Directory.EnumerateFiles(design)) File.Delete(file);
+            if (fonts is not null && !moved) Save(backup, new DesignBackup { Computer = old!.Computer, Created = old.Created, Fonts = fonts });
         }
         catch { /* only what the folders name is read anyway */ }
         if (File.Exists(FontsFile(backup))) RemoveLegacyFonts(backup);
