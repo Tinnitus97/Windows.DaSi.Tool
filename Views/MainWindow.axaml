@@ -209,10 +209,10 @@
                                 </Border>
 
                                 <!-- Design & Desktop: like the folders under C:\ - checking the box shows
-                                     the list of all its parts (wallpaper, colors ... fonts, desktop icons,
-                                     pinned programs, desktop picture), the choice is only pre-selected. The
-                                     button on the right shows how many and changes the choice. -->
-                                <Border Grid.Row="5" Grid.ColumnSpan="2" Classes="cardHost">
+                                     the list of all its parts (desktop and taskbar, theme, settings), the
+                                     choice is only pre-selected. The button on the right shows how many and
+                                     changes the choice. As large as every other tile. -->
+                                <Border Grid.Row="5" Grid.Column="0" Classes="cardHost">
                                     <Grid ColumnDefinitions="*,Auto">
                                         <CheckBox Classes="card" Content="{Binding TgDesignDesktop}" IsChecked="{Binding SelDesignDesktop}" IsEnabled="{Binding EnDesignDesktop}" ToolTip.Tip="{Binding TipDesignDesktop}" ToolTip.ShowOnDisabled="True"/>
                                         <Button Grid.Column="1" Classes="secondary" Height="20" Padding="7,0" Margin="6,0,0,0" FontSize="11"
@@ -222,6 +222,8 @@
                                                 ToolTip.Tip="{Binding TipDesignDesktop}"/>
                                     </Grid>
                                 </Border>
+                                <!-- The fonts: a tile of their own since 1.3.5 Beta 3, before part of the design. -->
+                                <Border Grid.Row="5" Grid.Column="1" Classes="cardHost"><CheckBox Classes="card" Content="{Binding TgFonts}" IsChecked="{Binding SelFonts}" IsEnabled="{Binding EnFonts}" ToolTip.Tip="{Binding TipFonts}" ToolTip.ShowOnDisabled="True"/></Border>
                             </Grid>
                     </Grid>
                 </Border>

@@ -9,12 +9,13 @@ using WindowsDaSiTool.Services;
 namespace WindowsDaSiTool.Views;
 
 /// <summary>
-/// Selection of what "Design &amp; Desktop" takes along - laid out like the
-/// selection of the folders under C:\ (<see cref="FolderSelectionDialog"/>):
-/// every part on its own line - wallpaper, colors ... fonts, desktop icons,
-/// pinned programs, desktop picture. Next to each part: when backing up what
-/// belongs to it, when restoring what the backup holds. What the backup does
-/// not hold cannot be ticked.
+/// Selection of what "Design &amp; Desktop" takes along - chosen like the
+/// folders under C:\ (<see cref="FolderSelectionDialog"/>). The parts stand in
+/// three groups (<see cref="DesignOptions.Groups"/>): "Desktop und Taskleiste",
+/// "Theme" and "Einstellungen", each with a left and a right column. The box
+/// in front of a group's heading ticks or unticks all of its parts. Under
+/// each part: when backing up what belongs to it, when restoring what the
+/// backup holds. What the backup does not hold is greyed out.
 /// "Übernehmen" (Apply) only pre-selects the choice - the backup or restore
 /// only runs with "Ausgewählte Aktionen starten" (Start selected actions) in
 /// the main window.
@@ -29,37 +30,60 @@ public static class DesignSelectionDialog
         // Desktop icons on their own or with Public and Default: only one of the two.
         var before = new HashSet<DesignOption>(DesignOptions.OneOfIcons(preselected ?? Array.Empty<DesignOption>()));
         var tcs = new TaskCompletionSource<List<DesignOption>?>();
+        var byOption = entries.GroupBy(e => e.Option).ToDictionary(g => g.Key, g => g.First());
 
-        var lines = new List<(CheckBox Cb, DesignOptions.Entry E)>();
-        var stack = new StackPanel { Spacing = 3 };
-        foreach (var e in entries)
+        var lines = new List<Line>();
+        var heads = new List<(CheckBox Box, DesignOptions.Group Group)>();
+        var stack = new StackPanel { Spacing = 10 };
+
+        CheckBox Item(DesignOptions.Entry e)
         {
-            var detail = new TextBlock
+            var text = new StackPanel { Spacing = 1 };
+            text.Children.Add(new TextBlock { Text = e.Label, TextTrimming = Avalonia.Media.TextTrimming.CharacterEllipsis });
+            text.Children.Add(new TextBlock
             {
                 Text = e.Detail, Classes = { "dialogText" }, FontSize = 11, Opacity = 0.7,
-                VerticalAlignment = VerticalAlignment.Center, Margin = new Avalonia.Thickness(12, 0, 0, 0),
-                TextTrimming = Avalonia.Media.TextTrimming.CharacterEllipsis, MaxWidth = 300,
-            };
-            var name = new TextBlock { Text = e.Label, VerticalAlignment = VerticalAlignment.Center };
-            var content = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*") };
-            Grid.SetColumn(detail, 1);
-            detail.HorizontalAlignment = HorizontalAlignment.Right;
-            content.Children.Add(name);
-            content.Children.Add(detail);
+                TextTrimming = Avalonia.Media.TextTrimming.CharacterEllipsis,
+            });
             var cb = new CheckBox
             {
-                Content = content,
+                Content = text,
                 IsChecked = e.Available && (before.Count == 0 || before.Contains(e.Option)),
                 IsEnabled = e.Available,
                 Classes = { "dialogItem" },
                 HorizontalAlignment = HorizontalAlignment.Stretch,
                 HorizontalContentAlignment = HorizontalAlignment.Stretch,
+                Margin = new Avalonia.Thickness(0, 0, 8, 2),
                 Tag = e,
             };
             ToolTip.SetTip(cb, e.Tip);
             ToolTip.SetShowOnDisabled(cb, true);
-            lines.Add((cb, e));
-            stack.Children.Add(cb);
+            lines.Add(new Line(cb, e));
+            return cb;
+        }
+
+        foreach (var group in DesignOptions.Groups)
+        {
+            var head = new CheckBox
+            {
+                Content = new TextBlock { Text = DesignOptions.GroupTitle(group, Loc.Tr), FontWeight = Avalonia.Media.FontWeight.SemiBold },
+                Classes = { "dialogItem" },
+                Tag = group,
+            };
+            ToolTip.SetTip(head, Loc.Tr("Alle Punkte dieser Gruppe an- oder abwählen", "Tick or untick all parts of this group"));
+            heads.Add((head, group));
+            var columns = new Grid { ColumnDefinitions = new ColumnDefinitions("*,*"), Margin = new Avalonia.Thickness(26, 2, 0, 0) };
+            var left = new StackPanel { Spacing = 2 };
+            var right = new StackPanel { Spacing = 2 };
+            Grid.SetColumn(right, 1);
+            foreach (var o in group.Left) if (byOption.TryGetValue(o, out var e)) left.Children.Add(Item(e));
+            foreach (var o in group.Right) if (byOption.TryGetValue(o, out var e)) right.Children.Add(Item(e));
+            columns.Children.Add(left);
+            columns.Children.Add(right);
+            var block = new StackPanel();
+            block.Children.Add(head);
+            block.Children.Add(columns);
+            stack.Children.Add(block);
         }
 
         var list = new Border
@@ -81,16 +105,31 @@ public static class DesignSelectionDialog
         btnOk.Width = 130;
         btnCancel.Width = 100;
 
-        void Summarize()
+        // How many can be ticked at most: of a pair that excludes each other only one counts.
+        static int Offered(IEnumerable<Line> some)
         {
+            var available = some.Where(z => z.E.Available).ToList();
+            return available.Count(z => !(DesignOptions.ExclusiveWith(z.E.Option) is { } other && z.E.Option < other
+                                          && available.Any(y => y.E.Option == other)));
+        }
+
+        // A group's box: ticked if all of it is, empty if none, in between otherwise.
+        var full = new Dictionary<DesignOptions.Group, bool>();
+        void Refresh()
+        {
+            foreach (var (box, group) in heads)
+            {
+                var mine = lines.Where(z => group.Options.Contains(z.E.Option)).ToList();
+                var ticked = mine.Count(z => z.Cb.IsChecked == true);
+                var offered = Offered(mine);
+                full[group] = offered > 0 && ticked >= offered;
+                box.IsEnabled = offered > 0;
+                box.IsChecked = full[group] ? true : ticked == 0 ? false : null;
+            }
             var chosen = lines.Count(z => z.Cb.IsChecked == true);
-            // Of a pair that excludes each other only one counts.
-            var offered = lines.Count(z => z.E.Available
-                                           && !(DesignOptions.ExclusiveWith(z.E.Option) is { } other && z.E.Option < other
-                                                && lines.Any(y => y.E.Option == other && y.E.Available)));
             btnOk.IsEnabled = chosen > 0;
             sum.Text = chosen == 0 ? Loc.Tr("Nichts gewählt", "Nothing selected")
-                : Loc.Tr($"{chosen} von {offered} gewählt", $"{chosen} of {offered} selected");
+                : Loc.Tr($"{chosen} von {Offered(lines)} gewählt", $"{chosen} of {Offered(lines)} selected");
         }
 
         foreach (var z in lines)
@@ -101,10 +140,21 @@ public static class DesignSelectionDialog
                 // Ticked: the other one of an exclusive pair goes out.
                 if (line.Cb.IsChecked == true && DesignOptions.ExclusiveWith(line.E.Option) is { } other)
                     foreach (var y in lines.Where(y => y.E.Option == other)) y.Cb.IsChecked = false;
-                Summarize();
+                Refresh();
             };
         }
-        // In the order of the list - of the desktop icons the one with Public and Default stays.
+        // The box of a group: all of it on - or, if it was complete, all of it off. In the
+        // order of the columns - of the two desktop icon parts the one of all of them stays.
+        foreach (var (box, group) in heads)
+        {
+            var g = group;
+            box.Click += (_, _) =>
+            {
+                var on = !full[g];
+                foreach (var z in lines.Where(z => z.E.Available && g.Options.Contains(z.E.Option))) z.Cb.IsChecked = on;
+                Refresh();
+            };
+        }
         btnAll.Click += (_, _) => { foreach (var z in lines.Where(z => z.E.Available)) z.Cb.IsChecked = true; };
         btnNone.Click += (_, _) => { foreach (var z in lines) z.Cb.IsChecked = false; };
 
@@ -112,8 +162,8 @@ public static class DesignSelectionDialog
         {
             Title = restore ? Loc.Tr("Design & Desktop wiederherstellen", "Restore design & desktop")
                             : Loc.Tr("Design & Desktop sichern", "Back up design & desktop"),
-            Width = 560,
-            Height = 600,
+            Width = 620,
+            Height = 620,
             WindowStartupLocation = WindowStartupLocation.CenterOwner,
             Classes = { "dialog" }
         };
@@ -141,14 +191,14 @@ public static class DesignSelectionDialog
         var text = new TextBlock
         {
             Text = restore
-                ? Loc.Tr("Wähle, was wiederhergestellt werden soll. Rechts steht, was die Sicherung enthält; was sie nicht enthält, lässt sich nicht wählen. "
-                         + "\"Übernehmen\" merkt die Auswahl vor; los geht es mit \"Ausgewählte Aktionen starten\".",
-                         "Select what to restore. On the right is what the backup holds; what it does not hold cannot be selected. "
-                         + "\"Apply\" selects it; it starts with \"Start selected actions\".")
+                ? Loc.Tr("Wähle, was wiederhergestellt werden soll. Unter jedem Punkt steht, was die Sicherung enthält; was sie nicht enthält, lässt sich nicht wählen. "
+                         + "Der Haken an einer Gruppe wählt alle ihre Punkte an oder ab. \"Übernehmen\" merkt die Auswahl vor; los geht es mit \"Ausgewählte Aktionen starten\".",
+                         "Select what to restore. Under each part is what the backup holds; what it does not hold cannot be selected. "
+                         + "The box of a group ticks or unticks all its parts. \"Apply\" selects it; it starts with \"Start selected actions\".")
                 : Loc.Tr("Wähle, was gesichert werden soll. Was nicht gewählt ist, kommt auch nicht in die Sicherung. "
-                         + "\"Übernehmen\" merkt die Auswahl vor; gesichert wird mit \"Ausgewählte Aktionen starten\".",
+                         + "Der Haken an einer Gruppe wählt alle ihre Punkte an oder ab. \"Übernehmen\" merkt die Auswahl vor; gesichert wird mit \"Ausgewählte Aktionen starten\".",
                          "Select what to back up. What is not selected does not go into the backup either. "
-                         + "\"Apply\" selects it; it is backed up with \"Start selected actions\"."),
+                         + "The box of a group ticks or unticks all its parts. \"Apply\" selects it; it is backed up with \"Start selected actions\"."),
             Classes = { "dialogText" }, FontSize = 12, TextWrapping = Avalonia.Media.TextWrapping.Wrap, Margin = new Avalonia.Thickness(0, 0, 0, 10)
         };
 
@@ -163,11 +213,14 @@ public static class DesignSelectionDialog
 
         dialog.Content = root;
         dialog.Closed += (_, _) => tcs.TrySetResult(null);
-        Summarize();
+        Refresh();
 
         await dialog.ShowDialog(owner);
         return await tcs.Task;
     }
+
+    /// <summary>One part in the list: its box and what it stands for.</summary>
+    private sealed record Line(CheckBox Cb, DesignOptions.Entry E);
 
     /// <param name="kind">"yes", "cancel" or nothing (neutral) - see Button.dialog in App.axaml.</param>
     private static Button MakeButton(string content, string? kind = null)

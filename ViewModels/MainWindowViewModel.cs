@@ -391,6 +391,8 @@ public partial class MainWindowViewModel : ObservableObject
     [ObservableProperty] private bool _selDesignDesktop;
     /// <summary>Folders under C:\ - which ones is picked from a list when the box is checked.</summary>
     [ObservableProperty] private bool _selDrive;
+    /// <summary>The fonts someone installed themselves - until 1.3.5 Beta 2 part of the design.</summary>
+    [ObservableProperty] private bool _selFonts;
 
     // ---- Extra options for the user profile ----
     //
@@ -425,6 +427,7 @@ public partial class MainWindowViewModel : ObservableObject
     partial void OnSelThunderbirdChanged(bool value) => ScheduleAutoStorageCheck();
     partial void OnSelWlanChanged(bool value) => ScheduleAutoStorageCheck();
     partial void OnSelPrinterChanged(bool value) => ScheduleAutoStorageCheck();
+    partial void OnSelFontsChanged(bool value) => ScheduleAutoStorageCheck();
     // ---- Folders under C:\: pre-select the choice ----
     //
     // Like checking any other item, this one only pre-selects: checking the
@@ -514,14 +517,12 @@ public partial class MainWindowViewModel : ObservableObject
 
     /// <summary>The pre-selected options - empty as long as none are chosen.</summary>
     public IReadOnlyList<DesignOption> ChosenDesignOptions => _designChosen ?? new List<DesignOption>();
-    public string DesignButtonText
-    {
-        get
-        {
-            var n = ChosenDesignOptions.Count;
-            return Tr($"{n} {(n == 1 ? "Option" : "Optionen")} …", $"{n} {(n == 1 ? "option" : "options")} …");
-        }
-    }
+    /// <summary>
+    /// Just the count: the tile is as wide as every other one, and "Design &amp;
+    /// Desktop wiederherstellen" with "2 Optionen …" next to it would wrap. The
+    /// tooltip names what is pre-selected.
+    /// </summary>
+    public string DesignButtonText => $"{ChosenDesignOptions.Count} …";
     public bool DesignButtonVisible => SelDesignDesktop && ChosenDesignOptions.Count > 0;
 
     /// <summary>What the run does with the item - derived from the choice: the design action, ...</summary>
@@ -658,6 +659,7 @@ public partial class MainWindowViewModel : ObservableObject
     public bool EnPrinter     => UiEnabled && IsAvailable(BackupItem.Printer);
     public bool EnDesignDesktop => UiEnabled && (IsAvailable(BackupItem.Design) || IsAvailable(BackupItem.DesktopShot));
     public bool EnDrive    => UiEnabled && IsAvailable(BackupItem.Drive);
+    public bool EnFonts    => UiEnabled && IsAvailable(BackupItem.Fonts);
 
     public string? TipUser        => Reason(BackupItem.Profile);
     public string? TipAppData     => Reason(BackupItem.AppData);
@@ -682,15 +684,21 @@ public partial class MainWindowViewModel : ObservableObject
             : Tr($"Beim Anhaken erscheint die Liste der Ordner unter {DriveFolders.Root} (etwa Daten, Scans) zum Vormerken. Gesichert wird mit \"Ausgewählte Aktionen starten\". Die Windows-Ordner (Windows, Programme, Benutzer …) sind in der Liste ausgeblendet.",
                  $"When ticked, the list of the folders under {DriveFolders.Root} (such as data or scans) appears for selection. They are backed up with \"Start selected actions\". The Windows folders (Windows, Program Files, Users …) are hidden in the list."));
     // Also when available: everything that belongs to it.
+    // Also when available: what belongs to it - on restore, how many are in the backup.
+    public string? TipFonts => Reason(BackupItem.Fonts)
+        ?? (IsRestoreMode && DesignOptions.Held(DesignOption.Fonts, DesignSettings.Load(BackupPath), false, Tr) is { } held
+            ? Tr($"In der Sicherung: {held}. Sie werden für alle Benutzer installiert, schon vorhandene bleiben unangetastet.",
+                 $"In the backup: {held}. They are installed for all users, fonts already there stay untouched.")
+            : DesignOptions.Tip(DesignOption.Fonts, Tr));
     // Also when available: what is pre-selected, or everything that belongs to it.
     public string? TipDesignDesktop => !IsAvailable(BackupItem.Design) && !IsAvailable(BackupItem.DesktopShot)
         ? Tr("Die gewählte Sicherung enthält weder Design noch Desktop-Symbole oder Screenshot.", "The selected backup contains neither design nor desktop icons or a screenshot.")
         : ChosenDesignOptions.Count > 0
             ? Tr($"Vorgemerkt: {DesignOptions.Names(ChosenDesignOptions, Tr)}. Ändern über den Knopf rechts.",
                  $"Selected: {DesignOptions.Names(ChosenDesignOptions, Tr)}. Change with the button on the right.")
-            : Tr("Wie der Arbeitsplatz aussieht: Design (Hintergrund, Farben, Akzentfarbe, Mauszeiger, Taskleiste, Start, Ordneroptionen, selbst installierte Schriftarten), die Lage der Desktop-Symbole, die angehefteten Taskleisten-Symbole und auf Wunsch ein Foto des Desktops. "
+            : Tr("Wie der Arbeitsplatz aussieht: Design (Hintergrund, Farben, Akzentfarbe, Mauszeiger, Taskleiste, Start, Ordneroptionen), die Lage der Desktop-Symbole, die angehefteten Taskleisten-Symbole und auf Wunsch ein Foto des Desktops. "
                  + "Beim Anhaken erscheint die Liste zum Auswählen; los geht es mit \"Ausgewählte Aktionen starten\".",
-                 "How the workspace looks: design (wallpaper, colors, accent color, pointer, taskbar, Start, folder options, self-installed fonts), where the desktop icons are, the icons pinned to the taskbar and, if wanted, a picture of the desktop. "
+                 "How the workspace looks: design (wallpaper, colors, accent color, pointer, taskbar, Start, folder options), where the desktop icons are, the icons pinned to the taskbar and, if wanted, a picture of the desktop. "
                  + "When ticked, the list appears for selection; it starts with \"Start selected actions\".");
     // For Opera also when available: which editions were found.
     public string? TipOpera => Reason(BackupItem.Opera)
@@ -736,6 +744,7 @@ public partial class MainWindowViewModel : ObservableObject
         if (!IsAvailable(BackupItem.Printer)) SelPrinter = false;
         if (!IsAvailable(BackupItem.Design) && !IsAvailable(BackupItem.DesktopShot)) SelDesignDesktop = false;
         if (!IsAvailable(BackupItem.Drive)) SelDrive = false;
+        if (!IsAvailable(BackupItem.Fonts)) SelFonts = false;
 
         NotifyItemsChanged();
     }
@@ -746,10 +755,10 @@ public partial class MainWindowViewModel : ObservableObject
                  {
                      nameof(EnUser), nameof(EnAppData), nameof(EnCloud), nameof(EnFirefox), nameof(EnEdge),
                      nameof(EnChrome), nameof(EnBrave), nameof(EnOpera), nameof(EnThunderbird), nameof(EnWinget),
-                     nameof(EnWlan), nameof(EnPrinter), nameof(EnDesignDesktop), nameof(EnDrive),
+                     nameof(EnWlan), nameof(EnPrinter), nameof(EnDesignDesktop), nameof(EnDrive), nameof(EnFonts),
                      nameof(TipUser), nameof(TipAppData), nameof(TipCloud), nameof(TipFirefox), nameof(TipEdge),
                      nameof(TipChrome), nameof(TipBrave), nameof(TipOpera), nameof(TipThunderbird), nameof(TipWinget),
-                     nameof(TipWlan), nameof(TipPrinter), nameof(TipDesignDesktop), nameof(TipDrive),
+                     nameof(TipWlan), nameof(TipPrinter), nameof(TipDesignDesktop), nameof(TipDrive), nameof(TipFonts),
                  })
             OnPropertyChanged(n);
     }
@@ -774,6 +783,7 @@ public partial class MainWindowViewModel : ObservableObject
         OnPropertyChanged(nameof(TgPrinter));
         OnPropertyChanged(nameof(TgDesignDesktop));
         OnPropertyChanged(nameof(TgDrive));
+        OnPropertyChanged(nameof(TgFonts));
         // The choice only applies to the direction it was made for.
         SelDrive = false;
         SelDesignDesktop = false;
@@ -793,6 +803,9 @@ public partial class MainWindowViewModel : ObservableObject
     public string TgPrinter => IsRestoreMode
         ? Tr("Drucker & Treiber wiederherstellen", "Restore printers & drivers")
         : Tr("Drucker & Treiber sichern", "Back up printers & drivers");
+    public string TgFonts => IsRestoreMode
+        ? Tr("Schriftarten wiederherstellen", "Restore fonts")
+        : Tr("Schriftarten sichern", "Back up fonts");
     public string TgDrive => IsRestoreMode
         ? Tr($"Ordner unter {DriveFolders.Root} wiederherstellen", $"Restore folders under {DriveFolders.Root}")
         : Tr($"Ordner unter {DriveFolders.Root} sichern", $"Back up folders under {DriveFolders.Root}");
@@ -954,6 +967,7 @@ public partial class MainWindowViewModel : ObservableObject
         if (SelWlan)        list.Add(BackupFolders.Wifi);
         if (SelPrinter)     list.Add(BackupFolders.Printers);
         if (SelDesignDesktop && PartDesign) { list.Add(BackupFolders.LegacyWallpaper); list.Add(DesignSettings.FolderName); }
+        else if (SelFonts) list.Add(Path.Combine(DesignSettings.FolderName, UserFonts.FolderName));
         // With the desktop's files, if they were backed up without the profile.
         if (SelDesignDesktop && PartIcons) list.Add(DesktopIcons.FolderName);
         // The winget list is just a small text file; negligible.
@@ -1661,6 +1675,7 @@ public partial class MainWindowViewModel : ObservableObject
             // Settings).
             if (SelDesignDesktop && PartIcons) t.Add("Restore-DesktopIcons");
             if (SelDesignDesktop && PartDesign)  t.Add("Import-Design");
+            if (SelFonts)       t.Add("Import-Fonts");
             // Last: the picture should be open when everything else is done and it is
             // time to arrange the icons.
             if (SelDesignDesktop && PartScreenshot) t.Add("Show-DesktopShot");
@@ -1692,6 +1707,8 @@ public partial class MainWindowViewModel : ObservableObject
             if (SelPrinter)     t.Add("Export-Printer");
             if (SelDrive)    t.Add("Backup-DriveFolders");
             if (SelDesignDesktop && PartDesign) t.Add("Export-Design");
+            // After the design: that one writes Design.json anew, the fonts are added to it.
+            if (SelFonts)       t.Add("Export-Fonts");
         }
         return t;
     }
@@ -1740,6 +1757,7 @@ public partial class MainWindowViewModel : ObservableObject
                     case "Export-Wlan":        await _backup.ExportWlan(); break;
                     case "Export-Printer":     await _backup.ExportPrinters(); break;
                     case "Export-Design":      await _backup.ExportDesign(); break;
+                    case "Export-Fonts":       await _backup.ExportFonts(); break;
                     case "Backup-DriveFolders": await _backup.BackupDriveFolders((_driveFoldersThisRun ?? new()).Select(e => e.Path).ToList()); break;
                     case "Capture-DesktopShot":
                         await _backup.CaptureDesktop();
@@ -1760,6 +1778,7 @@ public partial class MainWindowViewModel : ObservableObject
                     case "Import-Wlan":         await _backup.ImportWlan(); break;
                     case "Import-Printer":      await _backup.ImportPrinters(); break;
                     case "Import-Design":       await _backup.ImportDesign(); break;
+                    case "Import-Fonts":        await _backup.ImportFonts(); break;
                     case "Restore-DriveFolders": await _backup.RestoreDriveFolders((_driveFoldersThisRun ?? new()).Select(e => e.Name).ToList()); break;
                     case "Show-DesktopShot":    await _backup.ShowDesktopScreenshot(); break;
                     case "Restore-DesktopIcons": await _backup.RestoreDesktopIcons(); break;
@@ -1887,7 +1906,8 @@ public partial class MainWindowViewModel : ObservableObject
             "Export-Winget" or "Import-Winget"            => Tr("Programme (Winget)", "Programs (winget)"),
             "Export-Wlan" or "Import-Wlan"                => Tr("WLAN-Profile", "WiFi profiles"),
             "Export-Printer" or "Import-Printer"          => Tr("Drucker & Treiber", "Printers & drivers"),
-            "Export-Design" or "Import-Design"            => Tr("Design (Hintergrund, Farben, Mauszeiger, Taskleiste, Ordneroptionen, Schriftarten)", "Design (wallpaper, colors, pointer, taskbar, folder options, fonts)"),
+            "Export-Design" or "Import-Design"            => Tr("Design (Hintergrund, Farben, Mauszeiger, Taskleiste, Ordneroptionen)", "Design (wallpaper, colors, pointer, taskbar, folder options)"),
+            "Export-Fonts" or "Import-Fonts"              => Tr("Schriftarten", "Fonts"),
             "Capture-DesktopShot" or "Show-DesktopShot"   => Tr("Desktop-Foto", "Desktop picture"),
             "Backup-DesktopIcons" or "Restore-DesktopIcons" => Tr("Desktop-Symbole und Taskleiste", "Desktop icons and taskbar"),
             "Backup-DriveFolders" or "Restore-DriveFolders" => Tr($"Ordner unter {DriveFolders.Root}", $"Folders under {DriveFolders.Root}"),

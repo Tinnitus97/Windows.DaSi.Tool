@@ -1772,17 +1772,27 @@ internal static partial class Program
         Console.WriteLine("\n== Design & Desktop: each part on its own ==");
         {
             var all = Enum.GetValues<DesignOption>();
-            Check("twelve parts: eight of the design, four of the desktop", all.Length == 12 && DesignOptions.All.Count == 8
+            Check("eleven parts in the list: seven of the design, four of the desktop - the fonts are a tile of their own",
+                all.Length == 12 && DesignOptions.All.Count == 7 && !DesignOptions.All.Contains(DesignOption.Fonts) && DesignOptions.IsDesign(DesignOption.Fonts)
                 && DesignOptions.All.All(DesignOptions.IsDesign) && !DesignOptions.IsDesign(DesignOption.Icons) && !DesignOptions.IsDesign(DesignOption.SharedIcons)
                 && !DesignOptions.IsDesign(DesignOption.Pins) && !DesignOptions.IsDesign(DesignOption.Screenshot));
+            var shown = DesignOptions.Groups.SelectMany(g => g.Options).ToList();
+            string Column(IEnumerable<DesignOption> os) => string.Join(", ", os.Select(o => DesignOptions.Label(o, De)));
+            Check("three groups, each with a left and a right column - every part of the list exactly once",
+                shown.Count == 11 && shown.Distinct().Count() == 11 && !shown.Contains(DesignOption.Fonts)
+                && string.Join(" | ", DesignOptions.Groups.Select(g => $"{DesignOptions.GroupTitle(g, De)}: {Column(g.Left)} / {Column(g.Right)}"))
+                   == "Desktop und Taskleiste: Desktop-Symbole, Desktop-Foto / Desktop-Symbole-Alle, Taskleiste | Theme: Farben, Akzentfarbe / Hintergrund"
+                      + " | Einstellungen: Start, Angeheftete Programme / Mauszeiger, Ordneroptionen"
+                && DesignOptions.GroupTitle(DesignOptions.Groups[0], En) == "Desktop and taskbar" && DesignOptions.GroupTitle(DesignOptions.Groups[2], En) == "Settings",
+                string.Join(" | ", DesignOptions.Groups.Select(g => $"{DesignOptions.GroupTitle(g, De)}: {Column(g.Left)} / {Column(g.Right)}")));
             Check("every part has a name, a short and a long text - in both languages",
                 all.All(o => DesignOptions.Label(o, De).Length > 0 && DesignOptions.Label(o, En).Length > 0 && DesignOptions.Label(o, De) != DesignOptions.Label(o, En) | o == DesignOption.Start
                              && DesignOptions.Contents(o, De).Length > 0 && DesignOptions.Contents(o, De) != DesignOptions.Contents(o, En)
                              && DesignOptions.Tip(o, De).Length > 20 && DesignOptions.Tip(o, De) != DesignOptions.Tip(o, En)));
-            Check("names in the list: the parts of the three former boxes",
+            Check("names of the parts",
                 string.Join(", ", all.Select(o => DesignOptions.Label(o, De)))
                 == "Hintergrund, Farben, Akzentfarbe, Mauszeiger, Taskleiste, Start, Ordneroptionen, Schriftarten, Desktop-Symbole, "
-                   + "Desktop-Symbole + Public- und Default-Ordner, Angeheftete Programme, Desktop-Foto",
+                   + "Desktop-Symbole-Alle, Angeheftete Programme, Desktop-Foto",
                 string.Join(", ", all.Select(o => DesignOptions.Label(o, De))));
             Check("a group of registry values for each design part but wallpaper and fonts",
                 DesignOptions.GroupOf(DesignOption.Colors) == DesignGroups.Colors && DesignOptions.GroupOf(DesignOption.Accent) == DesignGroups.Accent
@@ -1791,9 +1801,10 @@ internal static partial class Program
                 && DesignOptions.GroupOf(DesignOption.Wallpaper) is null && DesignOptions.GroupOf(DesignOption.Fonts) is null && DesignOptions.GroupOf(DesignOption.Icons) is null);
 
             var forBackup = DesignOptions.ForBackup(De).Concat(DesignOptions.DesktopEntries(false, false, false, false, false, De)).ToList();
-            Check("backup: all twelve available, with what belongs to them", forBackup.Count == 12 && forBackup.All(e => e.Available)
+            Check("backup: all eleven available, with what belongs to them", forBackup.Count == 11 && forBackup.All(e => e.Available)
                 && forBackup[0].Detail == "Bild oder Volltonfarbe" && forBackup.First(e => e.Option == DesignOption.Pins).Detail == "Taskleiste, mit Reihenfolge"
-                && forBackup.First(e => e.Option == DesignOption.SharedIcons).Detail == "auch für alle Benutzer", string.Join(" | ", forBackup.Select(e => e.Detail)));
+                && forBackup.First(e => e.Option == DesignOption.Icons).Detail == "nur der Desktop des Benutzers"
+                && forBackup.First(e => e.Option == DesignOption.SharedIcons).Detail == "Benutzer, Öffentlich (Public) und Default", string.Join(" | ", forBackup.Select(e => e.Detail)));
 
             // Restore: what the backup holds.
             var held = Path.Combine(root, "auswahl", "sicherung");
@@ -1816,10 +1827,19 @@ internal static partial class Program
             Check("restore: what the backup holds, without repeating the name",
                 Detail(DesignOption.Wallpaper) == "Volltonfarbe #0063B1" && Detail(DesignOption.Accent) == "#0063B1" && Detail(DesignOption.Start) == "1 Wert"
                 && Detail(DesignOption.FolderOptions) == "Dateiendungen sichtbar" && Detail(DesignOption.Taskbar) == "automatisch ausblenden"
-                && Detail(DesignOption.Fonts) == "2 Schriftarten", string.Join(" | ", inBackup.Select(e => e.Detail)));
+                && !inBackup.Any(e => e.Option == DesignOption.Fonts)
+                && DesignOptions.Held(DesignOption.Fonts, DesignSettings.Load(held), false, De) == "2 Schriftarten", string.Join(" | ", inBackup.Select(e => e.Detail)));
             Check("restore: what is missing is not available and says so",
                 !inBackup.First(e => e.Option == DesignOption.Colors).Available && Detail(DesignOption.Pointer) == "nicht in der Sicherung"
-                && inBackup.Count(e => e.Available) == 6);
+                && inBackup.Count(e => e.Available) == 5);
+            Check("design and fonts in the backup each on their own",
+                DesignSettings.HoldsDesign(held) && DesignSettings.HoldsFonts(held) && AppCatalog.ForRestore(BackupItem.Fonts, held) is null);
+            var onlyFonts = Path.Combine(root, "auswahl", "nur-schriften");
+            DesignSettings.Save(onlyFonts, new DesignBackup { Fonts = new() { new FontEntry { Name = "A (TrueType)", File = "a.ttf" } } });
+            Check("a backup of only fonts: the fonts tile enabled, design not (no design in it)",
+                AppCatalog.ForRestore(BackupItem.Fonts, onlyFonts) is null && AppCatalog.ForRestore(BackupItem.Design, onlyFonts)?.De.Contains("kein Design") == true
+                && !DesignSettings.HoldsDesign(onlyFonts) && AppCatalog.ForRestore(BackupItem.Fonts, held + "-gibt-es-nicht") is null
+                && AppCatalog.ForBackup(BackupItem.Fonts, null) is null);
             var noAutoHide = new DesignBackup { TaskbarAutoHide = false, Fonts = new() { new FontEntry { Name = "A", File = "a" } },
                                                 Wallpaper = new WallpaperSetting { Kind = WallpaperSetting.KindImage, Image = "Berge.jpg", ImagePath = @"C:\Users\A\Pictures\Berge.jpg" },
                                                 Values = new() { new DesignEntry { Group = DesignGroups.Start, Key = adv, Name = "Start_Layout", Kind = "DWord", Value = "1" },

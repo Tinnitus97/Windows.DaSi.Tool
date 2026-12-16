@@ -11,8 +11,18 @@ die Versionierung folgt [Semantic Versioning](https://semver.org/lang/de/).
 
 ### Hinzugefügt
 
+- **Schriftarten: eine eigene Kachel im Hauptfenster.** *Schriftarten sichern* bzw.
+  *Schriftarten wiederherstellen* steht neben *Design & Desktop* – vorher ein Punkt in der
+  Liste von *Design & Desktop*. Die Schriftarten liegen wie bisher in
+  `Design\Schriftarten` und stehen in `Design.json`: Läuft das Design mit, kommt die
+  Kachel danach und ergänzt dessen `Design.json`; allein legt sie eine `Design.json` nur
+  mit den Schriftarten an. Beim Wiederherstellen ist die Kachel nur frei, wenn die
+  Sicherung Schriftarten enthält, der Tooltip nennt, wie viele. Jede Version liest das
+  wie bisher. Eine Sicherung nur mit Schriftarten gibt *Design & Desktop* nicht frei –
+  darin ist kein Design.
+
 - **Desktop-Symbole auch aus den Ordnern Public und Default.** Neuer Punkt in der Liste von
-  *Design & Desktop*: **Desktop-Symbole + Public- und Default-Ordner** – wie
+  *Design & Desktop*: **Desktop-Symbole-Alle** – wie
   *Desktop-Symbole*, dazu die Verknüpfungen der gemeinsamen Desktops. *Public*
   (`C:\Users\Public\Desktop`) zeigt Windows jedem Benutzer, Installationsprogramme legen
   ihre Symbole meist dort ab; *Default* (`C:\Users\Default\Desktop`) ist die Vorlage für
@@ -23,12 +33,28 @@ die Versionierung folgt [Semantic Versioning](https://semver.org/lang/de/).
   Beim Wiederherstellen kommen fehlende Verknüpfungen dorthin zurück, bevor die Symbole
   an ihre Stelle gesetzt werden; vorhandene bleiben unangetastet, Verweise auf den alten
   PC werden entfernt wie beim eigenen Desktop. Von den beiden Punkten *Desktop-Symbole*
-  und *Desktop-Symbole + Public- und Default-Ordner* lässt sich immer nur einer anhaken:
+  und *Desktop-Symbole-Alle* lässt sich immer nur einer anhaken:
   Wer den einen anhakt, nimmt den anderen heraus, „Alle“ nimmt den mit Public und
   Default, und die Zählung („10 von 11 gewählt“) rechnet das Paar einmal. Beim Sichern
   ist der neue Punkt nicht vorgewählt, beim Wiederherstellen statt *Desktop-Symbole*,
   wenn die Sicherung die Ordner enthält. Ohne diesen Punkt ändert sich nichts – auch
   nicht für Sicherungen älterer Versionen.
+
+### Geändert
+
+- **Liste von Design & Desktop neu geordnet: drei Gruppen mit je zwei Spalten.**
+  *Desktop und Taskleiste* (links Desktop-Symbole, Desktop-Foto – rechts
+  Desktop-Symbole-Alle, Taskleiste), *Theme* (Farben, Akzentfarbe – Hintergrund) und
+  *Einstellungen* (Start, Angeheftete Programme – Mauszeiger, Ordneroptionen). Jede Gruppe
+  hat einen Haken, der alle ihre Punkte an- oder abwählt; ist nur ein Teil gewählt, zeigt
+  er das an, ein Klick wählt dann die ganze Gruppe. Was zu einem Punkt gehört bzw. was die
+  Sicherung davon enthält, steht jetzt klein darunter: bei *Desktop-Symbole* „nur der
+  Desktop des Benutzers“, bei *Desktop-Symbole-Alle* „Benutzer, Öffentlich (Public) und
+  Default“.
+- **Design & Desktop ist so groß wie jede andere Kachel.** Bisher ging sie über beide
+  Spalten. Der Knopf daneben zeigt nur noch die Anzahl („9 …“), sonst bräche
+  „Design & Desktop wiederherstellen“ um; welche Punkte vorgemerkt sind, nennt der
+  Tooltip.
 
 ---
 

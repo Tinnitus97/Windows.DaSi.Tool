@@ -158,6 +158,7 @@ internal static partial class Program
         RunCase("WiFi restore without a backup", d => d.ImportWlan().Wait(), "WLAN Ordner nicht gefunden");
         RunCase("open desktop screenshot without a screenshot", d => d.ShowDesktopScreenshot().Wait(), "kein Desktop-Screenshot");
         RunCase("icon restore without a backup", d => d.RestoreDesktopIcons().Wait(), "weder Symbolpositionen noch Taskleisten-Symbole");
+        RunCase("fonts restore without fonts in the backup", d => d.ImportFonts().Wait(), "[FEHLER] Die Sicherung enthält keine Schriftarten.");
         RunCase("only the pinned programs, without a backup", d => { d.DesignChoice = new[] { DesignOption.Pins }; d.RestoreDesktopIcons().Wait(); },
             "weder Symbolpositionen noch Taskleisten-Symbole");
         SharedDesktops(Path.Combine(baseFolder, "geteilt"), Service, log);
@@ -166,6 +167,7 @@ internal static partial class Program
             RunCase("back up AppData into the own AppData: rejected", d => d.BackupAppDataOnly().Wait(), "Ziel liegt im Quellverzeichnis", profile, Path.Combine(profile, "AppData", "x"));
             RunCase("printer restore without a backup", d => d.ImportPrinters().Wait(), "Keine Druckersicherung gefunden");
             RunCase("design of another user: rejected", d => d.ExportDesign().Wait(), "[FEHLER] Design: Angemeldet ist", profile);
+            RunCase("fonts of another user: rejected, named so", d => d.ExportFonts().Wait(), "[FEHLER] Schriftarten: Angemeldet ist", profile);
             RunCase("desktop screenshot of another user: rejected", d => d.CaptureDesktop().Wait(), "[FEHLER] Kein Desktop-Screenshot", profile);
             RunCase("icons of another user: rejected", d => d.BackupDesktopIcons().Wait(), "Keine Symbolpositionen gesichert", profile);
             RunCase("only the pinned programs of another user: rejected, named so",
@@ -610,9 +612,21 @@ internal static partial class Program
 
         // Design: back up, set an image from an old backup, reset our own.
         log.Clear();
+        var tile = Path.Combine(root, "echt", "SchriftKachel");
+        var tileOnly = Path.Combine(root, "echt", "NurSchriften");
+        DesignBackup? afterDesign = null, afterFonts = null, onlyFonts = null;
         try
         {
             d.ExportDesign().Wait();
+            // The fonts as a tile of their own: after a design of only some parts (the
+            // list of the UI) - that one leaves the fonts out - into the same Design.json.
+            new BackupService(runner, c, log.Write) { SourcePath = profile, BackupPath = tile, DesignChoice = new[] { DesignOption.Colors } }.ExportDesign().Wait();
+            afterDesign = DesignSettings.Load(tile);
+            new BackupService(runner, c, log.Write) { SourcePath = profile, BackupPath = tile }.ExportFonts().Wait();
+            afterFonts = DesignSettings.Load(tile);
+            // And alone, into an empty folder.
+            new BackupService(runner, c, log.Write) { SourcePath = profile, BackupPath = tileOnly }.ExportFonts().Wait();
+            onlyFonts = DesignSettings.Load(tileOnly);
         }
         finally
         {
@@ -620,6 +634,12 @@ internal static partial class Program
             perUser?.DeleteValue(testFontName, throwOnMissingValue: false);
         }
         Check("design backed up (Design.json)", DesignSettings.Load(backup) is not null && log.Has("[ERFOLG] Design-Einstellungen gesichert"), log.Text);
+        Check("fonts tile after the design: the fonts added to its Design.json, the design stays",
+            afterDesign is { Fonts: null } && afterFonts?.Fonts?.Any(f => f.Name == testFontName) == true && afterFonts.Values.Count == afterDesign.Values.Count
+            && File.Exists(Path.Combine(tile, DesignSettings.FolderName, UserFonts.FolderName, "DaSiTest.ttf")), log.Text);
+        Check("fonts tile alone: a Design.json of only fonts - the fonts tile enabled for restoring, design not",
+            onlyFonts is { Wallpaper: null, Values.Count: 0, Fonts.Count: > 0 } && AppCatalog.ForRestore(BackupItem.Fonts, tileOnly) is null
+            && AppCatalog.ForRestore(BackupItem.Design, tileOnly) is not null, log.Text);
         Check("own font backed up into Design\\Schriftarten",
             DesignSettings.Load(backup)?.Fonts?.Any(f => f.Name == testFontName && f.File == "DaSiTest.ttf") == true
             && File.Exists(Path.Combine(backup, DesignSettings.FolderName, UserFonts.FolderName, "DaSiTest.ttf"))
@@ -684,6 +704,10 @@ internal static partial class Program
             log.Has("1 Schriftart(en) von Microsoft Office aus der Sicherung werden nicht installiert") && log.Has("Algerian")
             && !File.Exists(Path.Combine(fontTarget, "ALGER.TTF")), log.Text);
         Check("auto-hide as on the old computer: nothing to change, no message", hideNow is null || !log.Has("Taskleiste automatisch ausblenden"), log.Text);
+        // The fonts tile on restore: the fonts of the backup, nothing else.
+        log.Clear();
+        new BackupService(runner, c, log.Write) { SourcePath = profile, BackupPath = colored, FontTarget = TestFonts }.ImportFonts().Wait();
+        Check("fonts tile on restore: only the fonts", log.Has("Verloren (fehlt in der Sicherung)") && !log.Has("Volltonfarbe RGB"), log.Text);
         // Only the fonts chosen: the solid color stays where it is.
         UserWallpaper.SetColor(Microsoft.Win32.Registry.CurrentUser, isOwnUser: true, (12, 34, 56), profile);
         log.Clear();

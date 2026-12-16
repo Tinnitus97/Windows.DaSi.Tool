@@ -1670,6 +1670,43 @@ public sealed class BackupService
         }
     }
 
+    /// <summary>
+    /// "Schriftarten sichern" - a tile of its own since 1.3.5 Beta 3: the fonts
+    /// someone installed themselves into Design\Schriftarten, listed in
+    /// Design.json - the same place as when they were part of the design, so
+    /// every version reads them. Runs after the design: that one writes
+    /// Design.json anew, the fonts are added to it.
+    /// </summary>
+    public Task ExportFonts()
+    {
+        using var target = DesignKey(writable: false, fonts: true);
+        if (target is null) return Task.CompletedTask;
+        var fonts = BackupFonts(Path.Combine(BackupPath, DesignSettings.FolderName), target);
+        // The design of this run or of an earlier backup into this folder stays as it is.
+        var design = DesignSettings.Load(BackupPath);
+        if (fonts is null && design is null) return Task.CompletedTask;
+        design ??= new DesignBackup { Computer = Environment.MachineName, Created = DateTime.Now };
+        design.Fonts = fonts;
+        try
+        {
+            DesignSettings.Save(BackupPath, design);
+        }
+        catch (Exception ex)
+        {
+            _log(Loc.Tr($"[FEHLER] {DesignSettings.FileName} konnte nicht geschrieben werden: {ex.Message}",
+                        $"[ERROR] {DesignSettings.FileName} could not be written: {ex.Message}"));
+        }
+        return Task.CompletedTask;
+    }
+
+    /// <summary>"Schriftarten wiederherstellen": installs the backed-up fonts for all users.</summary>
+    public Task ImportFonts()
+    {
+        if (DesignSettings.Load(BackupPath)?.Fonts is { Count: > 0 } fonts) RestoreFonts(fonts);
+        else _log(Loc.Tr("[FEHLER] Die Sicherung enthält keine Schriftarten.", "[ERROR] The backup contains no fonts."));
+        return Task.CompletedTask;
+    }
+
     /// <summary>Fonts not chosen: none from an earlier backup into this folder may stay.</summary>
     private static void RemoveFontFolder(string folder)
     {
@@ -2017,16 +2054,22 @@ public sealed class BackupService
     /// not own the selected profile, null: otherwise someone else's wallpaper
     /// and settings would be read or changed.
     /// </summary>
-    private DesignTarget? DesignKey(bool writable)
+    /// <param name="fonts">For the fonts: the message names them instead of the design.</param>
+    private DesignTarget? DesignKey(bool writable, bool fonts = false)
     {
         if (!OperatingSystem.IsWindows()) return null;
         var signedIn = DesktopScreenshot.GetInteractiveUser();
         if (signedIn?.ProfilePath is { } ownProfile && !ProfileExcludes.SameFolder(ownProfile, SourcePath))
         {
-            _log(Loc.Tr($"[FEHLER] Design: Angemeldet ist {signedIn.Name} ({ownProfile}), gewählt ist aber {SourcePath}. "
-                        + "Hintergrund, Hell/Dunkel, Akzentfarbe & Co. gehören dem angemeldeten Benutzer - bitte als dieser Benutzer anmelden und das Tool dort starten.",
-                        $"[ERROR] Design: {signedIn.Name} ({ownProfile}) is signed in, but {SourcePath} is selected. "
-                        + "Background, light/dark mode, accent color etc. belong to the signed-in user - please sign in as that user and run the tool there."));
+            _log(fonts
+                ? Loc.Tr($"[FEHLER] Schriftarten: Angemeldet ist {signedIn.Name} ({ownProfile}), gewählt ist aber {SourcePath}. "
+                         + "Die nur für einen Benutzer installierten Schriftarten stehen in seiner Registry - bitte als dieser Benutzer anmelden und das Tool dort starten.",
+                         $"[ERROR] Fonts: {signedIn.Name} ({ownProfile}) is signed in, but {SourcePath} is selected. "
+                         + "Fonts installed for one user only are listed in that user's registry - please sign in as that user and run the tool there.")
+                : Loc.Tr($"[FEHLER] Design: Angemeldet ist {signedIn.Name} ({ownProfile}), gewählt ist aber {SourcePath}. "
+                         + "Hintergrund, Hell/Dunkel, Akzentfarbe & Co. gehören dem angemeldeten Benutzer - bitte als dieser Benutzer anmelden und das Tool dort starten.",
+                         $"[ERROR] Design: {signedIn.Name} ({ownProfile}) is signed in, but {SourcePath} is selected. "
+                         + "Background, light/dark mode, accent color etc. belong to the signed-in user - please sign in as that user and run the tool there."));
             return null;
         }
         var (root, ownsKey) = UserKey(writable);

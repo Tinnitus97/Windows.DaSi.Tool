@@ -47,7 +47,35 @@ public enum DesignOption
 public static class DesignOptions
 {
     /// <summary>The design options (Design.json) in the order of the list.</summary>
-    public static readonly IReadOnlyList<DesignOption> All = Enum.GetValues<DesignOption>().Where(IsDesign).ToList();
+    public static readonly IReadOnlyList<DesignOption> All = Enum.GetValues<DesignOption>().Where(o => IsDesign(o) && o != DesignOption.Fonts).ToList();
+
+    // The fonts are a tile of their own in the main window ("Schriftarten
+    // sichern") since 1.3.5 Beta 3 - not in the list any more. They still lie
+    // in Design.json and Design\Schriftarten, as before; DesignOption.Fonts
+    // remains for that (a choice without it leaves the fonts out of the design).
+
+    /// <summary>A group of the list, with a left and a right column.</summary>
+    public sealed record Group(string Key, IReadOnlyList<DesignOption> Left, IReadOnlyList<DesignOption> Right)
+    {
+        /// <summary>Its parts, left column first.</summary>
+        public IEnumerable<DesignOption> Options => Left.Concat(Right);
+    }
+
+    /// <summary>The list, as it is shown: three groups, each with two columns.</summary>
+    public static readonly IReadOnlyList<Group> Groups = new[]
+    {
+        new Group("Desktop", new[] { DesignOption.Icons, DesignOption.Screenshot }, new[] { DesignOption.SharedIcons, DesignOption.Taskbar }),
+        new Group("Theme", new[] { DesignOption.Colors, DesignOption.Accent }, new[] { DesignOption.Wallpaper }),
+        new Group("Settings", new[] { DesignOption.Start, DesignOption.Pins }, new[] { DesignOption.Pointer, DesignOption.FolderOptions }),
+    };
+
+    /// <summary>The heading of a group.</summary>
+    public static string GroupTitle(Group g, Func<string, string, string> tr) => g.Key switch
+    {
+        "Desktop" => tr("Desktop und Taskleiste", "Desktop and taskbar"),
+        "Theme" => tr("Theme", "Theme"),
+        _ => tr("Einstellungen", "Settings"),
+    };
 
     /// <summary>A design option - not one of the desktop.</summary>
     public static bool IsDesign(DesignOption o) => o is not (DesignOption.Icons or DesignOption.SharedIcons or DesignOption.Pins or DesignOption.Screenshot);
@@ -111,7 +139,7 @@ public static class DesignOptions
         DesignOption.FolderOptions => tr("Ordneroptionen", "Folder options"),
         DesignOption.Fonts => tr("Schriftarten", "Fonts"),
         DesignOption.Icons => tr("Desktop-Symbole", "Desktop icons"),
-        DesignOption.SharedIcons => tr("Desktop-Symbole + Public- und Default-Ordner", "Desktop icons + Public and Default folders"),
+        DesignOption.SharedIcons => tr("Desktop-Symbole-Alle", "Desktop icons - all"),
         DesignOption.Pins => tr("Angeheftete Programme", "Pinned programs"),
         _ => tr("Desktop-Foto", "Desktop picture"),
     };
@@ -127,8 +155,8 @@ public static class DesignOptions
         DesignOption.Start => tr("Layout, Zuletzt verwendet …", "layout, recently used …"),
         DesignOption.FolderOptions => tr("Dateiendungen, versteckte Dateien …", "file extensions, hidden files …"),
         DesignOption.Fonts => tr("selbst installierte", "self-installed"),
-        DesignOption.Icons => tr("Lage der Symbole", "icon positions"),
-        DesignOption.SharedIcons => tr("auch für alle Benutzer", "also for all users"),
+        DesignOption.Icons => tr("nur der Desktop des Benutzers", "only the user's desktop"),
+        DesignOption.SharedIcons => tr("Benutzer, Öffentlich (Public) und Default", "user, public and default"),
         DesignOption.Pins => tr("Taskleiste, mit Reihenfolge", "taskbar, with their order"),
         _ => tr("ein Bild pro Bildschirm", "one picture per screen"),
     };
@@ -152,16 +180,16 @@ public static class DesignOptions
                                          "Explorer folder options: file extensions, hidden and protected system files, \"open Explorer to\", navigation pane, check boxes, Quick access, status bar, preview, full path in the title bar and more. Not the view of single folders."),
         DesignOption.Fonts => tr("Die Schriftarten, die jemand selbst installiert hat - nicht die von Windows und nicht die von Microsoft Office (die kommen mit Office wieder).",
                                  "The fonts someone installed themselves - not those of Windows and not those of Microsoft Office (they come back with Office)."),
-        DesignOption.Icons => tr("Merkt sich, welches Desktop-Symbol wo liegt (wie DesktopOK), samt Systemsymbolen wie \"Dieser PC\". "
+        DesignOption.Icons => tr("Nur der Desktop des Benutzers: Merkt sich, welches Desktop-Symbol wo liegt (wie DesktopOK), samt Systemsymbolen wie \"Dieser PC\". "
                                  + "Die Symbole selbst sind Dateien im Benutzerprofil - wird es nicht mitgesichert, kommen die Verknüpfungen vom Desktop mit. "
                                  + "Ordner und Dateien auf dem Desktop nur mit dem Benutzerprofil.",
-                                 "Remembers where each desktop icon is (like DesktopOK), including system icons such as \"This PC\". "
+                                 "Only the user's desktop: remembers where each desktop icon is (like DesktopOK), including system icons such as \"This PC\". "
                                  + "The icons themselves are files in the user profile - if it is not backed up, the shortcuts from the desktop come along. "
                                  + "Folders and files on the desktop only with the user profile."),
-        DesignOption.SharedIcons => tr("Wie \"Desktop-Symbole\" und dazu die Verknüpfungen der gemeinsamen Desktops: \"Public\" (C:\\Users\\Public\\Desktop) zeigt Windows "
+        DesignOption.SharedIcons => tr("Alle Desktop-Symbole: die des Benutzers wie bei \"Desktop-Symbole\" und dazu die Verknüpfungen der gemeinsamen Desktops. Den öffentlichen Desktop \"Public\" (C:\\Users\\Public\\Desktop) zeigt Windows "
                                        + "jedem Benutzer, Installationsprogramme legen ihre Symbole meist dort ab. \"Default\" (C:\\Users\\Default\\Desktop) ist die Vorlage für neue Benutzerkonten. "
                                        + "Nur die Verknüpfungen, keine Ordner und Dateien. Beim Wiederherstellen kommen fehlende dazu, vorhandene bleiben unangetastet.",
-                                       "Like \"Desktop icons\" and on top the shortcuts of the shared desktops: Windows shows \"Public\" (C:\\Users\\Public\\Desktop) "
+                                       "All desktop icons: the user's ones as with \"Desktop icons\" and on top the shortcuts of the shared desktops. Windows shows the public desktop \"Public\" (C:\\Users\\Public\\Desktop) "
                                        + "to every user, installers mostly put their icons there. \"Default\" (C:\\Users\\Default\\Desktop) is the template for new user accounts. "
                                        + "Only the shortcuts, no folders and files. When restoring, missing ones are added, existing ones stay untouched."),
         DesignOption.Pins => tr("Die an die Taskleiste angehefteten Programme samt Reihenfolge. Programme, die auf dem neuen Rechner woanders liegen, werden angepasst. "

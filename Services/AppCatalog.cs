@@ -13,7 +13,9 @@ public enum BackupItem
     Firefox, Edge, Chrome, Brave, Opera, Thunderbird,
     Winget, Wlan, Printer, Design, DesktopShot,
     /// <summary>Folders under C:\ (the user's own folders on the system drive).</summary>
-    Drive
+    Drive,
+    /// <summary>The fonts someone installed themselves - a tile of its own since 1.3.5 Beta 3, before part of the design.</summary>
+    Fonts,
 }
 
 /// <summary>A program whose profile is backed up.</summary>
@@ -236,6 +238,7 @@ public static class AppCatalog
             BackupItem.Design => ("kein Design (weder Hintergrund noch Design-Einstellungen)", "no design (neither wallpaper nor design settings)"),
             BackupItem.DesktopShot => ("weder Desktop-Symbole noch Screenshot", "neither desktop icons nor a screenshot"),
             BackupItem.Drive => ($"keine Ordner von {DriveFolders.Root}", $"no folders from {DriveFolders.Root}"),
+            BackupItem.Fonts => ("keine Schriftarten", "no fonts"),
             BackupItem.Opera => ("kein Opera-Profil", "no Opera profile"),
             _ => ($"kein {p}-Profil", $"no {p} profile"),
         };
@@ -277,9 +280,11 @@ public static class AppCatalog
                             || File.Exists(Path.Combine(backup, "Export.json")),
             BackupItem.Wlan => HasFiles(Path.Combine(backup, BackupFolders.Wifi), "*.xml"),
             BackupItem.Printer => File.Exists(Path.Combine(backup, BackupFolders.Printers, BackupFolders.PrinterExport)),
-            BackupItem.Design => HasWallpaper(backup) || DesignSettings.Exists(backup),
+            // The fonts are a tile of their own - a backup of only fonts holds no design.
+            BackupItem.Design => HasWallpaper(backup) || DesignSettings.HoldsDesign(backup),
             BackupItem.DesktopShot => HasDesktopScreenshot(backup) || HasDesktopIcons(backup),
             BackupItem.Drive => DriveFolders.Exists(backup),
+            BackupItem.Fonts => DesignSettings.HoldsFonts(backup),
             _ => Programs.FirstOrDefault(a => a.Item == p) is { } app && Directory.Exists(Path.Combine(backup, app.BackupFolder)),
         };
     }

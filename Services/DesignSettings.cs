@@ -347,4 +347,14 @@ public static class DesignSettings
 
     /// <summary>Are there design settings in the backup?</summary>
     public static bool Exists(string backup) => Load(backup) is not null;
+
+    /// <summary>
+    /// Is there design in the backup beyond the fonts - wallpaper or settings?
+    /// The fonts are a tile of their own (<see cref="HoldsFonts"/>).
+    /// </summary>
+    public static bool HoldsDesign(string backup)
+        => Load(backup) is { } d && (d.Values.Count > 0 || d.Wallpaper is not null || d.TaskbarAutoHide is not null);
+
+    /// <summary>Are there fonts in the backup?</summary>
+    public static bool HoldsFonts(string backup) => Load(backup)?.Fonts is { Count: > 0 };
 }
