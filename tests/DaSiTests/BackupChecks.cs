@@ -83,23 +83,28 @@ internal static partial class Program
         File.WriteAllText(Path.Combine(pub, "Liesmich.txt"), "x");
         File.WriteAllText(Path.Combine(pub, "desktop.ini"), "x");
         var backup = Path.Combine(folder, "Sicherung");
-        // From an earlier backup into the same folder: a Default that is gone by now.
+        // From an earlier backup into the same folder: a Default that is gone by now -
+        // and a Public in the place up to 1.3.5 Beta 3 (Desktop-Symbole\Public).
         var stale = DesktopFiles.SharedBackupFolder(backup, DesktopFiles.DefaultFolderName);
         Directory.CreateDirectory(stale);
         File.WriteAllText(Path.Combine(stale, "Alt.lnk"), "alt");
+        var staleOlder = DesktopFiles.LegacySharedBackupFolder(backup, DesktopFiles.PublicFolderName);
+        Directory.CreateDirectory(staleOlder);
+        File.WriteAllText(Path.Combine(staleOlder, "Alt.lnk"), "alt");
 
         log.Clear();
         var d = service(owner, backup);
         d.DesignChoice = new[] { DesignOption.SharedIcons };
         d.BackupDesktopIcons().Wait();
         var saved = DesktopFiles.SharedBackupFolder(backup, DesktopFiles.PublicFolderName);
-        Check("Public: its shortcuts in Desktop-Symbole\\Public - not its folders and files, those named",
+        Check("Public: its shortcuts in Desktop-Symbole-Alle\\Public - not its folders and files, those named",
             File.Exists(Path.Combine(saved, "Programm.lnk")) && File.Exists(Path.Combine(saved, "Seite.url"))
             && !File.Exists(Path.Combine(saved, "Liesmich.txt")) && !Directory.Exists(Path.Combine(saved, "Ordner")) && !File.Exists(Path.Combine(saved, "desktop.ini"))
             && log.Has("[ERFOLG] 2 Verknüpfung(en) vom Desktop für alle Benutzer (Public) gesichert: Programm, Seite")
             && log.Has("Ordner und Dateien auf dem Desktop für alle Benutzer (Public) werden nicht gesichert") && log.Has("Liesmich.txt"), log.Text);
-        Check("Default missing here: said so, nothing of an earlier backup stays",
-            log.Has("Den Desktop für neue Benutzerkonten (Default) gibt es hier nicht") && !Directory.Exists(stale), log.Text);
+        Check("Default missing here: said so, nothing of an earlier backup stays - not in the old place either",
+            log.Has("Den Desktop für neue Benutzerkonten (Default) gibt es hier nicht") && !Directory.Exists(stale) && !Directory.Exists(staleOlder)
+            && !File.Exists(Path.Combine(saved, "Alt.lnk")), log.Text);
         Check("the backup holds shared desktops", AppCatalog.HasSharedDesktops(backup) && AppCatalog.HasDesktopIcons(backup));
 
         // Without choosing them they stay out - also without any choice (as before the list).
@@ -124,6 +129,19 @@ internal static partial class Program
             File.ReadAllText(Path.Combine(newPub, "Programm.lnk")) == "lnk" && File.ReadAllText(Path.Combine(newPub, "Seite.url")) == "schon da"
             && log.Has("[ERFOLG] Desktop für alle Benutzer (Public): 1 Verknüpfung(en) dazugelegt, 1 waren schon da und bleiben unangetastet: Programm")
             && !Directory.Exists(DesktopFiles.SharedDesktop(newOwner, DesktopFiles.DefaultFolderName)) && !log.Has("[FEHLER]"), log.Text);
+
+        // A backup up to 1.3.5 Beta 3: the shared desktops in Desktop-Symbole\Public.
+        var older = Path.Combine(folder, "AeltereSicherung");
+        var olderPub = DesktopFiles.LegacySharedBackupFolder(older, DesktopFiles.PublicFolderName);
+        Directory.CreateDirectory(olderPub);
+        File.WriteAllText(Path.Combine(olderPub, "Frueher.lnk"), "frueher");
+        log.Clear();
+        var o = service(newOwner, older);
+        o.DesignChoice = new[] { DesignOption.SharedIcons };
+        o.RestoreDesktopIcons().Wait();
+        Check("a backup up to 1.3.5 Beta 3 (Desktop-Symbole\\Public): read, its shortcuts put back",
+            AppCatalog.HasSharedDesktops(older) && File.Exists(Path.Combine(newPub, "Frueher.lnk"))
+            && File.ReadAllText(Path.Combine(newPub, "Programm.lnk")) == "lnk" && !log.Has("[FEHLER]"), log.Text);
     }
 
     private static void BackupServiceCheck(string root)
@@ -618,8 +636,9 @@ internal static partial class Program
         try
         {
             d.ExportDesign().Wait();
+            d.ExportFonts().Wait();
             // The fonts as a tile of their own: after a design of only some parts (the
-            // list of the UI) - that one leaves the fonts out - into the same Design.json.
+            // list of the UI) - into a folder of their own, the design stays as it is.
             new BackupService(runner, c, log.Write) { SourcePath = profile, BackupPath = tile, DesignChoice = new[] { DesignOption.Colors } }.ExportDesign().Wait();
             afterDesign = DesignSettings.Load(tile);
             new BackupService(runner, c, log.Write) { SourcePath = profile, BackupPath = tile }.ExportFonts().Wait();
@@ -633,31 +652,46 @@ internal static partial class Program
             using var perUser = Microsoft.Win32.Registry.CurrentUser.OpenSubKey(UserFonts.RegistryKeyPath, writable: true);
             perUser?.DeleteValue(testFontName, throwOnMissingValue: false);
         }
-        Check("design backed up (Design.json)", DesignSettings.Load(backup) is not null && log.Has("[ERFOLG] Design-Einstellungen gesichert"), log.Text);
-        Check("fonts tile after the design: the fonts added to its Design.json, the design stays",
+        Check("design backed up: each part in its folder below Design, no Design.json",
+            DesignSettings.Load(backup) is not null && log.Has("[ERFOLG] Design-Einstellungen gesichert")
+            && DesignSettings.LoadPart(backup, DesignGroups.Colors)?.Values?.Count > 0 && !File.Exists(DesignSettings.FilePath(backup)), log.Text);
+        Check("fonts tile after the design: the fonts in Schriftarten, the design stays as it is",
             afterDesign is { Fonts: null } && afterFonts?.Fonts?.Any(f => f.Name == testFontName) == true && afterFonts.Values.Count == afterDesign.Values.Count
-            && File.Exists(Path.Combine(tile, DesignSettings.FolderName, UserFonts.FolderName, "DaSiTest.ttf")), log.Text);
-        Check("fonts tile alone: a Design.json of only fonts - the fonts tile enabled for restoring, design not",
+            && File.Exists(Path.Combine(tile, BackupFolders.Fonts, "DaSiTest.ttf")) && !Directory.Exists(DesignSettings.LegacyFontsFolder(tile)), log.Text);
+        Check("fonts tile alone: only the folder Schriftarten - the fonts tile enabled for restoring, design not",
             onlyFonts is { Wallpaper: null, Values.Count: 0, Fonts.Count: > 0 } && AppCatalog.ForRestore(BackupItem.Fonts, tileOnly) is null
-            && AppCatalog.ForRestore(BackupItem.Design, tileOnly) is not null, log.Text);
-        Check("own font backed up into Design\\Schriftarten",
+            && AppCatalog.ForRestore(BackupItem.Design, tileOnly) is not null && !Directory.Exists(Path.Combine(tileOnly, DesignSettings.FolderName)), log.Text);
+        Check("own font backed up into Schriftarten",
             DesignSettings.Load(backup)?.Fonts?.Any(f => f.Name == testFontName && f.File == "DaSiTest.ttf") == true
-            && File.Exists(Path.Combine(backup, DesignSettings.FolderName, UserFonts.FolderName, "DaSiTest.ttf"))
+            && File.Exists(Path.Combine(backup, BackupFolders.Fonts, "DaSiTest.ttf"))
             && log.Has("selbst installierte Schriftart(en) gesichert") && log.Has("DaSi Testschrift"), log.Text);
-        // Only some parts chosen (the list of the UI): only they go into the backup -
-        // a font folder of an earlier backup into the same folder goes away.
+        // Only some parts chosen (the list of the UI): only they go into the backup.
+        // Into an older backup: its Design.json and the parts not chosen go - its fonts
+        // are another tile and move to their own folder.
         var partial = Path.Combine(root, "echt", "NurFarben");
-        Directory.CreateDirectory(Path.Combine(partial, DesignSettings.FolderName, UserFonts.FolderName));
-        File.WriteAllText(Path.Combine(partial, DesignSettings.FolderName, UserFonts.FolderName, "alt.ttf"), "x");
+        DesignSettings.Save(partial, new DesignBackup
+        {
+            Wallpaper = new WallpaperSetting { Kind = WallpaperSetting.KindImage, Image = "Strand.jpg" },
+            Values = new() { new DesignEntry { Group = DesignGroups.Pointer, Key = @"Control Panel\Cursors", Name = "CursorBaseSize", Kind = "DWord", Value = "48" } },
+            Fonts = new() { new FontEntry { Name = "Alt (TrueType)", File = "alt.ttf" } },
+        });
+        File.WriteAllText(Path.Combine(partial, DesignSettings.FolderName, "Strand.jpg"), "x");
+        Directory.CreateDirectory(DesignSettings.LegacyFontsFolder(partial));
+        File.WriteAllText(Path.Combine(DesignSettings.LegacyFontsFolder(partial), "alt.ttf"), "x");
+        DesignSettings.SavePart(partial, DesignGroups.Accent, new DesignPart { Values = new() { new DesignEntry { Group = DesignGroups.Accent, Name = "AccentColor" } } });
         log.Clear();
         new BackupService(runner, c, log.Write) { SourcePath = profile, BackupPath = partial, DesignChoice = new[] { DesignOption.Colors, DesignOption.Icons } }
             .ExportDesign().Wait();
         var onlyColors = DesignSettings.Load(partial);
-        Check("choice: only the colors in the backup - no wallpaper, no fonts, no auto-hide",
+        Check("choice: only the colors in the backup - no wallpaper, no auto-hide, nothing of the older backup",
             onlyColors is not null && onlyColors.Values.Count > 0 && onlyColors.Values.All(v => v.Group == DesignGroups.Colors)
-            && onlyColors.Wallpaper is null && onlyColors.Fonts is null && onlyColors.TaskbarAutoHide is null
-            && !Directory.Exists(Path.Combine(partial, DesignSettings.FolderName, UserFonts.FolderName))
+            && onlyColors.Wallpaper is null && onlyColors.TaskbarAutoHide is null
+            && Directory.GetFiles(Path.Combine(partial, DesignSettings.FolderName)).Length == 0
+            && !Directory.Exists(DesignSettings.PartFolder(partial, DesignGroups.Accent)) && !Directory.Exists(DesignSettings.PartFolder(partial, BackupFolders.Wallpaper))
             && log.Has("[INFO] Ausgewählt: Farben. Nicht gesichert: Hintergrund, Akzentfarbe"), log.Text);
+        Check("the fonts of the older backup: moved to Schriftarten, not lost",
+            onlyColors?.Fonts?.Single().File == "alt.ttf" && File.Exists(Path.Combine(partial, BackupFolders.Fonts, "alt.ttf"))
+            && !Directory.Exists(DesignSettings.LegacyFontsFolder(partial)), log.Text);
 
         // Hide the taskbar automatically: switch it and back.
         var hideBefore = DesignRegistry.ReadAutoHide(Microsoft.Win32.Registry.CurrentUser);
@@ -694,27 +728,29 @@ internal static partial class Program
                             new FontEntry { Name = "Algerian (TrueType)", File = "ALGER.TTF" } },
         });
         // A font of Office in a backup of an earlier test version: not installed.
-        Directory.CreateDirectory(Path.Combine(colored, DesignSettings.FolderName, UserFonts.FolderName));
-        File.Copy(testFont, Path.Combine(colored, DesignSettings.FolderName, UserFonts.FolderName, "ALGER.TTF"), overwrite: true);
+        // An older backup (up to 1.3.5 Beta 3): the fonts in Design\Schriftarten.
+        Directory.CreateDirectory(DesignSettings.LegacyFontsFolder(colored));
+        File.Copy(testFont, Path.Combine(DesignSettings.LegacyFontsFolder(colored), "ALGER.TTF"), overwrite: true);
         log.Clear();
         new BackupService(runner, c, log.Write) { SourcePath = profile, BackupPath = colored, FontTarget = TestFonts }.ImportDesign().Wait();
         Check("solid color from the backup set", log.Has("Volltonfarbe RGB 30, 90, 150") && Wallpaper.ReadColor(UserWallpaper.Read(Microsoft.Win32.Registry.CurrentUser).Color) == (30, 90, 150), log.Text);
+        Check("auto-hide as on the old computer: nothing to change, no message", hideNow is null || !log.Has("Taskleiste automatisch ausblenden"), log.Text);
+        Check("the design alone: no fonts - they are a tile of their own", !log.Has("Verloren") && !log.Has("Schriftart(en)"), log.Text);
+        // The fonts tile on restore: the fonts of the (older) backup, nothing else.
+        log.Clear();
+        new BackupService(runner, c, log.Write) { SourcePath = profile, BackupPath = colored, FontTarget = TestFonts }.ImportFonts().Wait();
+        Check("fonts tile on restore: only the fonts", log.Has("Verloren (fehlt in der Sicherung)") && !log.Has("Volltonfarbe RGB"), log.Text);
         Check("font listed but missing from the backup: named", log.Has("[FEHLER] 1 Schriftart(en) nicht installiert: Verloren (fehlt in der Sicherung)"), log.Text);
         Check("font of Office in the backup: not installed, said so",
             log.Has("1 Schriftart(en) von Microsoft Office aus der Sicherung werden nicht installiert") && log.Has("Algerian")
             && !File.Exists(Path.Combine(fontTarget, "ALGER.TTF")), log.Text);
-        Check("auto-hide as on the old computer: nothing to change, no message", hideNow is null || !log.Has("Taskleiste automatisch ausblenden"), log.Text);
-        // The fonts tile on restore: the fonts of the backup, nothing else.
-        log.Clear();
-        new BackupService(runner, c, log.Write) { SourcePath = profile, BackupPath = colored, FontTarget = TestFonts }.ImportFonts().Wait();
-        Check("fonts tile on restore: only the fonts", log.Has("Verloren (fehlt in der Sicherung)") && !log.Has("Volltonfarbe RGB"), log.Text);
-        // Only the fonts chosen: the solid color stays where it is.
+        // Only the taskbar chosen: the solid color stays where it is.
         UserWallpaper.SetColor(Microsoft.Win32.Registry.CurrentUser, isOwnUser: true, (12, 34, 56), profile);
         log.Clear();
-        new BackupService(runner, c, log.Write) { SourcePath = profile, BackupPath = colored, FontTarget = TestFonts, DesignChoice = new[] { DesignOption.Fonts } }
+        new BackupService(runner, c, log.Write) { SourcePath = profile, BackupPath = colored, FontTarget = TestFonts, DesignChoice = new[] { DesignOption.Taskbar } }
             .ImportDesign().Wait();
-        Check("choice on restore: only the fonts - the wallpaper stays, nothing about it in the log",
-            log.Has("[INFO] Ausgewählt: Schriftarten. Nicht wiederhergestellt: Hintergrund, Taskleiste") && log.Has("Verloren (fehlt in der Sicherung)")
+        Check("choice on restore: only the taskbar - the wallpaper stays, nothing about it in the log",
+            log.Has("[INFO] Ausgewählt: Taskleiste. Nicht wiederhergestellt: Hintergrund") && !log.Has("Verloren")
             && !log.Has("Volltonfarbe RGB") && !log.Has("enthält keinen Hintergrund") && !log.Has("enthält keine Design-Einstellungen")
             && Wallpaper.ReadColor(UserWallpaper.Read(Microsoft.Win32.Registry.CurrentUser).Color) == (12, 34, 56), log.Text);
 
@@ -750,14 +786,16 @@ internal static partial class Program
         log.Clear();
         d.ImportDesign().Wait();
         Check("own design restored: settings applied", log.Has("[ERFOLG] Design-Einstellungen übernommen"), log.Text);
+        log.Clear();
+        d.ImportFonts().Wait();
         var installedFont = Path.Combine(fontTarget, "DaSiTest.ttf");
         try
         {
-            Check("own design restored: the font installed and loaded",
+            Check("own fonts restored: the font installed and loaded",
                 log.Has("Schriftart(en) für alle Benutzer installiert") && log.Has("DaSi Testschrift") && File.Exists(installedFont)
                 && Microsoft.Win32.Registry.CurrentUser.OpenSubKey(fontTestKey)?.GetValue(testFontName) as string == installedFont, log.Text);
             using var again = TestFonts();
-            var source = Path.Combine(backup, DesignSettings.FolderName, UserFonts.FolderName, "DaSiTest.ttf");
+            var source = Path.Combine(DesignSettings.FontFiles(backup), "DaSiTest.ttf");
             Check("a font that is already there stays as it is",
                 UserFonts.Install(source, new FontEntry { Name = testFontName, File = "DaSiTest.ttf" }, again).Outcome == UserFonts.Outcome.Present);
             var nowhere = new UserFonts.Target(Path.Combine(root, "echt", "gibt-es-nicht"), again.Key, Load: false);

@@ -8,11 +8,12 @@ using WindowsDaSiTool.Services;
 namespace DaSiTests;
 
 /// <summary>
-/// Backups written by earlier versions must stay restorable - and backups written
-/// now must stay readable for earlier versions. The files under
+/// Backups written by earlier versions must stay restorable. The files under
 /// tests/DaSiTests/fixtures/backup-1.2.8 were written by version 1.2.8, before the
 /// code got English names. Each one is read with the current code and written again:
 /// the values must match, and the file must come out character for character the same.
+/// Since 1.3.5 Beta 4 some of them lie in folders of their own (the pinned programs
+/// in Angeheftete-Programme) - their content stays the same.
 /// </summary>
 internal static partial class Program
 {
@@ -25,10 +26,11 @@ internal static partial class Program
         var old = FixtureBackup();
         var fresh = Path.Combine(root, "kompatibel");
         Directory.CreateDirectory(fresh);
-        bool SameContent(params string[] rel)
+        bool SameContent(params string[] rel) => SameFile(rel, rel);
+        bool SameFile(string[] before, string[] now)
         {
-            var a = Path.Combine(old, Path.Combine(rel));
-            var n = Path.Combine(fresh, Path.Combine(rel));
+            var a = Path.Combine(old, Path.Combine(before));
+            var n = Path.Combine(fresh, Path.Combine(now));
             // Line endings follow the platform (and git's checkout settings) - the content must match.
             static string Text(string f) => File.ReadAllText(f).Replace("\r\n", "\n");
             return File.Exists(a) && File.Exists(n) && Text(a) == Text(n);
@@ -75,7 +77,8 @@ internal static partial class Program
             && t.Shortcuts.SequenceEqual(new[] { "Firefox.lnk", "Microsoft Edge.lnk" })
             && t.Taskband[0] is { Name: "Favorites", Kind: "Binary", Value: "AKQDAAA=" });
         if (t is not null) Taskbar.Save(fresh, t);
-        Check("Taskleiste.json: written back character for character the same", SameContent(DesktopIcons.FolderName, Taskbar.FolderName, Taskbar.FileName));
+        Check("Taskleiste.json: written back character for character the same - into Angeheftete-Programme",
+            SameFile(new[] { DesktopIcons.FolderName, Taskbar.FolderName, Taskbar.FileName }, new[] { BackupFolders.PinnedPrograms, Taskbar.FileName }));
 
         // Thunderbird-Extern\Postfaecher.json: mail folders outside the profile.
         var path = Path.Combine(old, BackupService.ThunderbirdExternalFolder, BackupService.ExternalMailFile);

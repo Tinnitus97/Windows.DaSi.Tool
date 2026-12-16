@@ -7,6 +7,40 @@ die Versionierung folgt [Semantic Versioning](https://semver.org/lang/de/).
 
 ---
 
+## [Unveröffentlicht]
+
+### Geändert
+
+- **Jeder Teil von Design & Desktop in einem eigenen Ordner.** Bisher stand das ganze
+  Design in einer Datei (`Design\Design.json`), die Schriftarten lagen in
+  `Design\Schriftarten`, die angehefteten Programme und die gemeinsamen Desktops in
+  `Desktop-Symbole`. Jetzt hat jeder Teil seinen Ordner:
+  `Design\Hintergrund` (`Hintergrund.json`, bei einem Bild die Datei daneben),
+  `Design\Farben`, `Design\Akzentfarbe`, `Design\Mauszeiger`, `Design\Taskleiste`,
+  `Design\Start` und `Design\Ordneroptionen` (je eine Datei mit dem Namen des Ordners),
+  `Schriftarten` (`Schriftarten.json` und die Schriftdateien), `Desktop-Symbole-Alle`
+  (`Public`, `Default`) und `Angeheftete-Programme` (`Taskleiste.json` und die
+  Verknüpfungen). Die Einträge in den Dateien heißen wie bisher.
+
+- **Ältere Sicherungen bleiben lesbar.** Fehlt ein neuer Ordner, nimmt das Tool den Teil
+  aus dem alten Aufbau – `Design.json`, `Design\Schriftarten`,
+  `Desktop-Symbole\Taskleiste`, `Desktop-Symbole\Public` und `Default` und das noch
+  ältere `Hintergrundbild`. Wer in einen alten Sicherungsordner sichert, bekommt die
+  gesicherten Teile im neuen Aufbau; der alte verschwindet dabei, die Schriftarten einer
+  alten `Design.json` wandern nach `Schriftarten`. **Ältere Versionen des Tools (bis
+  1.3.5 Beta 3) finden Design, Schriftarten, angeheftete Programme und
+  Desktop-Symbole-Alle in einer neuen Sicherung nicht mehr** – zum Wiederherstellen
+  diese oder eine neuere Version nehmen.
+
+- *Design & Desktop* sichert und stellt keine Schriftarten mehr mit her – das macht nur
+  noch die Kachel *Schriftarten*.
+
+### Behoben
+
+- Beim Wiederherstellen einer älteren Sicherung ohne Design-Einstellungen meldete das
+  Protokoll „nur der Hintergrund wird wiederhergestellt“, auch wenn der Hintergrund gar
+  nicht gewählt war. Jetzt nur noch, wenn er wirklich wiederhergestellt wird.
+
 ## [1.3.5-beta.3] - 2026-12-16
 
 Alles aus [1.3.5 Beta 2](https://github.com/Tinnitus97/Windows.DaSi.Tool/releases/tag/1.3.5-beta.2), dazu:

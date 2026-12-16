@@ -48,6 +48,25 @@ public static class BackupFolders
     /// </summary>
     public const string WallpaperImage = "Hintergrundbild";
 
+    // ---- Since 1.3.5 Beta 4: every part of Design & Desktop in a folder of its own ----
+    //
+    // Design\Hintergrund, Design\Farben ... (the other design folders are named
+    // after their group, DesignGroups), Schriftarten, Desktop-Symbole-Alle and
+    // Angeheftete-Programme. Older backups (Design\Design.json, Design\Schriftarten,
+    // Desktop-Symbole\Taskleiste, Desktop-Symbole\Public) are still read.
+
+    /// <summary>The wallpaper, below <see cref="DesignSettings.FolderName"/>: Design\Hintergrund.</summary>
+    public const string Wallpaper = "Hintergrund";
+
+    /// <summary>The self-installed fonts - a folder of its own, not below Design.</summary>
+    public const string Fonts = "Schriftarten";
+
+    /// <summary>The shortcuts of the shared desktops Public and Default (option "Desktop-Symbole-Alle").</summary>
+    public const string SharedDesktops = "Desktop-Symbole-Alle";
+
+    /// <summary>The programs pinned to the taskbar.</summary>
+    public const string PinnedPrograms = "Angeheftete-Programme";
+
     /// <summary>Start of the log file of a backup run: Sicherung-Protokoll_&lt;computer&gt;_&lt;date&gt;.txt.</summary>
     public const string BackupReportPrefix = "Sicherung-Protokoll_";
 

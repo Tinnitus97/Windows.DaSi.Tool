@@ -47,8 +47,15 @@ public static class Taskbar
 
     public static string PinFolder(string profile) => AppCatalog.PathIn(profile, PinRel);
 
-    /// <summary>Desktop-Symbole\Taskleiste in the backup.</summary>
-    public static string BackupFolder(string backup) => Path.Combine(backup, DesktopIcons.FolderName, FolderName);
+    /// <summary>Angeheftete-Programme in the backup (since 1.3.5 Beta 4).</summary>
+    public static string BackupFolder(string backup) => Path.Combine(backup, BackupFolders.PinnedPrograms);
+
+    /// <summary>The place up to 1.3.5 Beta 3: Desktop-Symbole\Taskleiste.</summary>
+    public static string LegacyBackupFolder(string backup) => Path.Combine(backup, DesktopIcons.FolderName, FolderName);
+
+    /// <summary>Where the pinned programs of a backup lie: their own folder - or, in an older backup, Desktop-Symbole\Taskleiste.</summary>
+    public static string SavedFolder(string backup)
+        => File.Exists(Path.Combine(BackupFolder(backup), FileName)) ? BackupFolder(backup) : LegacyBackupFolder(backup);
 
     public static string FilePath(string backup) => Path.Combine(BackupFolder(backup), FileName);
 
@@ -83,7 +90,7 @@ public static class Taskbar
     {
         try
         {
-            var d = FilePath(backup);
+            var d = Path.Combine(SavedFolder(backup), FileName);
             if (!File.Exists(d)) return null;
             var s = JsonSerializer.Deserialize<TaskbarBackup>(File.ReadAllText(d));
             return s is not null && (s.Taskband.Count > 0 || s.Shortcuts.Count > 0) ? s : null;

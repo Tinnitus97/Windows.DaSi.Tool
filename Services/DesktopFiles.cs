@@ -53,8 +53,15 @@ public static class DesktopFiles
     public static string SharedDesktop(string profile, string name)
         => Path.Combine(Path.GetDirectoryName(profile.TrimEnd('\\', '/')) ?? profile, name, "Desktop");
 
-    /// <summary>Where the shortcuts of a shared desktop lie in a backup: Desktop-Symbole\Public.</summary>
-    public static string SharedBackupFolder(string backup, string name) => Path.Combine(backup, DesktopIcons.FolderName, name);
+    /// <summary>Where the shortcuts of a shared desktop lie in a backup: Desktop-Symbole-Alle\Public (since 1.3.5 Beta 4).</summary>
+    public static string SharedBackupFolder(string backup, string name) => Path.Combine(backup, BackupFolders.SharedDesktops, name);
+
+    /// <summary>The place up to 1.3.5 Beta 3: Desktop-Symbole\Public.</summary>
+    public static string LegacySharedBackupFolder(string backup, string name) => Path.Combine(backup, DesktopIcons.FolderName, name);
+
+    /// <summary>Where they lie in this backup: Desktop-Symbole-Alle - or, in an older backup, Desktop-Symbole.</summary>
+    public static string SharedSavedFolder(string backup, string name)
+        => Directory.Exists(Path.Combine(backup, BackupFolders.SharedDesktops)) ? SharedBackupFolder(backup, name) : LegacySharedBackupFolder(backup, name);
 
     /// <summary>"für alle Benutzer (Public)" - for the log.</summary>
     public static string SharedLabel(string name, Func<string, string, string> tr)

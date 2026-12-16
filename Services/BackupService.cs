@@ -1317,8 +1317,8 @@ public sealed class BackupService
     private const string WallpaperProfileFile = BackupFolders.LegacyWallpaperProfileFile;
 
     /// <summary>
-    /// Backs up the wallpaper into the "Design" folder: an image (the file next
-    /// to it) or a solid color. null if there is nothing fixed to back up
+    /// Backs up the wallpaper into its folder (Design\Hintergrund): an image
+    /// (the file next to Hintergrund.json) or a solid color. null if there is nothing fixed to back up
     /// (slideshow, Spotlight, image gone) - the log says so.
     /// </summary>
     private async Task<WallpaperSetting?> BackupWallpaper(string folder, DesignTarget target)
@@ -1363,14 +1363,13 @@ public sealed class BackupService
             return null;
         }
 
-        // The image under its original name next to Design.json - Windows' cache
-        // ("TranscodedWallpaper", without extension) as "Hintergrundbild.jpg".
+        // The image under its original name next to Hintergrund.json - Windows'
+        // cache ("TranscodedWallpaper", without extension) as "Hintergrundbild.jpg".
         var fileName = Wallpaper.BackupName(src, ReadHeader(src));
         if (Wallpaper.IsWindowsCache(src))
             _log(Loc.Tr($"[INFO] Der Hintergrund liegt nur in Windows' Zwischenspeicher ({src}) - gesichert als {fileName}.",
                         $"[INFO] The wallpaper only exists in Windows' cache ({src}) - backed up as {fileName}."));
-        if (string.Equals(fileName, DesignSettings.FileName, StringComparison.OrdinalIgnoreCase)
-            || string.Equals(fileName, DesignSettings.LegacyFileName, StringComparison.OrdinalIgnoreCase))
+        if (string.Equals(fileName, WallpaperSetting.FileName, StringComparison.OrdinalIgnoreCase))
             fileName = BackupFolders.WallpaperImage + "-" + fileName;
         try
         {
@@ -1630,71 +1629,83 @@ public sealed class BackupService
     /// <summary>
     /// "Back up design": the wallpaper (image or solid color) and Windows'
     /// design settings - light/dark, accent color, transparency, mouse
-    /// pointer, taskbar, Start, folder options - and the fonts someone installed
-    /// themselves. All in ONE folder "Design": Design.json, for an image the
-    /// image file next to it, the fonts in the subfolder "Schriftarten".
+    /// pointer, taskbar, Start, folder options. Every part in a folder of its
+    /// own below "Design" (since 1.3.5 Beta 4): Design\Hintergrund (Hintergrund.json,
+    /// for an image the file next to it), Design\Farben\Farben.json ... The fonts
+    /// are a tile of their own (<see cref="ExportFonts"/>).
     /// </summary>
     public async Task ExportDesign()
     {
-        var folder = Path.Combine(BackupPath, DesignSettings.FolderName);
         using var target = DesignKey(writable: false);
         if (target is null) return;
         if (DesignOptions.ChoiceLine(DesignChoice, DesignOptions.All, restore: false, Loc.Tr) is { } chosen) _log(chosen);
         // Only what was chosen. What is left out is not in the backup either -
-        // not even from an earlier backup into the same folder.
-        var wallpaper = Takes(DesignOption.Wallpaper) ? await BackupWallpaper(folder, target) : null;
+        // not even from an earlier backup into the same folder. Design.json of
+        // an older backup goes first, its fonts move to their own folder.
+        DesignSettings.RemoveSingleFile(BackupPath);
+        var wallpaperFolder = DesignSettings.PartFolder(BackupPath, BackupFolders.Wallpaper);
+        DesignSettings.RemovePart(BackupPath, BackupFolders.Wallpaper);
+        var wallpaper = Takes(DesignOption.Wallpaper) ? await BackupWallpaper(wallpaperFolder, target) : null;
         if (_cancel.IsCancelled) return;
-        var values = DesignOptions.TakesValues(DesignChoice) ? ReadDesignSettings(target) : new List<DesignEntry>();
+        var values = (DesignOptions.TakesValues(DesignChoice) ? ReadDesignSettings(target) : null) ?? new List<DesignEntry>();
         var autoHide = Takes(DesignOption.Taskbar) ? ReadTaskbarAutoHide(target) : null;
-        List<FontEntry>? fonts = null;
-        if (Takes(DesignOption.Fonts)) fonts = BackupFonts(folder, target);
-        else RemoveFontFolder(folder);
-        if (wallpaper is null && (values is null || values.Count == 0) && fonts is null) return;
         try
         {
-            DesignSettings.Save(BackupPath, new DesignBackup
+            if (wallpaper is not null)
             {
-                Computer = Environment.MachineName,
-                Created = DateTime.Now,
-                Wallpaper = wallpaper,
-                Values = values ?? new List<DesignEntry>(),
-                TaskbarAutoHide = autoHide,
-                Fonts = fonts,
-            });
-            CleanUpDesignFolder(folder, wallpaper?.Image);
+                Directory.CreateDirectory(wallpaperFolder);
+                Wallpaper.Save(wallpaperFolder, wallpaper);
+            }
+            foreach (var group in DesignOptions.All.Select(DesignOptions.GroupOf).OfType<string>())
+            {
+                var mine = values.Where(v => v.Group == group).ToList();
+                var hide = group == DesignGroups.Taskbar ? autoHide : null;
+                if (mine.Count == 0 && hide is null)
+                {
+                    DesignSettings.RemovePart(BackupPath, group);
+                    continue;
+                }
+                DesignSettings.SavePart(BackupPath, group, new DesignPart
+                {
+                    Computer = Environment.MachineName,
+                    Created = DateTime.Now,
+                    Values = mine,
+                    TaskbarAutoHide = hide,
+                });
+            }
         }
         catch (Exception ex)
         {
-            _log(Loc.Tr($"[FEHLER] {DesignSettings.FileName} konnte nicht geschrieben werden: {ex.Message}",
-                        $"[ERROR] {DesignSettings.FileName} could not be written: {ex.Message}"));
+            _log(Loc.Tr($"[FEHLER] Das Design konnte nicht in die Sicherung geschrieben werden: {ex.Message}",
+                        $"[ERROR] The design could not be written to the backup: {ex.Message}"));
         }
     }
 
     /// <summary>
     /// "Schriftarten sichern" - a tile of its own since 1.3.5 Beta 3: the fonts
-    /// someone installed themselves into Design\Schriftarten, listed in
-    /// Design.json - the same place as when they were part of the design, so
-    /// every version reads them. Runs after the design: that one writes
-    /// Design.json anew, the fonts are added to it.
+    /// someone installed themselves into the folder "Schriftarten" (since
+    /// 1.3.5 Beta 4 - before, Design\Schriftarten), listed in Schriftarten.json.
     /// </summary>
     public Task ExportFonts()
     {
         using var target = DesignKey(writable: false, fonts: true);
         if (target is null) return Task.CompletedTask;
-        var fonts = BackupFonts(Path.Combine(BackupPath, DesignSettings.FolderName), target);
-        // The design of this run or of an earlier backup into this folder stays as it is.
-        var design = DesignSettings.Load(BackupPath);
-        if (fonts is null && design is null) return Task.CompletedTask;
-        design ??= new DesignBackup { Computer = Environment.MachineName, Created = DateTime.Now };
-        design.Fonts = fonts;
+        var fonts = BackupFonts(DesignSettings.FontsFolder(BackupPath), target);
         try
         {
-            DesignSettings.Save(BackupPath, design);
+            // Written even without fonts: then an older backup's fonts do not come back.
+            DesignSettings.SaveFonts(BackupPath, new DesignPart
+            {
+                Computer = Environment.MachineName,
+                Created = DateTime.Now,
+                Fonts = fonts ?? new List<FontEntry>(),
+            });
+            DesignSettings.RemoveLegacyFonts(BackupPath);
         }
         catch (Exception ex)
         {
-            _log(Loc.Tr($"[FEHLER] {DesignSettings.FileName} konnte nicht geschrieben werden: {ex.Message}",
-                        $"[ERROR] {DesignSettings.FileName} could not be written: {ex.Message}"));
+            _log(Loc.Tr($"[FEHLER] Die Liste der Schriftarten konnte nicht geschrieben werden: {ex.Message}",
+                        $"[ERROR] The list of fonts could not be written: {ex.Message}"));
         }
         return Task.CompletedTask;
     }
@@ -1705,17 +1716,6 @@ public sealed class BackupService
         if (DesignSettings.Load(BackupPath)?.Fonts is { Count: > 0 } fonts) RestoreFonts(fonts);
         else _log(Loc.Tr("[FEHLER] Die Sicherung enthält keine Schriftarten.", "[ERROR] The backup contains no fonts."));
         return Task.CompletedTask;
-    }
-
-    /// <summary>Fonts not chosen: none from an earlier backup into this folder may stay.</summary>
-    private static void RemoveFontFolder(string folder)
-    {
-        try
-        {
-            var fontFolder = Path.Combine(folder, UserFonts.FolderName);
-            if (Directory.Exists(fontFolder)) Directory.Delete(fontFolder, recursive: true);
-        }
-        catch { /* then it stays - only what Design.json names is read */ }
     }
 
     /// <summary>"Hide the taskbar automatically" - null if it cannot be read.</summary>
@@ -1736,13 +1736,12 @@ public sealed class BackupService
     }
 
     /// <summary>
-    /// Copies the fonts someone installed themselves to Design\Schriftarten -
+    /// Copies the fonts someone installed themselves into <paramref name="fontFolder"/> -
     /// not those of Windows (<see cref="UserFonts"/>). null if there are none
     /// or they cannot be read.
     /// </summary>
-    private List<FontEntry>? BackupFonts(string folder, DesignTarget target)
+    private List<FontEntry>? BackupFonts(string fontFolder, DesignTarget target)
     {
-        var fontFolder = Path.Combine(folder, UserFonts.FolderName);
         try
         {
             // A new backup into an old folder: fonts removed since must not stay in it.
@@ -1797,26 +1796,6 @@ public sealed class BackupService
     }
 
     /// <summary>
-    /// When backing up into an existing backup folder again, an earlier image
-    /// would otherwise sit next to the new one - and the interim version's file
-    /// next to Design.json.
-    /// </summary>
-    private static void CleanUpDesignFolder(string folder, string? image)
-    {
-        try
-        {
-            foreach (var f in Directory.EnumerateFiles(folder))
-            {
-                var name = Path.GetFileName(f);
-                if (string.Equals(name, DesignSettings.FileName, StringComparison.OrdinalIgnoreCase)) continue;
-                if (image is not null && string.Equals(name, image, StringComparison.OrdinalIgnoreCase)) continue;
-                File.Delete(f);
-            }
-        }
-        catch { /* then it stays - only what Design.json names is read */ }
-    }
-
-    /// <summary>
     /// "Restore design": first the settings (light/dark, accent color ...),
     /// then the wallpaper - if "accent color automatic" is on, Windows then
     /// derives it from the wallpaper, as on the old computer. Backups in the
@@ -1838,8 +1817,8 @@ public sealed class BackupService
                 _log(Loc.Tr("[WARNUNG] ", "[WARNING] ") + e + ".");
 
         // 1. Prepare the wallpaper: a color or an image (copied into the profile) -
-        //    from Design.json or from a backup in the old format
-        //    (folder "Hintergrundbild", up to version 1.2.6).
+        //    from Design\Hintergrund, Design.json (up to 1.3.5 Beta 3) or from a
+        //    backup in the old format (folder "Hintergrundbild", up to version 1.2.6).
         var h = withWallpaper ? design?.Wallpaper : null;
         string? saved = h?.Image is null ? null : Path.Combine(BackupPath, DesignSettings.FolderName, h.Image);
         if (h is null && withWallpaper && AppCatalog.HasWallpaper(BackupPath))
@@ -1872,11 +1851,10 @@ public sealed class BackupService
         //    would not notify the taskbar and windows (found in CLInstall).
         //    Taskbar and Start are not part of the theme file.
         if (values.Count > 0) ApplyDesignSettings(values, target);
-        else if ((design?.Values.Count ?? 0) == 0 && DesignOptions.TakesValues(DesignChoice))
+        else if ((design?.Values.Count ?? 0) == 0 && DesignOptions.TakesValues(DesignChoice) && h is not null)
             _log(Loc.Tr("[INFO] Die Sicherung enthält keine Design-Einstellungen (ältere Fassung des Tools) - nur der Hintergrund wird wiederhergestellt.",
                         "[INFO] The backup contains no design settings (older version of the tool) - only the wallpaper is restored."));
         if (Takes(DesignOption.Taskbar) && design?.TaskbarAutoHide is bool autoHide) ApplyTaskbarAutoHide(autoHide, target);
-        if (Takes(DesignOption.Fonts) && design?.Fonts is { Count: > 0 } fonts) RestoreFonts(fonts);
         if (_cancel.IsCancelled) return;
 
         // 4. The wallpaper - a solid color only here: the theme registers it, but
@@ -2190,7 +2168,7 @@ public sealed class BackupService
     /// <summary>Installs the backed-up fonts for all users. Fonts that are already there stay as they are.</summary>
     private void RestoreFonts(List<FontEntry> fonts)
     {
-        var folder = Path.Combine(BackupPath, DesignSettings.FolderName, UserFonts.FolderName);
+        var folder = DesignSettings.FontFiles(BackupPath);
         var installed = new List<string>();
         var present = new List<string>();
         var failed = new List<string>();
@@ -2472,6 +2450,9 @@ public sealed class BackupService
                 Shortcuts = shortcuts,
                 Taskband = taskband,
             });
+            // The place up to 1.3.5 Beta 3 (Desktop-Symbole\Taskleiste) goes - one copy is enough.
+            try { if (Directory.Exists(Taskbar.LegacyBackupFolder(BackupPath))) Directory.Delete(Taskbar.LegacyBackupFolder(BackupPath), recursive: true); }
+            catch { /* then it stays - the new folder is read first */ }
             _log(shortcuts.Count > 0
                 ? Loc.Tr($"[ERFOLG] Taskleiste gesichert: {shortcuts.Count} angeheftete Verknüpfungen ({Taskbar.Names(shortcuts)}) samt Reihenfolge und angehefteten Apps.",
                          $"[SUCCESS] Taskbar backed up: {shortcuts.Count} pinned shortcuts ({Taskbar.Names(shortcuts)}) including order and pinned apps.")
@@ -2492,7 +2473,7 @@ public sealed class BackupService
     /// <returns>true if Explorer was restarted for it.</returns>
     private async Task<bool> RestoreTaskbar(TaskbarBackup s)
     {
-        var source = Taskbar.BackupFolder(BackupPath);
+        var source = Taskbar.SavedFolder(BackupPath);
         var target = Taskbar.PinFolder(SourcePath);
         var isRestore = new List<string>();
         var missing = new List<string>();
@@ -3012,8 +2993,8 @@ public sealed class BackupService
     }
 
     /// <summary>
-    /// "Desktop icons + Public and Default": the shortcuts of the shared desktops
-    /// into Desktop-Symbole\Public and \Default (<see cref="DesktopFiles.SharedDesktop"/>).
+    /// "Desktop-Symbole-Alle": the shortcuts of the shared desktops into
+    /// Desktop-Symbole-Alle\Public and \Default (<see cref="DesktopFiles.SharedDesktop"/>).
     /// Only the shortcuts - what else lies there is named.
     /// </summary>
     private void BackupSharedDesktops()
@@ -3023,8 +3004,10 @@ public sealed class BackupService
             if (_cancel.IsCancelled) return;
             var target = DesktopFiles.SharedBackupFolder(BackupPath, name);
             var label = DesktopFiles.SharedLabel(name, Loc.Tr);
-            // A fresh copy each time: shortcuts removed since must not stay in the backup.
-            try { if (Directory.Exists(target)) Directory.Delete(target, recursive: true); } catch { /* then it stays */ }
+            // A fresh copy each time: shortcuts removed since must not stay in the backup -
+            // neither in the place up to 1.3.5 Beta 3 (Desktop-Symbole\Public).
+            foreach (var stale in new[] { target, DesktopFiles.LegacySharedBackupFolder(BackupPath, name) })
+                try { if (Directory.Exists(stale)) Directory.Delete(stale, recursive: true); } catch { /* then it stays */ }
             var desktop = DesktopFiles.SharedDesktop(SourcePath, name);
             if (!Directory.Exists(desktop))
             {
@@ -3068,7 +3051,7 @@ public sealed class BackupService
         foreach (var name in DesktopFiles.SharedNames)
         {
             if (_cancel.IsCancelled) return;
-            var source = DesktopFiles.SharedBackupFolder(BackupPath, name);
+            var source = DesktopFiles.SharedSavedFolder(BackupPath, name);
             var saved = DesktopFiles.Content(source).Shortcuts;
             if (saved.Count == 0) continue;
             var label = DesktopFiles.SharedLabel(name, Loc.Tr);

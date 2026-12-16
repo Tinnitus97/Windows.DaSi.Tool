@@ -92,7 +92,33 @@ public sealed class DesignBackup
     public List<FontEntry>? Fonts { get; set; }
 }
 
-/// <summary>An installed font: its name in the registry and its file in Design\Schriftarten.</summary>
+/// <summary>
+/// A part of the design in a folder of its own (since 1.3.5 Beta 4): the
+/// values of one group in Design\&lt;group&gt;\&lt;group&gt;.json, the fonts in
+/// Schriftarten\Schriftarten.json. Only what the part has is written.
+/// </summary>
+public sealed class DesignPart
+{
+    public int Version { get; set; } = 3;
+    [JsonPropertyName("Rechner")] public string Computer { get; set; } = "";
+    [JsonPropertyName("Erstellt")] public DateTime Created { get; set; }
+
+    [JsonPropertyName("Werte")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public List<DesignEntry>? Values { get; set; }
+
+    /// <summary>Only in Taskleiste.json - see <see cref="DesignBackup.TaskbarAutoHide"/>.</summary>
+    [JsonPropertyName("TaskleisteAutomatischAusblenden")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public bool? TaskbarAutoHide { get; set; }
+
+    /// <summary>Only in Schriftarten.json - the files lie next to it.</summary>
+    [JsonPropertyName("Schriftarten")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public List<FontEntry>? Fonts { get; set; }
+}
+
+/// <summary>An installed font: its name in the registry and its file in the backup.</summary>
 public sealed class FontEntry
 {
     /// <summary>As Windows lists it, e.g. "Roboto Regular (TrueType)".</summary>
@@ -317,9 +343,139 @@ public static class DesignSettings
 
     private static readonly JsonSerializerOptions Json = new() { WriteIndented = true };
 
+    // ---- The layout since 1.3.5 Beta 4: every part in a folder of its own ----
+
+    /// <summary>The folder of a design part: Design\Hintergrund, Design\Farben ...</summary>
+    public static string PartFolder(string backup, string part) => Path.Combine(backup, FolderName, part);
+
+    private static string PartFile(string backup, string part) => Path.Combine(PartFolder(backup, part), part + ".json");
+
+    /// <summary>Writes Design\&lt;part&gt;\&lt;part&gt;.json.</summary>
+    public static void SavePart(string backup, string part, DesignPart p)
+    {
+        Directory.CreateDirectory(PartFolder(backup, part));
+        File.WriteAllText(PartFile(backup, part), JsonSerializer.Serialize(p, Json));
+    }
+
+    /// <summary>Design\&lt;part&gt;\&lt;part&gt;.json - null if there is no (readable) one.</summary>
+    public static DesignPart? LoadPart(string backup, string part) => ReadPart(PartFile(backup, part));
+
+    /// <summary>A part not chosen: nothing of an earlier backup into this folder stays.</summary>
+    public static void RemovePart(string backup, string part) => Remove(PartFolder(backup, part));
+
+    /// <summary>The fonts: Schriftarten - a folder of its own, not below Design.</summary>
+    public static string FontsFolder(string backup) => Path.Combine(backup, BackupFolders.Fonts);
+
+    private static string FontsFile(string backup) => Path.Combine(FontsFolder(backup), BackupFolders.Fonts + ".json");
+
+    /// <summary>The fonts' place up to 1.3.5 Beta 3: Design\Schriftarten.</summary>
+    public static string LegacyFontsFolder(string backup) => Path.Combine(backup, FolderName, UserFonts.FolderName);
+
+    /// <summary>Writes Schriftarten\Schriftarten.json - the font files lie next to it.</summary>
+    public static void SaveFonts(string backup, DesignPart p)
+    {
+        Directory.CreateDirectory(FontsFolder(backup));
+        File.WriteAllText(FontsFile(backup), JsonSerializer.Serialize(p, Json));
+    }
+
+    /// <summary>Where the backed-up font files lie: their own folder - or, in an older backup, Design\Schriftarten.</summary>
+    public static string FontFiles(string backup) => File.Exists(FontsFile(backup)) ? FontsFolder(backup) : LegacyFontsFolder(backup);
+
+    private static DesignPart? ReadPart(string file)
+    {
+        try { return File.Exists(file) ? JsonSerializer.Deserialize<DesignPart>(File.ReadAllText(file)) : null; }
+        catch { return null; }
+    }
+
+    private static void Remove(string folder)
+    {
+        try { if (Directory.Exists(folder)) Directory.Delete(folder, recursive: true); }
+        catch { /* then it stays */ }
+    }
+
+    /// <summary>
+    /// The design as one whole - put together from the folders of the parts.
+    /// A part without a folder of its own comes from an older backup: from
+    /// Design.json (up to 1.3.5 Beta 3) or the interim version's file. The
+    /// wallpaper's <see cref="WallpaperSetting.Image"/> is then relative to the
+    /// Design folder (Hintergrund\Berge.jpg - or Berge.jpg in an older backup).
+    /// null if there is nothing.
+    /// </summary>
+    public static DesignBackup? Load(string backup)
+    {
+        var old = LoadSingleFile(backup);
+        var d = new DesignBackup { Computer = old?.Computer ?? "", Created = old?.Created ?? default };
+        if (old is not null) d.Version = old.Version;
+        if (Wallpaper.Load(PartFolder(backup, BackupFolders.Wallpaper)) is { } w)
+        {
+            if (w.Image is not null) w.Image = Path.Combine(BackupFolders.Wallpaper, w.Image);
+            d.Wallpaper = w;
+        }
+        else d.Wallpaper = old?.Wallpaper;
+
+        var known = new HashSet<string>();
+        foreach (var group in DesignOptions.All.Select(DesignOptions.GroupOf).OfType<string>())
+        {
+            known.Add(group);
+            var part = LoadPart(backup, group);
+            // Computer and time: of the newest part.
+            if (part is not null && (d.Computer.Length == 0 || part.Created > d.Created))
+            {
+                d.Computer = part.Computer;
+                d.Created = part.Created;
+            }
+            d.Values.AddRange(part is not null ? part.Values ?? new List<DesignEntry>()
+                                               : old?.Values.Where(v => v.Group == group) ?? Enumerable.Empty<DesignEntry>());
+            if (group == DesignGroups.Taskbar) d.TaskbarAutoHide = part is not null ? part.TaskbarAutoHide : old?.TaskbarAutoHide;
+        }
+        // Groups of a newer version in the single file come along (only without a choice, see DesignOptions.Keep).
+        if (old is not null) d.Values.AddRange(old.Values.Where(v => !known.Contains(v.Group)));
+
+        d.Fonts = ReadPart(FontsFile(backup)) is { } fonts ? fonts.Fonts ?? new List<FontEntry>() : old?.Fonts;
+        return d.Values.Count > 0 || d.Wallpaper is not null || d.TaskbarAutoHide is not null || d.Fonts is { Count: > 0 } ? d : null;
+    }
+
+    /// <summary>
+    /// Before the parts are written anew: the single file of the older layout
+    /// goes - otherwise a part not chosen now would come back from it. Its
+    /// fonts are another tile; if they have no folder of their own yet, they
+    /// move there first (Design\Schriftarten -> Schriftarten).
+    /// </summary>
+    public static void RemoveSingleFile(string backup)
+    {
+        var old = LoadSingleFile(backup);
+        try
+        {
+            if (old?.Fonts is { Count: > 0 } fonts && !File.Exists(FontsFile(backup)))
+            {
+                Remove(FontsFolder(backup));
+                if (Directory.Exists(LegacyFontsFolder(backup))) Directory.Move(LegacyFontsFolder(backup), FontsFolder(backup));
+                SaveFonts(backup, new DesignPart { Computer = old.Computer, Created = old.Created, Fonts = fonts });
+            }
+        }
+        catch { /* then they stay where they are */ }
+        var design = Path.Combine(backup, FolderName);
+        try
+        {
+            if (Directory.Exists(design))
+                foreach (var f in Directory.EnumerateFiles(design)) File.Delete(f);
+        }
+        catch { /* only what the folders name is read anyway */ }
+        if (File.Exists(FontsFile(backup))) RemoveLegacyFonts(backup);
+    }
+
+    /// <summary>After a fonts backup: their place up to 1.3.5 Beta 3 (Design\Schriftarten) goes.</summary>
+    public static void RemoveLegacyFonts(string backup) => Remove(LegacyFontsFolder(backup));
+
+    // ---- The layout up to 1.3.5 Beta 3: everything in Design\Design.json ----
+
     public static string FilePath(string backup) => Path.Combine(backup, FolderName, FileName);
 
-    public static void Save(string backup, DesignBackup s)
+    /// <summary>
+    /// Writes the single file of the layout up to 1.3.5 Beta 3. The tool does
+    /// not write it any more - the tests make older backups with it.
+    /// </summary>
+    internal static void Save(string backup, DesignBackup s)
     {
         Directory.CreateDirectory(Path.Combine(backup, FolderName));
         File.WriteAllText(FilePath(backup), JsonSerializer.Serialize(s, Json));
@@ -329,7 +485,7 @@ public static class DesignSettings
     /// Design.json - or the interim version's file. null if there is no
     /// (readable) one or it is empty.
     /// </summary>
-    public static DesignBackup? Load(string backup)
+    private static DesignBackup? LoadSingleFile(string backup)
     {
         foreach (var name in new[] { FileName, LegacyFileName })
         {

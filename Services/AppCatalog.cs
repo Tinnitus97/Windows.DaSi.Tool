@@ -257,7 +257,7 @@ public static class AppCatalog
 
     /// <summary>Design &amp; Desktop, option desktop icons + Public and Default: shortcuts of a shared desktop.</summary>
     public static bool HasSharedDesktops(string backup)
-        => DesktopFiles.SharedNames.Any(n => DesktopFiles.Content(DesktopFiles.SharedBackupFolder(backup, n)).Shortcuts.Count > 0);
+        => DesktopFiles.SharedNames.Any(n => DesktopFiles.Content(DesktopFiles.SharedSavedFolder(backup, n)).Shortcuts.Count > 0);
 
     /// <summary>Design &amp; Desktop, option pinned programs.</summary>
     public static bool HasPinnedPrograms(string backup) => Taskbar.Exists(backup);

@@ -966,10 +966,13 @@ public partial class MainWindowViewModel : ObservableObject
         if (SelThunderbird) list.Add(AppCatalog.Thunderbird.BackupFolder);
         if (SelWlan)        list.Add(BackupFolders.Wifi);
         if (SelPrinter)     list.Add(BackupFolders.Printers);
+        // Design\Schriftarten: the fonts' place up to 1.3.5 Beta 3 - inside Design.
         if (SelDesignDesktop && PartDesign) { list.Add(BackupFolders.LegacyWallpaper); list.Add(DesignSettings.FolderName); }
         else if (SelFonts) list.Add(Path.Combine(DesignSettings.FolderName, UserFonts.FolderName));
-        // With the desktop's files, if they were backed up without the profile.
-        if (SelDesignDesktop && PartIcons) list.Add(DesktopIcons.FolderName);
+        if (SelFonts) list.Add(BackupFolders.Fonts);
+        // With the desktop's files, if they were backed up without the profile -
+        // and the folders of their own since 1.3.5 Beta 4.
+        if (SelDesignDesktop && PartIcons) { list.Add(DesktopIcons.FolderName); list.Add(BackupFolders.SharedDesktops); list.Add(BackupFolders.PinnedPrograms); }
         // The winget list is just a small text file; negligible.
         return list;
     }

@@ -38,9 +38,9 @@ Auch die Desktop-Symbole kommen wieder an ihre Stelle.
 | **Netzwerk** | Export und Import gespeicherter WLAN-Profile inklusive Zugangsdaten |
 | **Drucker** | Warteschlangen, Treiber, Ports und Einstellungen über PrintBRM in einer Datei |
 | **Ordner unter C:\\** | Eigene Ordner direkt auf dem Systemlaufwerk (etwa `C:\Daten`, `C:\Scans`), beim Anhaken der Kachel aus einer Liste vorgemerkt – die Ordner von Windows (Windows, Programme, Benutzer …) sind darin ausgeblendet |
-| **Design & Desktop** – Design | Der **Hintergrund**: das Bild samt Darstellung (*Füllen*, *Anpassen* …), an derselben Stelle im gewählten Profil, auch wenn der Benutzer dort anders heißt – oder eine **Volltonfarbe**. Dazu die **Design-Einstellungen** von Windows: *Hell/Dunkel* für Windows und Apps, *Akzentfarbe* (auch „automatisch“ und auf Start, Taskleiste und Titelleisten), *Transparenz*, *Mauszeiger* (Schema und Größe), *Taskleiste* (Ausrichtung, Suche, Taskansicht, Gruppieren, Copilot, Infobereich, Sekunden in der Uhr, „Task beenden“, automatisch ausblenden), *Start* und die *Ordneroptionen* des Explorers (Dateiendungen, versteckte und geschützte Dateien, Explorer öffnen mit, Navigationsbereich, Kontrollkästchen, Schnellzugriff, Statusleiste, Vorschau …; nicht die Ansicht einzelner Ordner). Gelesen und gesetzt wird beim angemeldeten Benutzer, auch wenn das Tool per Admin-Abfrage unter einem anderen Konto läuft, damit der Hintergrund nach einem Neustart bleibt; Hell/Dunkel gilt sofort, die Akzentfarbe auf Titelleisten teils erst nach dem nächsten Anmelden. Alles liegt im Ordner `Design` der Sicherung (`Design.json`, bei einem Bild die Datei daneben) |
+| **Design & Desktop** – Design | Der **Hintergrund**: das Bild samt Darstellung (*Füllen*, *Anpassen* …), an derselben Stelle im gewählten Profil, auch wenn der Benutzer dort anders heißt – oder eine **Volltonfarbe**. Dazu die **Design-Einstellungen** von Windows: *Hell/Dunkel* für Windows und Apps, *Akzentfarbe* (auch „automatisch“ und auf Start, Taskleiste und Titelleisten), *Transparenz*, *Mauszeiger* (Schema und Größe), *Taskleiste* (Ausrichtung, Suche, Taskansicht, Gruppieren, Copilot, Infobereich, Sekunden in der Uhr, „Task beenden“, automatisch ausblenden), *Start* und die *Ordneroptionen* des Explorers (Dateiendungen, versteckte und geschützte Dateien, Explorer öffnen mit, Navigationsbereich, Kontrollkästchen, Schnellzugriff, Statusleiste, Vorschau …; nicht die Ansicht einzelner Ordner). Gelesen und gesetzt wird beim angemeldeten Benutzer, auch wenn das Tool per Admin-Abfrage unter einem anderen Konto läuft, damit der Hintergrund nach einem Neustart bleibt; Hell/Dunkel gilt sofort, die Akzentfarbe auf Titelleisten teils erst nach dem nächsten Anmelden. Jeder Teil liegt in einem eigenen Ordner unter `Design` der Sicherung (`Design\Hintergrund` mit dem Bild, `Design\Farben`, `Design\Akzentfarbe` …, siehe [Aufbau der Sicherung](#aufbau-der-sicherung)) |
 | **Design & Desktop** – Desktop | Die Positionen der Desktop-Symbole (wie DesktopOK, beim Wiederherstellen automatisch zurückgesetzt), die an die Taskleiste angehefteten Programme und auf Wunsch ein Foto des Desktops, ein Bild pro Monitor. Jeder Teil von *Design & Desktop* ist einzeln wählbar – beim Anhaken erscheint die Liste, wie bei *Ordner unter C:\* |
-| **Schriftarten** | Eine eigene Kachel: die **selbst installierten Schriftarten** – die „nur für mich“ installierten und die für alle Benutzer, die nicht von Windows stammen (Windows-eigene Dateien gehören TrustedInstaller) – ohne die von Microsoft Office, die mit Office wiederkommen; zurück kommen sie für alle Benutzer, schon vorhandene bleiben unangetastet. Sie liegen wie bisher in `Design\Schriftarten`, aufgeführt in `Design.json` |
+| **Schriftarten** | Eine eigene Kachel: die **selbst installierten Schriftarten** – die „nur für mich“ installierten und die für alle Benutzer, die nicht von Windows stammen (Windows-eigene Dateien gehören TrustedInstaller) – ohne die von Microsoft Office, die mit Office wiederkommen; zurück kommen sie für alle Benutzer, schon vorhandene bleiben unangetastet. Sie liegen im eigenen Ordner `Schriftarten` der Sicherung, aufgeführt in `Schriftarten.json` |
 
 > **WLAN-Schlüssel liegen im Klartext in der Sicherung.** Damit sie auf einem anderen
 > Rechner funktionieren, exportiert das Tool sie mit `key=clear` — verschlüsselt wären
@@ -255,8 +255,8 @@ automatisch.
 *Desktop-Symbole*, dazu die Verknüpfungen der gemeinsamen Desktops. **Public** (`C:\Users\Public\Desktop`) zeigt
 Windows jedem Benutzer – Installationsprogramme legen ihre Symbole meist dort ab.
 **Default** (`C:\Users\Default\Desktop`) ist die Vorlage für neue Benutzerkonten. Gesichert
-werden nur die Verknüpfungen (`.lnk`, `.url`) nach `Desktop-Symbole\Public` und
-`Desktop-Symbole\Default`; Ordner und Dateien dort nennt das Protokoll. Beim
+werden nur die Verknüpfungen (`.lnk`, `.url`) nach `Desktop-Symbole-Alle\Public` und
+`Desktop-Symbole-Alle\Default`; Ordner und Dateien dort nennt das Protokoll. Beim
 Wiederherstellen kommen fehlende Verknüpfungen in dieselben Ordner neben dem gewählten
 Profil, vorhandene bleiben unangetastet, Verweise auf den alten PC werden entfernt. Von
 *Desktop-Symbole* und *Desktop-Symbole-Alle* lässt sich immer nur einer anhaken – der
@@ -319,8 +319,8 @@ Symbole** samt Reihenfolge und heftet sie wieder an (der Explorer startet dafür
   behalten hat (sonst ein zweiter Versuch) und welche Symbole die Taskleiste
   tatsächlich zeigt. Fehlt eins, obwohl das Programm installiert ist, steht das als
   Fehler im Protokoll – nicht als Erfolg.
-- Gespeichert wird `Desktop-Symbole\Symbolpositionen.json`, für die Taskleiste
-  `Desktop-Symbole\Taskleiste\` (`Taskleiste.json` und die Verknüpfungen) im Backup-Ziel.
+- Gespeichert wird `Desktop-Symbole\Symbolpositionen.json`, für die angehefteten Programme
+  `Angeheftete-Programme\` (`Taskleiste.json` und die Verknüpfungen) im Backup-Ziel.
 
 **Desktop-Foto**: Das Tool fotografiert den Desktop, und zwar **ein Bild pro Monitor**:
 alle im selben Moment, jedes in Größe und voller Auflösung seines Monitors, auch bei
@@ -342,11 +342,36 @@ Nachsehen und Anordnen von Hand.
 Beim Wiederherstellen ist nur wählbar, was in der Sicherung liegt: Enthält sie nur
 Symbole und Taskleiste, lässt sich *Desktop-Foto* in der Liste nicht wählen und umgekehrt. Sicherungen
 früherer Versionen (getrennte Kacheln *Design* und *Desktop-Layout*) lassen sich
-unverändert wiederherstellen – die Ordner in der Sicherung sind dieselben.
+weiter wiederherstellen.
 
 > Beides betrifft den Desktop, der gerade zu sehen ist. Ist ein anderer Benutzer
 > angemeldet als der, dessen Profil gewählt ist — etwa der Techniker —, tut das Tool
 > nichts und sagt das im Protokoll: Es erwischte den falschen Desktop.
+
+#### Aufbau der Sicherung
+
+Seit 1.3.5 Beta 4 liegt jeder Teil von *Design & Desktop* und die Schriftarten in einem
+eigenen Ordner:
+
+| Ordner | Inhalt |
+|---|---|
+| `Design\Hintergrund` | `Hintergrund.json`, bei einem Bild die Datei daneben |
+| `Design\Farben`, `Design\Akzentfarbe`, `Design\Mauszeiger`, `Design\Taskleiste`, `Design\Start`, `Design\Ordneroptionen` | je eine Datei mit dem Namen des Ordners (`Farben.json` …); in `Taskleiste.json` auch „automatisch ausblenden“ |
+| `Schriftarten` | `Schriftarten.json` und die Schriftdateien |
+| `Desktop-Symbole` | `Symbolpositionen.json`, dazu `Desktop\` mit den Verknüpfungen, wenn das Profil nicht mitgesichert wird |
+| `Desktop-Symbole-Alle` | `Public\` und `Default\` mit den Verknüpfungen der gemeinsamen Desktops |
+| `Angeheftete-Programme` | `Taskleiste.json` (Reihenfolge, angeheftete Apps) und die Verknüpfungen |
+| `Desktop-Screenshot` | ein Bild pro Bildschirm |
+
+Sicherungen älterer Versionen liest das Tool weiter: `Design\Design.json` (alles Design in
+einer Datei, die Schriftarten in `Design\Schriftarten`), `Desktop-Symbole\Taskleiste`,
+`Desktop-Symbole\Public` und `Desktop-Symbole\Default` sowie das noch ältere
+`Hintergrundbild`. Fehlt ein neuer Ordner, nimmt es den Teil aus dem alten Aufbau. Wer in
+einen alten Sicherungsordner sichert, bekommt die gesicherten Teile im neuen Aufbau; die
+Schriftarten einer alten `Design.json` wandern dabei nach `Schriftarten`. Ältere Versionen
+des Tools (bis 1.3.5 Beta 3) finden Design, Schriftarten, angeheftete Programme und
+*Desktop-Symbole-Alle* in einer neuen Sicherung nicht mehr – zum Wiederherstellen diese oder
+eine neuere Version nehmen.
 
 ### Speicherprüfung mit Ampel
 
