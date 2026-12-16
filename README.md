@@ -231,7 +231,7 @@ mit einer linken und einer rechten Spalte:
 
 | Gruppe | Links | Rechts |
 | --- | --- | --- |
-| **Desktop und Taskleiste** | Desktop-Symbole, Desktop-Foto | Desktop-Symbole-Alle, Taskleiste |
+| **Desktop und Taskleiste** | Desktop-Symbole, Taskleiste | Desktop-Symbole-Alle, Desktop-Foto |
 | **Theme** | Farben, Akzentfarbe | Hintergrund |
 | **Einstellungen** | Start, Angeheftete Programme | Mauszeiger, Ordneroptionen |
 

@@ -1781,7 +1781,7 @@ internal static partial class Program
             Check("three groups, each with a left and a right column - every part of the list exactly once",
                 shown.Count == 11 && shown.Distinct().Count() == 11 && !shown.Contains(DesignOption.Fonts)
                 && string.Join(" | ", DesignOptions.Groups.Select(g => $"{DesignOptions.GroupTitle(g, De)}: {Column(g.Left)} / {Column(g.Right)}"))
-                   == "Desktop und Taskleiste: Desktop-Symbole, Desktop-Foto / Desktop-Symbole-Alle, Taskleiste | Theme: Farben, Akzentfarbe / Hintergrund"
+                   == "Desktop und Taskleiste: Desktop-Symbole, Taskleiste / Desktop-Symbole-Alle, Desktop-Foto | Theme: Farben, Akzentfarbe / Hintergrund"
                       + " | Einstellungen: Start, Angeheftete Programme / Mauszeiger, Ordneroptionen"
                 && DesignOptions.GroupTitle(DesignOptions.Groups[0], En) == "Desktop and taskbar" && DesignOptions.GroupTitle(DesignOptions.Groups[2], En) == "Settings",
                 string.Join(" | ", DesignOptions.Groups.Select(g => $"{DesignOptions.GroupTitle(g, De)}: {Column(g.Left)} / {Column(g.Right)}")));

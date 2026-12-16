@@ -43,8 +43,8 @@ die Versionierung folgt [Semantic Versioning](https://semver.org/lang/de/).
 ### Geändert
 
 - **Liste von Design & Desktop neu geordnet: drei Gruppen mit je zwei Spalten.**
-  *Desktop und Taskleiste* (links Desktop-Symbole, Desktop-Foto – rechts
-  Desktop-Symbole-Alle, Taskleiste), *Theme* (Farben, Akzentfarbe – Hintergrund) und
+  *Desktop und Taskleiste* (links Desktop-Symbole, Taskleiste – rechts
+  Desktop-Symbole-Alle, Desktop-Foto), *Theme* (Farben, Akzentfarbe – Hintergrund) und
   *Einstellungen* (Start, Angeheftete Programme – Mauszeiger, Ordneroptionen). Jede Gruppe
   hat einen Haken, der alle ihre Punkte an- oder abwählt; ist nur ein Teil gewählt, zeigt
   er das an, ein Klick wählt dann die ganze Gruppe. Was zu einem Punkt gehört bzw. was die

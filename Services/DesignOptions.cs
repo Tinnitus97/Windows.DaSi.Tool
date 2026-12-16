@@ -64,7 +64,7 @@ public static class DesignOptions
     /// <summary>The list, as it is shown: three groups, each with two columns.</summary>
     public static readonly IReadOnlyList<Group> Groups = new[]
     {
-        new Group("Desktop", new[] { DesignOption.Icons, DesignOption.Screenshot }, new[] { DesignOption.SharedIcons, DesignOption.Taskbar }),
+        new Group("Desktop", new[] { DesignOption.Icons, DesignOption.Taskbar }, new[] { DesignOption.SharedIcons, DesignOption.Screenshot }),
         new Group("Theme", new[] { DesignOption.Colors, DesignOption.Accent }, new[] { DesignOption.Wallpaper }),
         new Group("Settings", new[] { DesignOption.Start, DesignOption.Pins }, new[] { DesignOption.Pointer, DesignOption.FolderOptions }),
     };
