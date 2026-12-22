@@ -7,6 +7,17 @@ die Versionierung folgt [Semantic Versioning](https://semver.org/lang/de/).
 
 ---
 
+## [Unveröffentlicht]
+
+### Geändert
+
+- **Avalonia 12.2.2** (Beta 4: 12.2.1) für die Oberfläche und `Avalonia.Headless` in den
+  GUI-Prüfungen – der Pull Request von Dependabot (#25). Allein auf `main` war er rot wie
+  schon #24: Er hob nur die Projektdatei des Programms an, `Avalonia.Headless` blieb auf
+  dem alten Stand.
+
+---
+
 ## [1.3.5-beta.4] - 2026-12-16
 
 Alles aus [1.3.5 Beta 3](https://github.com/Tinnitus97/Windows.DaSi.Tool/releases/tag/1.3.5-beta.3), dazu:
