@@ -71,6 +71,48 @@ fehlgeschlagener Lauf im Reiter *Actions*.
 
 ---
 
+## Eine Vorabversion (Beta) veröffentlichen
+
+Eine Beta ist zum Testen da – **nicht** für alle eingesetzten Programme.
+
+1. Die Nummer bekommt eine Endung: `1.3.5-beta.1` (auch `-beta.2`, `-rc.1`,
+   `-alpha.1`). Dieselbe Nummer in `<Version>` der `.csproj` und in
+   `VersionString` in `ViewModels/MainWindowViewModel.cs`; in `app.manifest` nur
+   die vier Zahlen (`1.3.5.0`).
+2. `CHANGELOG.md`: der Abschnitt heißt `## [1.3.5-beta.1] - JJJJ-MM-TT`.
+3. Committen, pushen, dann veröffentlichen – Etikett **mit Endung**. Eine Beta darf
+   auch von einem anderen Zweig als `main` kommen.
+
+   **a) Im Browser:** Reiter **Actions** → links *Release* → **Run workflow** →
+   unter *Use workflow from* den **Zweig der Beta** wählen → *Version number*:
+   `1.3.5-beta.1` → **Run workflow**. Das Etikett kommt an den gebauten Commit.
+
+   **b) GitHub Desktop:** Zweig wählen → **History** → Rechtsklick auf den obersten
+   Commit → **Create Tag…** → `1.3.5-beta.1` → **Push origin**.
+
+   **c) Kommandozeile:**
+
+   ```bash
+   git tag 1.3.5-beta.1
+   git push origin 1.3.5-beta.1
+   ```
+
+Der Workflow erkennt die Endung und
+
+- markiert die Veröffentlichung als **Vorabversion** (nie *Latest*), Titel
+  *Windows DaSi Tool 1.3.5 Beta 1*,
+- setzt oben in den Text einen Hinweis, dass es eine Testversion ist,
+- lässt **`update.json` unverändert**: Eingesetzte Programme bekommen die Beta
+  nicht angeboten, sie wird nur von Hand heruntergeladen.
+
+Die Beta selbst zeigt in der Titelleiste *1.3.5 Beta 1*. Die Update-Prüfung ordnet
+sie **vor** der fertigen Version ein: Erscheint später `1.3.5`, meldet die Beta sie
+beim Start und tauscht sich auf Wunsch selbst aus. Für die fertige Version die
+Endung wieder entfernen (`.csproj`, `VersionString`) und den Abschnitt im
+`CHANGELOG.md` in `## [1.3.5] - JJJJ-MM-TT` umbenennen.
+
+---
+
 ## Wie das Programm davon erfährt
 
 Es holt sich beim Start **eine** Datei:

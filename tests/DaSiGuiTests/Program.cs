@@ -193,6 +193,9 @@ internal static class Program
         vm.OpenUrl = u => { openedUrls.Add(u); return true; };
         var images = new List<string>();
         vm.Backup.OpenImage = images.Add;
+        // The list of Design & Desktop: take what it ticks first - the real window
+        // is tested in DesignDesktopInUi.
+        vm.PickDesignOptions = TakeDefaults;
         // Same starting point for every run: German, dark.
         vm.IsEnglish = false;
         if (vm.IsLightTheme) vm.ToggleThemeCommand.Execute(null);
@@ -202,6 +205,7 @@ internal static class Program
         Check("greeting text in the log", vm.LogText.Contains("Warte auf Eingabe"), vm.LogText);
         var leftSide = w.FindControl<ScrollViewer>("LeftScroll")!;
         Check("left column without a scroll bar (1200 x 720)", leftSide.Extent.Height <= leftSide.Viewport.Height + 1, $"{leftSide.Extent.Height} > {leftSide.Viewport.Height}");
+        NoScrollWithExtras(w, vm, leftSide);
         var ownButtons = All<Button>(w).Where(b => b.GetType() == typeof(Button) && b.TemplatedParent is null).ToList();
         Check("every button has a command", ownButtons.Count >= 12 && ownButtons.All(b => b.Command is not null),
             string.Join(", ", ownButtons.Where(b => b.Command is null).Select(b => Text(b.Content))));
@@ -224,9 +228,48 @@ internal static class Program
         await Queue(w, vm, root);
         await WingetInUi(w, vm, root);
         await DriveFoldersInUi(w, vm, root);
+        await DesignDesktopInUi(w, vm, root);
         await Dialogs(w);
         MoreFeatures(root);
         await Closing(w, vm);
+    }
+
+    /// <summary>
+    /// The window is not enlarged for what appears later: the storage line
+    /// (after the paths, long as a warning) and the progress during a run.
+    /// Neither may force a scroll bar - in both modes and languages. The
+    /// progress takes the place of the start button, at the same height.
+    /// </summary>
+    private static void NoScrollWithExtras(MainWindow w, MainWindowViewModel vm, ScrollViewer leftSide)
+    {
+        var start = All<Button>(w).First(b => b.Command == vm.ExecuteCommand);
+        var progress = w.FindControl<Border>("RunProgress")!;
+        var failures = new List<string>();
+        foreach (var restore in new[] { false, true })
+            foreach (var english in new[] { false, true })
+            {
+                vm.IsRestoreMode = restore;
+                vm.IsEnglish = english;
+                vm.StorageInfo = "WARNUNG: Datenmenge ca. 999,99 GB, aber nur 12,34 GB frei. Es fehlen ca. 1.087,64 GB (inkl. 10% Reserve).";
+                vm.StorageInfoVisible = true;
+                vm.ProgressText = "Benutzerprofil wird gesichert ... 123.456 Dateien, 99,9 GB - Dokumente\\Ein sehr langer Ordnername";
+                vm.ProgressVisible = true;
+                Render();
+                if (leftSide.Extent.Height > leftSide.Viewport.Height + 1)
+                    failures.Add($"{(restore ? "restore" : "backup")}/{(english ? "en" : "de")}: {leftSide.Extent.Height} > {leftSide.Viewport.Height}");
+                if (start.IsVisible || !progress.IsVisible)
+                    failures.Add($"{(restore ? "restore" : "backup")}/{(english ? "en" : "de")}: progress not in place of the button");
+            }
+        Check("storage line + progress: still no scroll bar (both modes, both languages)", failures.Count == 0, string.Join("; ", failures));
+        Check("progress exactly as high as the start button", Math.Abs(progress.Bounds.Height - start.Height) < 0.5, $"{progress.Bounds.Height} vs {start.Height}");
+        vm.ProgressVisible = false;
+        vm.StorageInfoVisible = false;
+        vm.StorageInfo = "";
+        vm.ProgressText = "";
+        vm.IsRestoreMode = false;
+        vm.IsEnglish = false;
+        Render();
+        Check("after the run the start button is back", start.IsVisible && !progress.IsVisible);
     }
 
     private static async Task LanguageAndTheme(MainWindow w, MainWindowViewModel vm)
@@ -261,9 +304,15 @@ internal static class Program
         vm.IsEnglish = true;
         var en = props.ToDictionary(p => p.Name, p => (string?)p.GetValue(vm));
         vm.IsEnglish = false;
+        // And back: German -> English -> German gives exactly the German texts again.
+        var deAgain = props.ToDictionary(p => p.Name, p => (string?)p.GetValue(vm));
+        var notBack = props.Where(p => de[p.Name] != deAgain[p.Name] && p.Name is not "LogText").Select(p => $"{p.Name}: {deAgain[p.Name]}").ToList();
+        Check("every label back in German after English - the translation works both ways", notBack.Count == 0, string.Join(" | ", notBack));
         var same = props.Where(p => de[p.Name] == en[p.Name] && !string.IsNullOrEmpty(de[p.Name])
                                       && p.Name is not ("WindowTitle" or "SourcePath" or "BackupPath" or "LogText" or "ThemeIcon" or "UpdateBannerText"
-                                                        or "TgPartScreenshot" or "TgPartDesign" or "ProgressText" or "StorageInfo"))
+                                                        or "ProgressText" or "StorageInfo"
+                                                        // only a count ("2 …"), the same in every language
+                                                        or "DesignButtonText"))
                           .Select(p => p.Name).ToList();
         Check("every label is translated", same.Count == 0, string.Join(", ", same));
 
@@ -379,45 +428,56 @@ internal static class Program
         var chrome = Element<CheckBox>(w, "Chrome-Profil");
         Check("not in the backup: tile locked, reason in the tooltip", !chrome.IsEffectivelyEnabled && (vm.TipChrome ?? "").Length > 0, vm.TipChrome);
         Check("in the backup: tile enabled", Element<CheckBox>(w, "Firefox-Profil").IsEffectivelyEnabled);
-        Check("tile off: no part ticked", vm.EnDesignDesktop && !vm.SelDesignDesktop && !vm.PartScreenshot && !vm.PartIcons && !vm.PartDesign,
-            $"{vm.PartDesign} {vm.PartIcons} {vm.PartScreenshot}");
-        Check("only a screenshot backed up: screenshot usable, icons and design locked",
-            vm.EnPartScreenshot && Element<CheckBox>(w, "Screenshot").IsEffectivelyEnabled && !vm.EnPartIcons && !vm.EnPartDesign
-            && vm.TipPartIcons.Contains("weder Symbolpositionen"), vm.TipPartIcons);
+        Check("tile off: nothing of it runs", vm.EnDesignDesktop && !vm.SelDesignDesktop && !vm.PartScreenshot && !vm.PartIcons && !vm.PartDesign
+            && !vm.DesignButtonVisible, $"{vm.PartDesign} {vm.PartIcons} {vm.PartScreenshot}");
         Click(Element<CheckBox>(w, "Design & Desktop wiederherstellen"));
-        Check("tile ticked: default - only the screenshot (nothing more is backed up)",
-            vm.SelDesignDesktop && vm.PartScreenshot && !vm.PartIcons && !vm.PartDesign, $"{vm.PartDesign} {vm.PartIcons} {vm.PartScreenshot}");
-        Click(Element<CheckBox>(w, "Screenshot"));
-        Check("last part unticked: tile off", !vm.PartScreenshot && !vm.SelDesignDesktop);
-        Click(Element<CheckBox>(w, "Screenshot"));
-        Check("part ticked: tile ticked automatically", vm.PartScreenshot && vm.SelDesignDesktop);
-        Check("screenshot tooltip when restoring", vm.TipPartScreenshot.Contains("Öffnet das Foto"));
-        Check("design not in the backup: reason instead of a summary of the contents", !vm.EnPartDesign && !(vm.TipPartDesign ?? "").Contains("Mauszeiger"), vm.TipPartDesign);
+        Check("tile ticked: default - only the picture (nothing more is backed up)",
+            await WaitFor(() => vm.DesignButtonVisible) && vm.SelDesignDesktop && vm.PartScreenshot && !vm.PartIcons && !vm.PartDesign
+            && vm.ChosenDesignOptions.SequenceEqual(new[] { DesignOption.Screenshot }) && vm.DesignButtonText == "1 …", vm.DesignButtonText);
+        Check("only a picture backed up: only it can be chosen in the list, the rest says why",
+            _designList.Count == 11 && _designList.Single(e => e.Available).Option == DesignOption.Screenshot
+            && _designList.First(e => e.Option == DesignOption.Icons).Detail == "nicht in der Sicherung"
+            && _designList.First(e => e.Option == DesignOption.Screenshot).Tip.Contains("öffnet es sich"),
+            string.Join(" | ", _designList.Select(e => e.Detail)));
+        Check("tooltip names what is pre-selected", (vm.TipDesignDesktop ?? "").Contains("Vorgemerkt: Desktop-Foto"), vm.TipDesignDesktop);
+        Click(Element<CheckBox>(w, "Design & Desktop wiederherstellen"));
+        Check("tile unticked: the choice is gone", !vm.SelDesignDesktop && vm.ChosenDesignOptions.Count == 0 && !vm.PartScreenshot && !vm.DesignButtonVisible);
         Check("folders under C:\\ not in the backup: locked, with a reason", !vm.EnDrive && (vm.TipDrive ?? "").Contains("keine Ordner von"), vm.TipDrive);
+        Check("fonts not in the backup: tile locked, with a reason", !vm.EnFonts && vm.TgFonts == "Schriftarten wiederherstellen"
+            && (vm.TipFonts ?? "").Contains("keine Schriftarten"), vm.TipFonts);
         Click(Element<CheckBox>(w, "Firefox-Profil"));
         Check("enabled tile can be ticked", vm.SelFirefox);
         vm.SelFirefox = false;
 
         Click(Element<RadioButton>(w, "Sichern"));
-        Check("back to backup", !vm.IsRestoreMode && vm.TgWinget == "Programme exportieren (Winget)" && vm.TipPartScreenshot.Contains("Fotografiert")
+        Check("back to backup", !vm.IsRestoreMode && vm.TgWinget == "Programme exportieren (Winget)"
             && vm.TgDesignDesktop == "Design & Desktop sichern" && vm.TgDrive.EndsWith("sichern"));
-        Check("backup: design and icons preselected, screenshot not", vm.PartDesign && vm.PartIcons && !vm.PartScreenshot);
-        Check("design also says what belongs to it when enabled", vm.EnPartDesign && (vm.TipPartDesign ?? "").Contains("Mauszeiger") && vm.TipPartIcons.Contains("Merkt sich")
-            && (vm.TipDesignDesktop ?? "").Contains("Taskleisten-Symbole"), vm.TipPartDesign);
-        Click(Element<CheckBox>(w, "Screenshot"));
-        Check("icons and screenshot possible together", vm.PartIcons && vm.PartScreenshot);
-        Click(Element<CheckBox>(w, "Symbole + Taskleiste"));
-        Click(Element<CheckBox>(w, "Design"));
-        Check("parts can be unticked one by one", !vm.PartIcons && !vm.PartDesign && vm.PartScreenshot);
+        Check("fonts: a tile of their own, the tooltip says which", vm.EnFonts && vm.TgFonts == "Schriftarten sichern"
+            && (vm.TipFonts ?? "").Contains("selbst installiert") && All<CheckBox>(w).Any(cb => Text(cb.Content) == "Schriftarten sichern"), vm.TipFonts);
+        Check("the tile says what belongs to it and that a list comes",
+            (vm.TipDesignDesktop ?? "").Contains("Mauszeiger") && vm.TipDesignDesktop!.Contains("Taskleisten-Symbole")
+            && vm.TipDesignDesktop.Contains("Beim Anhaken erscheint die Liste"), vm.TipDesignDesktop);
+        Check("the three former boxes are gone", !All<CheckBox>(w).Any(cb => Text(cb.Content) is "Design & Schriften" or "Desktop-Foto" or "Desktop-Symbole + Taskleiste"));
         Click(Element<CheckBox>(w, "Design & Desktop sichern"));
-        Check("tile off: all parts off, but usable", !vm.SelDesignDesktop && !vm.PartScreenshot && !vm.PartDesign && !vm.PartIcons && vm.EnPartIcons);
-        Click(Element<CheckBox>(w, "Symbole + Taskleiste"));
-        Check("only icons ticked: tile ticked automatically, nothing else", vm.SelDesignDesktop && vm.PartIcons && !vm.PartDesign && !vm.PartScreenshot);
-        Click(Element<CheckBox>(w, "Design"));
-        Check("design added: tile stays on", vm.SelDesignDesktop && vm.PartDesign && vm.PartIcons);
-        Click(Element<CheckBox>(w, "Design & Desktop sichern"));
-        Click(Element<CheckBox>(w, "Design & Desktop sichern"));
-        Check("tile off and on again: default design and icons", vm.SelDesignDesktop && vm.PartDesign && vm.PartIcons && !vm.PartScreenshot);
+        Check("backup: everything but the picture pre-selected", await WaitFor(() => vm.DesignButtonVisible) && vm.PartDesign && vm.PartIcons && !vm.PartScreenshot
+            && vm.ChosenDesignOptions.Count == 9 && vm.DesignButtonText == "9 …", vm.DesignButtonText);
+        Check("backup: all eleven in the list - the fonts are a tile of their own", _designList.Count == 11 && _designList.All(e => e.Available)
+            && !_designList.Any(e => e.Option == DesignOption.Fonts));
+        Click(Element<RadioButton>(w, "Wiederherstellen"));
+        Check("direction changed: choice discarded", !vm.SelDesignDesktop && vm.ChosenDesignOptions.Count == 0);
+        Click(Element<RadioButton>(w, "Sichern"));
+        await ChooseDesign(vm, DesignOption.Pins);
+        Check("only the pinned programs: the desktop action without the design", vm.PartIcons && !vm.PartDesign && !vm.PartScreenshot && vm.DesignButtonText == "1 …");
+        await ChooseDesign(vm, DesignOption.Colors, DesignOption.Screenshot, DesignOption.Fonts);
+        Check("colors and picture: design and picture, not the icons - fonts are not in the list any more",
+            vm.PartDesign && vm.PartScreenshot && !vm.PartIcons && vm.DesignButtonText == "2 …" && !vm.ChosenDesignOptions.Contains(DesignOption.Fonts));
+        vm.PickDesignOptions = (_, _, _) => Task.FromResult<List<DesignOption>?>(new List<DesignOption>());
+        await vm.ChangeDesignOptionsCommand.ExecuteAsync(null);
+        Check("nothing chosen: tile unticked", !vm.SelDesignDesktop && vm.ChosenDesignOptions.Count == 0);
+        vm.PickDesignOptions = (_, _, _) => Task.FromResult<List<DesignOption>?>(null);
+        vm.SelDesignDesktop = true;
+        Check("list cancelled without a choice: tile unticked", await WaitFor(() => !vm.SelDesignDesktop));
+        vm.PickDesignOptions = TakeDefaults;
         vm.SelDesignDesktop = false;
         Check("folders under C:\\: tooltip says what comes at the start", (vm.TipDrive ?? "").Contains("Liste") || !vm.EnDrive, vm.TipDrive);
         vm.IsBackupMode = true;
@@ -460,27 +520,50 @@ internal static class Program
         await Answer(w, "Nein", "Erkannte Cloud-Anbieter: OneDrive", "cloud: question names the provider");
         Check("cloud declined: nothing started", await Finished(vm) && vm.LogText.Contains("Cloud-Ordner wurden nicht bestätigt") && !Directory.Exists(target));
 
+        // Desktop icons without the profile: a question first - as in battery mode.
+        vm.SelUser = false;
+        vm.SelUserCloud = false;
+        await ChooseDesign(vm, DesignOption.Icons);
+        Click(start);
+        var desktopQuestion = await Answer(w, "Nein", "Benutzerprofil wird nicht gesichert", "icons without the profile: a question first, as in battery mode");
+        Check("the question says what happens and what will not work",
+            desktopQuestion.Contains("sichert deshalb die Verknüpfungen vom Desktop mit") && desktopQuestion.Contains("Ordner und Dateien auf dem Desktop")
+            && desktopQuestion.Contains("NICHT gesichert") && desktopQuestion.Contains("teilweise nicht")
+            && desktopQuestion.Contains("Trotzdem fortfahren?"), desktopQuestion);
+        Check("declined: nothing started, both in the log",
+            await Finished(vm) && vm.LogText.Contains("[HINWEIS] Das Windows-Benutzerprofil wird nicht gesichert")
+            && vm.LogText.Contains("Start abgebrochen - bitte \"Windows Benutzerprofil\" mit anhaken") && !Directory.Exists(target), vm.LogText);
+        vm.SelUser = true;
+
         // Now for real: profile with cloud, desktop picture, design - the folder is created.
         vm.SelUserCloud = true;
         vm.SelUserAppData = true;
         // Design & Desktop: design and picture - not the icons (restoring them
         // would restart Explorer).
-        vm.SelDesignDesktop = true;
-        vm.PartDesign = true;
-        vm.PartIcons = false;
-        vm.PartScreenshot = true;
+        await ChooseDesign(vm, DesignOptions.All.Append(DesignOption.Screenshot).ToArray());
+        // The fonts: a tile of their own.
+        vm.SelFonts = true;
         Click(start);
         await Answer(w, "Ja", "Erkannte Cloud-Anbieter");
         Check("run finished", await Finished(vm), vm.LogText);
+        Check("the fonts run as an action of their own, after the design",
+            vm.LogText.IndexOf("--- Führe Aktion aus: Schriftarten ---", StringComparison.Ordinal) > vm.LogText.IndexOf("--- Führe Aktion aus: Design", StringComparison.Ordinal)
+            && vm.LogText.Contains("--- Führe Aktion aus: Design"), vm.LogText);
+        Check("the design action names the parts chosen",
+            vm.LogText.Contains("--- Führe Aktion aus: Design (Hintergrund, Farben, Akzentfarbe, Mauszeiger, Taskleiste, Start, Ordneroptionen) ---"), vm.LogText);
+        vm.SelFonts = false;
+        Check("the run got exactly the parts chosen in the list", vm.Backup.DesignChoice is { } runChoice && runChoice.Count == 8
+            && runChoice.Contains(DesignOption.Screenshot) && !runChoice.Contains(DesignOption.Icons) && !runChoice.Contains(DesignOption.Pins)
+            && vm.LogText.Contains("[INFO] Design & Desktop: Hintergrund, Farben"), vm.LogText);
         Check("backup folder created and reported", Directory.Exists(target) && vm.LogText.Contains("Sicherungsordner angelegt"), vm.LogText);
         Check("profile backed up together with the cloud", !OperatingSystem.IsWindows() || File.Exists(Path.Combine(target, "Benutzerprofil", "OneDrive", "Vertrag.docx")));
         Check("summary in the log", vm.LogText.Contains("[BILANZ]") && vm.LogText.Contains("Alle ausgewählten Aktionen abgeschlossen"), vm.LogText);
         var report = Directory.GetFiles(target, "Sicherung-Protokoll_*.txt").FirstOrDefault();
         Check("report file in the target, every action with its result", report is not null && File.ReadAllText(report).Contains("Windows Benutzerprofil")
-            && File.ReadAllText(report).Contains("Desktop-Screenshot"), report);
+            && File.ReadAllText(report).Contains("Desktop-Foto"), report);
         var reportText = report is null ? "" : File.ReadAllText(report);
         Check("report file: also the whole run, with the summary", reportText.Contains("Ablauf" + Environment.NewLine + "=====")
-            && reportText.Contains("--- Führe Aktion Backup-User aus ---") && reportText.Contains("[BILANZ]"), reportText);
+            && reportText.Contains("--- Führe Aktion aus: Windows Benutzerprofil ---") && reportText.Contains("[BILANZ]"), reportText);
         Check("UI enabled again after the run", vm.UiEnabled && !vm.IsActionRunning && !vm.ProgressVisible);
 
         // Into an existing backup of another computer: confirmation prompt.
@@ -527,7 +610,9 @@ internal static class Program
         vm.SelUser = true;
         vm.SelDesignDesktop = true;
         Check("restore: screenshot preselected if there is one; icons not (none in the backup)",
-            vm.PartScreenshot == AppCatalog.HasDesktopScreenshot(target) && !vm.PartIcons, $"{vm.PartIcons} {vm.PartScreenshot}");
+            // Without anything of it in the backup (Linux: no design, no picture) the list is empty and the tick goes again.
+            await WaitFor(() => vm.ChosenDesignOptions.Count > 0 || !vm.SelDesignDesktop) && vm.PartScreenshot == AppCatalog.HasDesktopScreenshot(target) && !vm.PartIcons,
+            $"{vm.PartIcons} {vm.PartScreenshot}");
         Click(start);
         await Answer(w, "Ja", "Cloud-Anbieter");
         await Answer(w, "Ja", "AppData");
@@ -543,7 +628,7 @@ internal static class Program
         vm.SelUserCloud = false;
         Click(start);
         await Answer(w, "Ja", "AppData");
-        Check("only AppData restored", await Finished(vm) && vm.LogText.Contains("Restore-AppData"), vm.LogText);
+        Check("only AppData restored", await Finished(vm) && vm.LogText.Contains("--- Führe Aktion aus: AppData ---"), vm.LogText);
         Click(Element<RadioButton>(w, "Sichern"));
         vm.SourcePath = profile;
         vm.BackupPath = Path.Combine(root, "Ziel", "Teile");
@@ -551,7 +636,7 @@ internal static class Program
         vm.SelUserCloud = true;
         Click(start);
         await Answer(w, "Ja", "Cloud");
-        Check("only AppData and cloud backed up", await Finished(vm) && vm.LogText.Contains("Backup-AppData") && vm.LogText.Contains("Backup-Cloud"), vm.LogText);
+        Check("only AppData and cloud backed up", await Finished(vm) && vm.LogText.Contains("--- Führe Aktion aus: AppData ---") && vm.LogText.Contains("--- Führe Aktion aus: Cloud-Ordner ---"), vm.LogText);
         vm.SelUserAppData = vm.SelUserCloud = false;
     }
 
@@ -694,7 +779,7 @@ internal static class Program
             Click(FindButton(d, "Übernehmen"));
             Check("applied: marked, button shows the number, nothing backed up yet",
                 await WaitFor(() => vm.DriveButtonVisible) && vm.SelDrive && vm.DriveButtonText == "1 Ordner …" && vm.LogText.Contains("Vorgemerkt")
-                && !vm.LogText.Contains("Backup-Laufwerk") && !Directory.Exists(target) && (vm.TipDrive ?? "").Contains("Vorgemerkt: Daten"), vm.LogText);
+                && !vm.LogText.Contains("--- Führe Aktion aus: Ordner unter") && !Directory.Exists(target) && (vm.TipDrive ?? "").Contains("Vorgemerkt: Daten"), vm.LogText);
 
             // Change through the button: pre-selected folders are checked.
             Click(FindButton(w, "1 Ordner …"));
@@ -713,7 +798,7 @@ internal static class Program
             await Task.Delay(300);
             Render();
             Check("start does not ask again", w.OwnedWindows.Count == 0);
-            Check("run with the marked folders", await Finished(vm) && vm.LogText.Contains(": Daten, Scans") && vm.LogText.Contains("Backup-Laufwerk"), vm.LogText);
+            Check("run with the marked folders", await Finished(vm) && vm.LogText.Contains(": Daten, Scans") && vm.LogText.Contains("--- Führe Aktion aus: Ordner unter"), vm.LogText);
             Check("data in the backup (Windows)", !OperatingSystem.IsWindows() || File.Exists(Path.Combine(target, DriveFolders.BackupFolder, "Daten", "Kunden", "liste.txt")), vm.LogText);
             var report = Directory.GetFiles(target, "Sicherung-Protokoll_*.txt").FirstOrDefault();
             Check("report file names the action", report is not null && File.ReadAllText(report).Contains("Ordner unter"), report);
@@ -734,7 +819,7 @@ internal static class Program
             Click(FindButton(d, "Übernehmen"));
             Check("restore: marked", await WaitFor(() => vm.DriveButtonVisible) && vm.LogText.Contains("Vorgemerkt - Ordner nach"), vm.LogText);
             Click(start);
-            Check("restore ran", await Finished(vm) && vm.LogText.Contains("Restore-Laufwerk"), vm.LogText);
+            Check("restore ran", await Finished(vm) && vm.LogText.Contains("--- Führe Aktion aus: Ordner unter"), vm.LogText);
             Check("data on the new drive (Windows)", !OperatingSystem.IsWindows() || File.Exists(Path.Combine(fresh, "Daten", "Kunden", "liste.txt")), vm.LogText);
             vm.BackupPath = Path.Combine(root, "Ziel", "Lauf1");
             Check("different backup chosen: selection discarded", !vm.SelDrive && vm.ChosenDriveFolders.Count == 0);
@@ -753,6 +838,164 @@ internal static class Program
             vm.PickDriveFolders = null;
             vm.SelDrive = false;
             DriveFolders.Root = before;
+            Click(Element<RadioButton>(w, "Sichern"));
+        }
+    }
+
+    /// <summary>What the list of Design &amp; Desktop offered last (see TakeDefaults).</summary>
+    private static List<DesignOptions.Entry> _designList = new();
+
+    /// <summary>Stands in for the list: takes what it would tick first.</summary>
+    private static Task<List<DesignOption>?> TakeDefaults(IReadOnlyList<DesignOptions.Entry> entries, bool restore, IReadOnlyCollection<DesignOption> before)
+    {
+        _designList = entries.ToList();
+        return Task.FromResult<List<DesignOption>?>(before.ToList());
+    }
+
+    /// <summary>Design &amp; Desktop with exactly these parts - as if chosen in the list.</summary>
+    private static async Task ChooseDesign(MainWindowViewModel vm, params DesignOption[] options)
+    {
+        var hook = vm.PickDesignOptions;
+        vm.PickDesignOptions = (_, _, _) => Task.FromResult<List<DesignOption>?>(options.ToList());
+        try
+        {
+            if (vm.SelDesignDesktop) await vm.ChangeDesignOptionsCommand.ExecuteAsync(null);
+            else
+            {
+                vm.SelDesignDesktop = true;
+                await WaitFor(() => vm.ChosenDesignOptions.Count > 0);
+            }
+        }
+        finally { vm.PickDesignOptions = hook; }
+    }
+
+    private static async Task DesignDesktopInUi(MainWindow w, MainWindowViewModel vm, string root)
+    {
+        Console.WriteLine("\n== Design & Desktop (selection window) ==");
+        var hook = vm.PickDesignOptions;
+        vm.PickDesignOptions = null;
+        try
+        {
+            Click(Element<RadioButton>(w, "Sichern"));
+            vm.SelDesignDesktop = false;
+            var tile = Element<CheckBox>(w, "Design & Desktop sichern");
+
+            // Checking the box opens the list. Cancel: box unchecked again.
+            Click(tile);
+            var d = await Dialog(w);
+            CheckBox Row(DesignOption o) => All<CheckBox>(d).First(cb => cb.Tag is DesignOptions.Entry e && e.Option == o);
+            var rows = All<CheckBox>(d).Where(cb => cb.Tag is DesignOptions.Entry).ToList();
+            CheckBox Head(string key) => All<CheckBox>(d).First(cb => cb.Tag is DesignOptions.Group g && g.Key == key);
+            Check("ticking opens the list: eleven parts, everything but the picture and all desktop icons ticked",
+                rows.Count == 11 && rows.Count(cb => cb.IsChecked == true) == 9 && Row(DesignOption.Screenshot).IsChecked != true
+                && Row(DesignOption.SharedIcons).IsChecked != true && !DialogText(d).Contains("Schriftarten")
+                && DialogText(d).Contains("Desktop-Symbole-Alle") && DialogText(d).Contains("Benutzer, Öffentlich (Public) und Default")
+                && d.Title == "Design & Desktop sichern" && DialogText(d).Contains("9 von 10 gewählt"), DialogText(d));
+            Check("three groups with their headings: partly, fully, fully ticked",
+                DialogText(d).Contains("Desktop und Taskleiste") && DialogText(d).Contains("Theme") && DialogText(d).Contains("Einstellungen")
+                && Head("Desktop").IsChecked is null && Head("Theme").IsChecked == true && Head("Settings").IsChecked == true);
+            Check("two columns: the right one beside the left one",
+                Row(DesignOption.SharedIcons).TranslatePoint(new Point(0, 0), d)!.Value.X > Row(DesignOption.Icons).TranslatePoint(new Point(0, 0), d)!.Value.X + 100
+                && Math.Abs(Row(DesignOption.SharedIcons).TranslatePoint(new Point(0, 0), d)!.Value.Y - Row(DesignOption.Icons).TranslatePoint(new Point(0, 0), d)!.Value.Y) < 1);
+            Click(Row(DesignOption.SharedIcons));
+            Check("all desktop icons ticked: the plain desktop icons go out",
+                Row(DesignOption.SharedIcons).IsChecked == true && Row(DesignOption.Icons).IsChecked != true && DialogText(d).Contains("9 von 10 gewählt"), DialogText(d));
+            Click(Row(DesignOption.Icons));
+            Check("and the other way round", Row(DesignOption.Icons).IsChecked == true && Row(DesignOption.SharedIcons).IsChecked != true);
+            Check("list: what belongs to each part, the long text in the tooltip",
+                DialogText(d).Contains("Dateiendungen, versteckte Dateien") && DialogText(d).Contains("Taskleiste, mit Reihenfolge")
+                && (ToolTip.GetTip(Row(DesignOption.Pins)) as string ?? "").Contains("Explorer kurz neu"), DialogText(d));
+            Check("list says: only mark now, started in the main window", DialogText(d).Contains("merkt die Auswahl vor"), DialogText(d));
+            Click(FindButton(d, "Abbrechen"));
+            Check("cancelled: tick removed, nothing marked", await WaitFor(() => !vm.SelDesignDesktop) && vm.ChosenDesignOptions.Count == 0 && !vm.DesignButtonVisible);
+
+            Click(tile);
+            d = await Dialog(w);
+            Click(FindButton(d, "Keine"));
+            Check("none: apply only after a choice", !FindButton(d, "Übernehmen").IsEffectivelyEnabled && DialogText(d).Contains("Nichts gewählt"), DialogText(d));
+            Check("none: every group box empty", Head("Desktop").IsChecked == false && Head("Theme").IsChecked == false && Head("Settings").IsChecked == false);
+            Click(FindButton(d, "Alle"));
+            Check("all: ten - of the desktop icons only all of them",
+                DialogText(d).Contains("10 von 10 gewählt") && Row(DesignOption.SharedIcons).IsChecked == true && Row(DesignOption.Icons).IsChecked != true
+                && Head("Desktop").IsChecked == true, DialogText(d));
+            Click(FindButton(d, "Keine"));
+
+            // The box of a group: all of its parts on, again all off; partly ticked -> all on.
+            Click(Head("Theme"));
+            Check("group box: all of the group on, the others untouched",
+                Row(DesignOption.Colors).IsChecked == true && Row(DesignOption.Accent).IsChecked == true && Row(DesignOption.Wallpaper).IsChecked == true
+                && Row(DesignOption.Start).IsChecked != true && Head("Theme").IsChecked == true && DialogText(d).Contains("3 von 10 gewählt"), DialogText(d));
+            Click(Head("Theme"));
+            Check("group box again: all of the group off", Row(DesignOption.Colors).IsChecked != true && Row(DesignOption.Wallpaper).IsChecked != true
+                && Head("Theme").IsChecked == false && DialogText(d).Contains("Nichts gewählt"));
+            Click(Row(DesignOption.Accent));
+            Check("one part of a group: its box partly ticked", Head("Theme").IsChecked is null);
+            Click(Head("Theme"));
+            Check("partly ticked group box: all on", Row(DesignOption.Colors).IsChecked == true && Row(DesignOption.Accent).IsChecked == true
+                && Row(DesignOption.Wallpaper).IsChecked == true && Head("Theme").IsChecked == true);
+            Click(Head("Desktop"));
+            Check("group box of the desktop: of the desktop icons only all of them",
+                Row(DesignOption.SharedIcons).IsChecked == true && Row(DesignOption.Icons).IsChecked != true && Row(DesignOption.Screenshot).IsChecked == true
+                && Row(DesignOption.Taskbar).IsChecked == true && Head("Desktop").IsChecked == true);
+            Click(FindButton(d, "Keine"));
+            Click(Row(DesignOption.FolderOptions));
+            Click(Row(DesignOption.Pins));
+            Click(FindButton(d, "Übernehmen"));
+            Check("applied: marked, button shows the number, nothing backed up yet",
+                await WaitFor(() => vm.DesignButtonVisible) && vm.SelDesignDesktop && vm.DesignButtonText == "2 …"
+                && vm.ChosenDesignOptions.SequenceEqual(new[] { DesignOption.FolderOptions, DesignOption.Pins })
+                && vm.LogText.Contains("Vorgemerkt - Design & Desktop: Ordneroptionen, Angeheftete Programme")
+                && (vm.TipDesignDesktop ?? "").Contains("Vorgemerkt: Ordneroptionen, Angeheftete Programme"), vm.LogText);
+
+            // Change through the button: the marked parts are ticked.
+            Click(FindButton(w, "2 …"));
+            d = await Dialog(w);
+            Check("change: marked parts ticked", Row(DesignOption.FolderOptions).IsChecked == true && Row(DesignOption.Pins).IsChecked == true
+                && Row(DesignOption.Wallpaper).IsChecked != true);
+            Click(Row(DesignOption.Wallpaper));
+            Click(FindButton(d, "Übernehmen"));
+            Check("change: now three", await WaitFor(() => vm.DesignButtonText == "3 …") && vm.PartDesign && vm.PartIcons && !vm.PartScreenshot, vm.DesignButtonText);
+            Click(FindButton(w, "3 …"));
+            d = await Dialog(w);
+            d.Close();
+            Check("closed with the X: selection stays", await WaitFor(() => w.OwnedWindows.Count == 0) && vm.SelDesignDesktop && vm.ChosenDesignOptions.Count == 3);
+            vm.IsEnglish = true;
+            Check("English: tooltip", vm.DesignButtonText == "3 …" && (vm.TipDesignDesktop ?? "").Contains("Selected: Wallpaper, Folder options, Pinned programs")
+                && vm.TgFonts == "Back up fonts",
+                vm.TipDesignDesktop);
+            vm.IsEnglish = false;
+
+            // Restore: what the backup holds; the rest cannot be ticked.
+            var backup = Path.Combine(root, "NurDesign");
+            DesignSettings.Save(backup, new DesignBackup
+            {
+                Values = { new DesignEntry { Group = DesignGroups.FolderOptions, Key = @"Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced",
+                                             Name = "HideFileExt", Kind = "DWord", Value = "0" } },
+                Fonts = new() { new FontEntry { Name = "Roboto (TrueType)", File = "Roboto.ttf" } },
+            });
+            Click(Element<RadioButton>(w, "Wiederherstellen"));
+            vm.BackupPath = backup;
+            Click(Element<CheckBox>(w, "Design & Desktop wiederherstellen"));
+            d = await Dialog(w);
+            Check("restore: only what the backup holds can be ticked, with what it holds",
+                d.Title == "Design & Desktop wiederherstellen" && Row(DesignOption.FolderOptions).IsChecked == true && Row(DesignOption.FolderOptions).IsEffectivelyEnabled
+                && !Row(DesignOption.Wallpaper).IsEffectivelyEnabled && DialogText(d).Contains("Dateiendungen sichtbar")
+                && DialogText(d).Contains("nicht in der Sicherung") && DialogText(d).Contains("1 von 1 gewählt")
+                && Head("Settings").IsChecked == true && !Head("Theme").IsEffectivelyEnabled && !Head("Desktop").IsEffectivelyEnabled, DialogText(d));
+            Click(FindButton(d, "Alle"));
+            Check("restore: 'Alle' only ticks what is there", Row(DesignOption.Wallpaper).IsChecked != true);
+            Click(FindButton(d, "Übernehmen"));
+            Check("restore: marked", await WaitFor(() => vm.DesignButtonVisible)
+                && vm.LogText.Contains("Vorgemerkt - Design & Desktop: Ordneroptionen. Wiederhergestellt wird"), vm.LogText);
+            Check("fonts tile on restore: enabled, says what is in the backup",
+                vm.EnFonts && vm.TgFonts == "Schriftarten wiederherstellen" && (vm.TipFonts ?? "").Contains("In der Sicherung: 1 Schriftart"), vm.TipFonts);
+            vm.BackupPath = Path.Combine(root, "Ziel", "Lauf1");
+            Check("another backup: selection discarded", !vm.SelDesignDesktop && vm.ChosenDesignOptions.Count == 0);
+        }
+        finally
+        {
+            vm.PickDesignOptions = hook;
+            vm.SelDesignDesktop = false;
             Click(Element<RadioButton>(w, "Sichern"));
         }
     }
@@ -841,8 +1084,13 @@ internal static class Program
         await Answer(w, "Ja", "hart abgebrochen");
         Check("yes: window closed", await WaitFor(() => !w.IsVisible));
 
-        // Without a running action: closes without asking.
-        var life = (ClassicDesktopStyleApplicationLifetime)Application.Current!.ApplicationLifetime!;
+        // Without a running action: closes without asking. (A type check, no
+        // plain cast - Avalonia 12.2 reports that as AVA2003.)
+        if (Application.Current?.ApplicationLifetime is not ClassicDesktopStyleApplicationLifetime life)
+        {
+            Check("the application runs with the desktop lifetime", false, Application.Current?.ApplicationLifetime?.GetType().Name);
+            return;
+        }
         var w2 = new MainWindow { DataContext = new MainWindowViewModel() };
         life.MainWindow = w2;
         w2.Show();

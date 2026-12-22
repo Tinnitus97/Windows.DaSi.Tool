@@ -13,6 +13,10 @@ The section is the one headed "## [<version>] - <date>". Without it - or
 without content - the script fails, so a release cannot go out without its
 notes.
 
+A pre-release ("1.3.5-beta.1") gets a note on top that it is a test version,
+and the closing sentence says how the update works for it: it is not offered
+to the programs out there, but is offered the final version itself.
+
 Usage (normally from the release workflow, .github/workflows/release.yml):
 
   python tools/release-notes.py \\
@@ -90,6 +94,11 @@ def german_date(iso: str) -> str:
     return f"{m.group(3)}.{m.group(2)}.{m.group(1)}" if m else iso
 
 
+def is_prerelease(version: str) -> bool:
+    """1.3.5-beta.1, 1.3.5-rc.2 ... - a number with a suffix."""
+    return re.fullmatch(r"\d+(\.\d+){2,3}-(alpha|beta|rc)\.?\d+", version, re.IGNORECASE) is not None
+
+
 def notes(changelog: str, version: str, repo: str, tag: str, sha256: str | None) -> str:
     found = section(changelog, version)
     if found is None:
@@ -99,7 +108,12 @@ def notes(changelog: str, version: str, repo: str, tag: str, sha256: str | None)
         raise ValueError(f'The section "## [{version}]" in CHANGELOG.md is empty.')
 
     download = f"https://github.com/{repo}/releases/download/{tag}"
+    prerelease = is_prerelease(version)
     parts = []
+    if prerelease:
+        parts.append("> **Vorabversion zum Testen.** Sie enthält, was für die nächste Version fertig ist. Alle "
+                     "automatischen Prüfungen sind bestanden, trotzdem kann sie noch Fehler haben – für wichtige "
+                     "Umzüge lieber die letzte fertige Version nehmen. Rückmeldungen sind willkommen.\n")
     if date:
         parts.append(f"*Veröffentlicht am {german_date(date)}*\n")
     parts.append(unwrap(body))
@@ -110,8 +124,13 @@ def notes(changelog: str, version: str, repo: str, tag: str, sha256: str | None)
     parts.append(f"- [`SHA256SUMS.txt`]({download}/SHA256SUMS.txt) – die Prüfsumme dazu.")
     if sha256:
         parts.append(f"\nSHA-256 der EXE: `{sha256}`")
-    parts.append("\nEin bereits eingesetztes Windows DaSi Tool meldet die neue Version beim Start und tauscht sich "
-                 "auf Wunsch selbst aus.")
+    if prerelease:
+        parts.append("\nBereits eingesetzte Programme bekommen diese Vorabversion **nicht** als Update angeboten – "
+                     "sie wird nur von Hand heruntergeladen. Sobald die fertige Version erscheint, meldet die "
+                     "Vorabversion sie beim Start und tauscht sich auf Wunsch selbst aus.")
+    else:
+        parts.append("\nEin bereits eingesetztes Windows DaSi Tool meldet die neue Version beim Start und tauscht sich "
+                     "auf Wunsch selbst aus.")
     parts.append(f"\nAlle Versionen im Überblick: [CHANGELOG.md](https://github.com/{repo}/blob/{tag}/CHANGELOG.md)")
     return "\n".join(parts).rstrip() + "\n"
 

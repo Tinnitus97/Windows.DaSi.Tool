@@ -67,6 +67,83 @@ internal static partial class Program
 
     private static bool IsRunning(string name) => Process.GetProcessesByName(name).Length > 0;
 
+    /// <summary>
+    /// "Desktop icons + Public and Default": the shortcuts of the shared desktops
+    /// next to the profile - backed up and put back. Plain folders: the same on
+    /// every system, whoever is signed in.
+    /// </summary>
+    private static void SharedDesktops(string folder, Func<string, string, BackupService> service, CapturedLog log)
+    {
+        var owner = Path.Combine(folder, "Users", "Anwender");
+        Directory.CreateDirectory(owner);
+        var pub = DesktopFiles.SharedDesktop(owner, DesktopFiles.PublicFolderName);
+        Directory.CreateDirectory(Path.Combine(pub, "Ordner"));
+        File.WriteAllText(Path.Combine(pub, "Programm.lnk"), "lnk");
+        File.WriteAllText(Path.Combine(pub, "Seite.url"), "[InternetShortcut]");
+        File.WriteAllText(Path.Combine(pub, "Liesmich.txt"), "x");
+        File.WriteAllText(Path.Combine(pub, "desktop.ini"), "x");
+        var backup = Path.Combine(folder, "Sicherung");
+        // From an earlier backup into the same folder: a Default that is gone by now -
+        // and a Public in the place up to 1.3.5 Beta 3 (Desktop-Symbole\Public).
+        var stale = DesktopFiles.SharedBackupFolder(backup, DesktopFiles.DefaultFolderName);
+        Directory.CreateDirectory(stale);
+        File.WriteAllText(Path.Combine(stale, "Alt.lnk"), "alt");
+        var staleOlder = DesktopFiles.LegacySharedBackupFolder(backup, DesktopFiles.PublicFolderName);
+        Directory.CreateDirectory(staleOlder);
+        File.WriteAllText(Path.Combine(staleOlder, "Alt.lnk"), "alt");
+
+        log.Clear();
+        var d = service(owner, backup);
+        d.DesignChoice = new[] { DesignOption.SharedIcons };
+        d.BackupDesktopIcons().Wait();
+        var saved = DesktopFiles.SharedBackupFolder(backup, DesktopFiles.PublicFolderName);
+        Check("Public: its shortcuts in Desktop-Symbole-Alle\\Public - not its folders and files, those named",
+            File.Exists(Path.Combine(saved, "Programm.lnk")) && File.Exists(Path.Combine(saved, "Seite.url"))
+            && !File.Exists(Path.Combine(saved, "Liesmich.txt")) && !Directory.Exists(Path.Combine(saved, "Ordner")) && !File.Exists(Path.Combine(saved, "desktop.ini"))
+            && log.Has("[ERFOLG] 2 Verknüpfung(en) vom Desktop für alle Benutzer (Public) gesichert: Programm, Seite")
+            && log.Has("Ordner und Dateien auf dem Desktop für alle Benutzer (Public) werden nicht gesichert") && log.Has("Liesmich.txt"), log.Text);
+        Check("Default missing here: said so, nothing of an earlier backup stays - not in the old place either",
+            log.Has("Den Desktop für neue Benutzerkonten (Default) gibt es hier nicht") && !Directory.Exists(stale) && !Directory.Exists(staleOlder)
+            && !File.Exists(Path.Combine(saved, "Alt.lnk")), log.Text);
+        Check("the backup holds shared desktops", AppCatalog.HasSharedDesktops(backup) && AppCatalog.HasDesktopIcons(backup));
+
+        // Without choosing them they stay out - also without any choice (as before the list).
+        var without = Path.Combine(folder, "OhneGeteilt");
+        service(owner, without).BackupDesktopIcons().Wait();
+        var onlyIcons = service(owner, without);
+        onlyIcons.DesignChoice = new[] { DesignOption.Icons };
+        onlyIcons.BackupDesktopIcons().Wait();
+        Check("not chosen: the shared desktops stay out", !Directory.Exists(DesktopFiles.SharedBackupFolder(without, DesktopFiles.PublicFolderName)));
+
+        // Restore next to another profile: missing ones added, existing ones untouched.
+        var newOwner = Path.Combine(folder, "Neu", "Users", "Neu");
+        Directory.CreateDirectory(newOwner);
+        var newPub = DesktopFiles.SharedDesktop(newOwner, DesktopFiles.PublicFolderName);
+        Directory.CreateDirectory(newPub);
+        File.WriteAllText(Path.Combine(newPub, "Seite.url"), "schon da");
+        log.Clear();
+        var r = service(newOwner, backup);
+        r.DesignChoice = new[] { DesignOption.SharedIcons };
+        r.RestoreDesktopIcons().Wait();
+        Check("restore: missing shortcuts added on the new Public desktop, existing ones untouched, no error",
+            File.ReadAllText(Path.Combine(newPub, "Programm.lnk")) == "lnk" && File.ReadAllText(Path.Combine(newPub, "Seite.url")) == "schon da"
+            && log.Has("[ERFOLG] Desktop für alle Benutzer (Public): 1 Verknüpfung(en) dazugelegt, 1 waren schon da und bleiben unangetastet: Programm")
+            && !Directory.Exists(DesktopFiles.SharedDesktop(newOwner, DesktopFiles.DefaultFolderName)) && !log.Has("[FEHLER]"), log.Text);
+
+        // A backup up to 1.3.5 Beta 3: the shared desktops in Desktop-Symbole\Public.
+        var older = Path.Combine(folder, "AeltereSicherung");
+        var olderPub = DesktopFiles.LegacySharedBackupFolder(older, DesktopFiles.PublicFolderName);
+        Directory.CreateDirectory(olderPub);
+        File.WriteAllText(Path.Combine(olderPub, "Frueher.lnk"), "frueher");
+        log.Clear();
+        var o = service(newOwner, older);
+        o.DesignChoice = new[] { DesignOption.SharedIcons };
+        o.RestoreDesktopIcons().Wait();
+        Check("a backup up to 1.3.5 Beta 3 (Desktop-Symbole\\Public): read, its shortcuts put back",
+            AppCatalog.HasSharedDesktops(older) && File.Exists(Path.Combine(newPub, "Frueher.lnk"))
+            && File.ReadAllText(Path.Combine(newPub, "Programm.lnk")) == "lnk" && !log.Has("[FEHLER]"), log.Text);
+    }
+
     private static void BackupServiceCheck(string root)
     {
         Console.WriteLine("\n== Backup service: error cases without a backup ==");
@@ -99,13 +176,20 @@ internal static partial class Program
         RunCase("WiFi restore without a backup", d => d.ImportWlan().Wait(), "WLAN Ordner nicht gefunden");
         RunCase("open desktop screenshot without a screenshot", d => d.ShowDesktopScreenshot().Wait(), "kein Desktop-Screenshot");
         RunCase("icon restore without a backup", d => d.RestoreDesktopIcons().Wait(), "weder Symbolpositionen noch Taskleisten-Symbole");
+        RunCase("fonts restore without fonts in the backup", d => d.ImportFonts().Wait(), "[FEHLER] Die Sicherung enthält keine Schriftarten.");
+        RunCase("only the pinned programs, without a backup", d => { d.DesignChoice = new[] { DesignOption.Pins }; d.RestoreDesktopIcons().Wait(); },
+            "weder Symbolpositionen noch Taskleisten-Symbole");
+        SharedDesktops(Path.Combine(baseFolder, "geteilt"), Service, log);
         if (OperatingSystem.IsWindows())
         {
             RunCase("back up AppData into the own AppData: rejected", d => d.BackupAppDataOnly().Wait(), "Ziel liegt im Quellverzeichnis", profile, Path.Combine(profile, "AppData", "x"));
             RunCase("printer restore without a backup", d => d.ImportPrinters().Wait(), "Keine Druckersicherung gefunden");
             RunCase("design of another user: rejected", d => d.ExportDesign().Wait(), "[FEHLER] Design: Angemeldet ist", profile);
+            RunCase("fonts of another user: rejected, named so", d => d.ExportFonts().Wait(), "[FEHLER] Schriftarten: Angemeldet ist", profile);
             RunCase("desktop screenshot of another user: rejected", d => d.CaptureDesktop().Wait(), "[FEHLER] Kein Desktop-Screenshot", profile);
             RunCase("icons of another user: rejected", d => d.BackupDesktopIcons().Wait(), "Keine Symbolpositionen gesichert", profile);
+            RunCase("only the pinned programs of another user: rejected, named so",
+                d => { d.DesignChoice = new[] { DesignOption.Pins }; d.BackupDesktopIcons().Wait(); }, "Taskleiste nicht gesichert", profile);
         }
         else
         {
@@ -126,6 +210,13 @@ internal static partial class Program
             && BackupService.PrintBrmError(null) is null && BackupService.PrintBrmError("") is null);
 
         PrintBrmPartialRestore();
+
+        Console.WriteLine("\n== WiFi: netsh works in a folder without blanks ==");
+        var wlanWork = BackupService.WlanWorkFolder();
+        Check("work folder without blanks, of its own",
+            !wlanWork.Contains(' ') && Path.GetFileName(wlanWork) == "DaSi-WLAN"
+            && (!OperatingSystem.IsWindows() || wlanWork.StartsWith(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "Temp"), StringComparison.OrdinalIgnoreCase)),
+            wlanWork);
 
         if (!OperatingSystem.IsWindows()) return;
 
@@ -342,21 +433,29 @@ internal static partial class Program
     private static void WifiAndPrintersCheck(string baseFolder, CancellationTokenState c, ProcessRunner runner, CapturedLog log)
     {
         Console.WriteLine("\n== Backup service: WiFi (netsh) and printers (PrintBrm) ==");
-        var backup = Path.Combine(baseFolder, "Netz");
+        // A blank in the path, as on 2026-12-02 ("E:\Neuer Ordner\..."): netsh
+        // refused it with "Die Syntax für den Dateinamen ... ist falsch".
+        var backup = Path.Combine(baseFolder, "Neuer Ordner", "Netz");
         var d = new BackupService(runner, c, log.Write) { SourcePath = baseFolder, BackupPath = backup };
+        var work = BackupService.WlanWorkFolder();
 
         log.Clear();
         d.ExportWlan().Wait();
         Check("WiFi export: folder created, result reported (without the WLAN service: error with a reason)",
             Directory.Exists(Path.Combine(backup, "WLAN-Profile")) && (log.Has("[FEHLER] WLAN-Export") || log.Has("WLAN-Profile exportiert") || log.Has("keine WLAN-Profile")), log.Text);
+        Check("WiFi export: a blank in the backup path is no syntax error, the work folder with the keys is gone",
+            !log.Has("Syntax für den Dateinamen") && !log.Has("syntax is incorrect") && !Directory.Exists(work), log.Text);
 
         log.Clear();
         d.ImportWlan().Wait();
         Check("WiFi import without profiles: 0 imported", log.Has("[ERFOLG] 0 WLAN-Profile importiert"), log.Text);
-        File.WriteAllText(Path.Combine(backup, "WLAN-Profile", "WLAN-Testnetz.xml"), "<WLANProfile>kaputt</WLANProfile>");
+        File.WriteAllText(Path.Combine(backup, "WLAN-Profile", "WLAN-Test Netz 7590.xml"), "<WLANProfile>kaputt</WLANProfile>");
         log.Clear();
         d.ImportWlan().Wait();
-        Check("WiFi import: unusable profile counts as an error", log.Has("-> [FEHLER] WLAN-Testnetz") && log.Has("0 importiert, 1 fehlgeschlagen"), log.Text);
+        Check("WiFi import: unusable profile counts as an error, named by its file",
+            log.Has("-> [FEHLER] WLAN-Test Netz 7590:") && log.Has("0 importiert, 1 fehlgeschlagen"), log.Text);
+        Check("WiFi import: no copy left in the work folder, the backup keeps its file",
+            !Directory.Exists(work) && File.Exists(Path.Combine(backup, "WLAN-Profile", "WLAN-Test Netz 7590.xml")), log.Text);
 
         log.Clear();
         var clock = Stopwatch.StartNew();
@@ -445,6 +544,11 @@ internal static partial class Program
             log.Clear();
             new BackupService(runner, c, log.Write) { SourcePath = profile, BackupPath = foreignOnly }.RestoreDesktopIcons().Wait();
             Check("no icon to match: error", log.Has("[FEHLER] Kein gesichertes Symbol"), log.Text);
+            // Only the pinned programs chosen: the icon positions in the backup are left alone.
+            log.Clear();
+            new BackupService(runner, c, log.Write) { SourcePath = profile, BackupPath = foreignOnly, DesignChoice = new[] { DesignOption.Pins } }.RestoreDesktopIcons().Wait();
+            Check("only the pinned programs chosen: the icon positions stay untouched", log.Has("weder Symbolpositionen noch Taskleisten-Symbole")
+                && !log.Has("Kein gesichertes Symbol"), log.Text);
 
             // The desktop cannot be opened.
             DesktopIcons.OpenDesktop = () => throw new InvalidOperationException("Explorer laeuft nicht");
@@ -475,7 +579,12 @@ internal static partial class Program
         var log = new CapturedLog();
         var profile = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
         var backup = Path.Combine(root, "echt", "Sicherung");
-        var d = new BackupService(runner, c, log.Write) { SourcePath = profile, BackupPath = backup };
+        // Fonts are installed into a folder of the test's own, not into C:\Windows\Fonts.
+        var fontTarget = Path.Combine(root, "echt", "Schriften-installiert");
+        Directory.CreateDirectory(fontTarget);
+        const string fontTestKey = @"Software\DaSiTest\Schriftarten";
+        UserFonts.Target TestFonts() => new(fontTarget, Microsoft.Win32.Registry.CurrentUser.CreateSubKey(fontTestKey, writable: true), Load: true);
+        var d = new BackupService(runner, c, log.Write) { SourcePath = profile, BackupPath = backup, FontTarget = TestFonts };
 
         // Desktop picture: capture, open (without an image viewer), error while opening.
         d.CaptureDesktop().Wait();
@@ -490,10 +599,109 @@ internal static partial class Program
         d.ShowDesktopScreenshot().Wait();
         Check("opening the desktop screenshot fails: error with location", log.Has("konnte nicht geöffnet werden (keine Bildanzeige)"), log.Text);
 
+        // Fonts: those of Windows belong to TrustedInstaller, a copy does not.
+        var arial = Path.Combine(UserFonts.WindowsFontsFolder(), "arial.ttf");
+        Check("arial.ttf came with Windows (owner TrustedInstaller)", UserFonts.IsWindowsFont(arial));
+        var testFont = Path.Combine(root, "echt", "Schriftquelle", "DaSiTest.ttf");
+        Directory.CreateDirectory(Path.GetDirectoryName(testFont)!);
+        File.Copy(arial, testFont, overwrite: true);
+        Check("a copied font did not come with Windows", !UserFonts.IsWindowsFont(testFont));
+        Check("owner not readable: counts as Windows' own (not backed up)", UserFonts.IsWindowsFont(Path.Combine(root, "echt", "fehlt.ttf")));
+        var allFonts = UserFonts.Installed(Microsoft.Win32.Registry.CurrentUser);
+        Check("installed fonts: Arial listed for all users, but not among the own ones",
+            allFonts.Any(f => !f.ForUserOnly && string.Equals(f.Path, arial, StringComparison.OrdinalIgnoreCase))
+            && !UserFonts.OwnFonts(Microsoft.Win32.Registry.CurrentUser).Any(f => string.Equals(f.Path, arial, StringComparison.OrdinalIgnoreCase)),
+            allFonts.Count.ToString());
+        try
+        {
+            using var m = UserFonts.Machine();
+            Check("fonts for all users: the fonts folder of Windows and HKLM",
+                m.Load && m.Folder == UserFonts.WindowsFontsFolder() && m.Key.Name.StartsWith("HKEY_LOCAL_MACHINE", StringComparison.Ordinal), m.Key.Name);
+        }
+        catch (Exception ex) when (ex is UnauthorizedAccessException or System.Security.SecurityException)
+        {
+            Console.WriteLine("         fonts for all users: no administrator rights - skipped");
+        }
+
+        // A font "only for me" goes into the backup with the design.
+        const string testFontName = "DaSi Testschrift (TrueType)";
+        using (var perUser = Microsoft.Win32.Registry.CurrentUser.CreateSubKey(UserFonts.RegistryKeyPath, writable: true))
+            perUser.SetValue(testFontName, testFont);
+
         // Design: back up, set an image from an old backup, reset our own.
         log.Clear();
-        d.ExportDesign().Wait();
-        Check("design backed up (Design.json)", DesignSettings.Load(backup) is not null && log.Has("[ERFOLG] Design-Einstellungen gesichert"), log.Text);
+        var tile = Path.Combine(root, "echt", "SchriftKachel");
+        var tileOnly = Path.Combine(root, "echt", "NurSchriften");
+        DesignBackup? afterDesign = null, afterFonts = null, onlyFonts = null;
+        try
+        {
+            d.ExportDesign().Wait();
+            d.ExportFonts().Wait();
+            // The fonts as a tile of their own: after a design of only some parts (the
+            // list of the UI) - into a folder of their own, the design stays as it is.
+            new BackupService(runner, c, log.Write) { SourcePath = profile, BackupPath = tile, DesignChoice = new[] { DesignOption.Colors } }.ExportDesign().Wait();
+            afterDesign = DesignSettings.Load(tile);
+            new BackupService(runner, c, log.Write) { SourcePath = profile, BackupPath = tile }.ExportFonts().Wait();
+            afterFonts = DesignSettings.Load(tile);
+            // And alone, into an empty folder.
+            new BackupService(runner, c, log.Write) { SourcePath = profile, BackupPath = tileOnly }.ExportFonts().Wait();
+            onlyFonts = DesignSettings.Load(tileOnly);
+        }
+        finally
+        {
+            using var perUser = Microsoft.Win32.Registry.CurrentUser.OpenSubKey(UserFonts.RegistryKeyPath, writable: true);
+            perUser?.DeleteValue(testFontName, throwOnMissingValue: false);
+        }
+        Check("design backed up: each part in its folder below Design, no Design.json",
+            DesignSettings.Load(backup) is not null && log.Has("[ERFOLG] Design-Einstellungen gesichert")
+            && DesignSettings.LoadPart(backup, DesignGroups.Colors)?.Values?.Count > 0 && !File.Exists(DesignSettings.FilePath(backup)), log.Text);
+        Check("fonts tile after the design: the fonts in Schriftarten, the design stays as it is",
+            afterDesign is { Fonts: null } && afterFonts?.Fonts?.Any(f => f.Name == testFontName) == true && afterFonts.Values.Count == afterDesign.Values.Count
+            && File.Exists(Path.Combine(tile, BackupFolders.Fonts, "DaSiTest.ttf")) && !Directory.Exists(DesignSettings.LegacyFontsFolder(tile)), log.Text);
+        Check("fonts tile alone: only the folder Schriftarten - the fonts tile enabled for restoring, design not",
+            onlyFonts is { Wallpaper: null, Values.Count: 0, Fonts.Count: > 0 } && AppCatalog.ForRestore(BackupItem.Fonts, tileOnly) is null
+            && AppCatalog.ForRestore(BackupItem.Design, tileOnly) is not null && !Directory.Exists(Path.Combine(tileOnly, DesignSettings.FolderName)), log.Text);
+        Check("own font backed up into Schriftarten",
+            DesignSettings.Load(backup)?.Fonts?.Any(f => f.Name == testFontName && f.File == "DaSiTest.ttf") == true
+            && File.Exists(Path.Combine(backup, BackupFolders.Fonts, "DaSiTest.ttf"))
+            && log.Has("selbst installierte Schriftart(en) gesichert") && log.Has("DaSi Testschrift"), log.Text);
+        // Only some parts chosen (the list of the UI): only they go into the backup.
+        // Into an older backup: its Design.json and the parts not chosen go - its fonts
+        // are another tile and move to their own folder.
+        var partial = Path.Combine(root, "echt", "NurFarben");
+        DesignSettings.Save(partial, new DesignBackup
+        {
+            Wallpaper = new WallpaperSetting { Kind = WallpaperSetting.KindImage, Image = "Strand.jpg" },
+            Values = new() { new DesignEntry { Group = DesignGroups.Pointer, Key = @"Control Panel\Cursors", Name = "CursorBaseSize", Kind = "DWord", Value = "48" } },
+            Fonts = new() { new FontEntry { Name = "Alt (TrueType)", File = "alt.ttf" } },
+        });
+        File.WriteAllText(Path.Combine(partial, DesignSettings.FolderName, "Strand.jpg"), "x");
+        Directory.CreateDirectory(DesignSettings.LegacyFontsFolder(partial));
+        File.WriteAllText(Path.Combine(DesignSettings.LegacyFontsFolder(partial), "alt.ttf"), "x");
+        DesignSettings.SavePart(partial, DesignGroups.Accent, new DesignPart { Values = new() { new DesignEntry { Group = DesignGroups.Accent, Name = "AccentColor" } } });
+        log.Clear();
+        new BackupService(runner, c, log.Write) { SourcePath = profile, BackupPath = partial, DesignChoice = new[] { DesignOption.Colors, DesignOption.Icons } }
+            .ExportDesign().Wait();
+        var onlyColors = DesignSettings.Load(partial);
+        Check("choice: only the colors in the backup - no wallpaper, no auto-hide, nothing of the older backup",
+            onlyColors is not null && onlyColors.Values.Count > 0 && onlyColors.Values.All(v => v.Group == DesignGroups.Colors)
+            && onlyColors.Wallpaper is null && onlyColors.TaskbarAutoHide is null
+            && Directory.GetFiles(Path.Combine(partial, DesignSettings.FolderName)).Length == 0
+            && !Directory.Exists(DesignSettings.PartFolder(partial, DesignGroups.Accent)) && !Directory.Exists(DesignSettings.PartFolder(partial, BackupFolders.Wallpaper))
+            && log.Has("[INFO] Ausgewählt: Farben. Nicht gesichert: Hintergrund, Akzentfarbe"), log.Text);
+        Check("the fonts of the older backup: moved to Schriftarten, not lost",
+            onlyColors?.Fonts?.Single().File == "alt.ttf" && File.Exists(Path.Combine(partial, BackupFolders.Fonts, "alt.ttf"))
+            && !Directory.Exists(DesignSettings.LegacyFontsFolder(partial)), log.Text);
+
+        // Hide the taskbar automatically: switch it and back.
+        var hideBefore = DesignRegistry.ReadAutoHide(Microsoft.Win32.Registry.CurrentUser);
+        var (hideStored, hideLive) = DesignRegistry.SetAutoHide(Microsoft.Win32.Registry.CurrentUser, !(hideBefore ?? false));
+        Console.WriteLine($"         auto-hide before: {hideBefore?.ToString() ?? "unknown"}, stored: {hideStored}, live: {hideLive}");
+        Check("auto-hide switched: in the registry (if there is the value) and on the running taskbar (if there is one)",
+            (hideBefore is null || (hideStored && DesignRegistry.ReadAutoHide(Microsoft.Win32.Registry.CurrentUser) == !hideBefore))
+            && hideLive == ExplorerRestart.TaskbarPresent());
+        DesignRegistry.SetAutoHide(Microsoft.Win32.Registry.CurrentUser, hideBefore ?? false);
+        Thread.Sleep(1000);
 
         var old = Path.Combine(root, "echt", "AlteSicherung");
         var imageOld = Path.Combine(old, "Hintergrundbild", "Urlaub.png");
@@ -510,14 +718,41 @@ internal static partial class Program
 
         // A backup with a solid color instead of an image.
         var colored = Path.Combine(root, "echt", "Volltonfarbe");
+        var hideNow = DesignRegistry.ReadAutoHide(Microsoft.Win32.Registry.CurrentUser);
         DesignSettings.Save(colored, new DesignBackup
         {
             Computer = "ALT", Created = DateTime.Now,
             Wallpaper = new WallpaperSetting { Kind = "Volltonfarbe", Color = "30 90 150" },
+            TaskbarAutoHide = hideNow ?? false,
+            Fonts = new() { new FontEntry { Name = "Verloren (TrueType)", File = "verloren.ttf" },
+                            new FontEntry { Name = "Algerian (TrueType)", File = "ALGER.TTF" } },
         });
+        // A font of Office in a backup of an earlier test version: not installed.
+        // An older backup (up to 1.3.5 Beta 3): the fonts in Design\Schriftarten.
+        Directory.CreateDirectory(DesignSettings.LegacyFontsFolder(colored));
+        File.Copy(testFont, Path.Combine(DesignSettings.LegacyFontsFolder(colored), "ALGER.TTF"), overwrite: true);
         log.Clear();
-        new BackupService(runner, c, log.Write) { SourcePath = profile, BackupPath = colored }.ImportDesign().Wait();
+        new BackupService(runner, c, log.Write) { SourcePath = profile, BackupPath = colored, FontTarget = TestFonts }.ImportDesign().Wait();
         Check("solid color from the backup set", log.Has("Volltonfarbe RGB 30, 90, 150") && Wallpaper.ReadColor(UserWallpaper.Read(Microsoft.Win32.Registry.CurrentUser).Color) == (30, 90, 150), log.Text);
+        Check("auto-hide as on the old computer: nothing to change, no message", hideNow is null || !log.Has("Taskleiste automatisch ausblenden"), log.Text);
+        Check("the design alone: no fonts - they are a tile of their own", !log.Has("Verloren") && !log.Has("Schriftart(en)"), log.Text);
+        // The fonts tile on restore: the fonts of the (older) backup, nothing else.
+        log.Clear();
+        new BackupService(runner, c, log.Write) { SourcePath = profile, BackupPath = colored, FontTarget = TestFonts }.ImportFonts().Wait();
+        Check("fonts tile on restore: only the fonts", log.Has("Verloren (fehlt in der Sicherung)") && !log.Has("Volltonfarbe RGB"), log.Text);
+        Check("font listed but missing from the backup: named", log.Has("[FEHLER] 1 Schriftart(en) nicht installiert: Verloren (fehlt in der Sicherung)"), log.Text);
+        Check("font of Office in the backup: not installed, said so",
+            log.Has("1 Schriftart(en) von Microsoft Office aus der Sicherung werden nicht installiert") && log.Has("Algerian")
+            && !File.Exists(Path.Combine(fontTarget, "ALGER.TTF")), log.Text);
+        // Only the taskbar chosen: the solid color stays where it is.
+        UserWallpaper.SetColor(Microsoft.Win32.Registry.CurrentUser, isOwnUser: true, (12, 34, 56), profile);
+        log.Clear();
+        new BackupService(runner, c, log.Write) { SourcePath = profile, BackupPath = colored, FontTarget = TestFonts, DesignChoice = new[] { DesignOption.Taskbar } }
+            .ImportDesign().Wait();
+        Check("choice on restore: only the taskbar - the wallpaper stays, nothing about it in the log",
+            log.Has("[INFO] Ausgewählt: Taskleiste. Nicht wiederhergestellt: Hintergrund") && !log.Has("Verloren")
+            && !log.Has("Volltonfarbe RGB") && !log.Has("enthält keinen Hintergrund") && !log.Has("enthält keine Design-Einstellungen")
+            && Wallpaper.ReadColor(UserWallpaper.Read(Microsoft.Win32.Registry.CurrentUser).Color) == (12, 34, 56), log.Text);
 
         // If the tool runs under another account: only register it, Windows shows it after sign-in.
         var foreign = UserWallpaper.SetColor(Microsoft.Win32.Registry.CurrentUser, isOwnUser: false, (40, 40, 40), profile);
@@ -551,6 +786,30 @@ internal static partial class Program
         log.Clear();
         d.ImportDesign().Wait();
         Check("own design restored: settings applied", log.Has("[ERFOLG] Design-Einstellungen übernommen"), log.Text);
+        log.Clear();
+        d.ImportFonts().Wait();
+        var installedFont = Path.Combine(fontTarget, "DaSiTest.ttf");
+        try
+        {
+            Check("own fonts restored: the font installed and loaded",
+                log.Has("Schriftart(en) für alle Benutzer installiert") && log.Has("DaSi Testschrift") && File.Exists(installedFont)
+                && Microsoft.Win32.Registry.CurrentUser.OpenSubKey(fontTestKey)?.GetValue(testFontName) as string == installedFont, log.Text);
+            using var again = TestFonts();
+            var source = Path.Combine(DesignSettings.FontFiles(backup), "DaSiTest.ttf");
+            Check("a font that is already there stays as it is",
+                UserFonts.Install(source, new FontEntry { Name = testFontName, File = "DaSiTest.ttf" }, again).Outcome == UserFonts.Outcome.Present);
+            var nowhere = new UserFonts.Target(Path.Combine(root, "echt", "gibt-es-nicht"), again.Key, Load: false);
+            var (failedOutcome, failedError) = UserFonts.Install(source, new FontEntry { Name = "Nirgends (TrueType)", File = "DaSiTest.ttf" }, nowhere);
+            Check("font cannot be copied: failed, with a reason, not listed",
+                failedOutcome == UserFonts.Outcome.Failed && !string.IsNullOrWhiteSpace(failedError) && again.Key.GetValue("Nirgends (TrueType)") is null, failedError);
+        }
+        finally
+        {
+            // Everything the restore loaded - also fonts the test computer itself has installed.
+            foreach (var f in Directory.GetFiles(fontTarget)) UserFonts.Unload(f);
+            UserFonts.Announce();
+            Microsoft.Win32.Registry.CurrentUser.DeleteSubKeyTree(@"Software\DaSiTest", throwOnMissingSubKey: false);
+        }
         try { File.Delete(imageNew); } catch { }
     }
 
@@ -566,9 +825,123 @@ internal static partial class Program
             SourcePath = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),
             BackupPath = Path.Combine(root, "echt", "Symbole"),
         };
+        // Without the profile the desktop's shortcuts go into the backup with the icons -
+        // not its folders and files: a shortcut to a letter in the profile, one to a
+        // program in the profile, an Internet shortcut, a note and a folder.
+        var realDesktop = BackupService.ProfileDesktop(d.SourcePath);
+        Directory.CreateDirectory(realDesktop);
+        var note = Path.Combine(realDesktop, "DaSi-Testnotiz.txt");
+        var folderOnDesktop = Path.Combine(realDesktop, "DaSiTest-Ordner");
+        var letterFolder = Path.Combine(d.SourcePath, "DaSiTest-Briefe");
+        var letter = Path.Combine(letterFolder, "Brief.txt");
+        var link = Path.Combine(realDesktop, "DaSi-Testbrief.lnk");
+        var programLink = Path.Combine(realDesktop, "DaSi-Testprogramm.lnk");
+        var webLink = Path.Combine(realDesktop, "DaSi-Testseite.url");
+        Directory.CreateDirectory(letterFolder);
+        Directory.CreateDirectory(folderOnDesktop);
+        File.WriteAllText(Path.Combine(folderOnDesktop, "gross.bin"), "viel");
+        File.WriteAllText(note, "Notiz");
+        File.WriteAllText(letter, "Brief");
+        File.WriteAllText(webLink, "[InternetShortcut]\r\nURL=https://example.test/\r\n");
+        Shortcut.Create(link, letter);
+        Shortcut.Create(programLink, Path.Combine(letterFolder, "Programm.exe"));
+        Console.WriteLine($"         desktop: {realDesktop}");
+        // Explorer shows new files on the desktop only after a moment - before that
+        // they are not among the icon positions read for the backup.
+        // Explorer on a test machine may not notice them by itself - "Refresh" as from
+        // the desktop's context menu.
+        static void RefreshDesktop()
+        {
+            var t = new Thread(() => { try { using var view = DesktopIcons.OpenDesktop(); view.Refresh(); } catch { /* no desktop */ } });
+            t.SetApartmentState(ApartmentState.STA);
+            t.Start();
+            t.Join();
+        }
+        var shown = false;
+        for (var wait = Stopwatch.StartNew(); !shown && wait.Elapsed < TimeSpan.FromSeconds(20); Thread.Sleep(500))
+        {
+            if (wait.ElapsedMilliseconds % 4000 < 500) RefreshDesktop();
+            try
+            {
+                var icons = DesktopIcons.Read(Environment.MachineName, Environment.UserName).Icons;
+                shown = new[] { "DaSi-Testnotiz", "DaSiTest-Ordner", "DaSi-Testbrief", "DaSi-Testprogramm", "DaSi-Testseite" }
+                    .All(n => icons.Any(i => i.Name.StartsWith(n, StringComparison.OrdinalIgnoreCase)));
+            }
+            catch { /* the desktop is not ready yet */ }
+        }
+        Console.WriteLine($"         test files shown on the desktop: {shown}");
+
         d.BackupDesktopIcons().Wait();
         Check("real icons: backed up or empty desktop reported",
             log.Has("Desktop-Symbolen gesichert") || log.Has("keine Symbole"), log.Text);
+        var savedDesktop = DesktopFiles.BackupFolder(d.BackupPath);
+        Check("without the profile: the shortcuts (.lnk, .url) backed up with the icons, with a warning",
+            log.Has("[WARNUNG] Das Windows-Benutzerprofil wird nicht gesichert") && log.Has("Verknüpfung(en) vom Desktop gesichert")
+            && File.Exists(Path.Combine(savedDesktop, "DaSi-Testbrief.lnk")) && File.Exists(Path.Combine(savedDesktop, "DaSi-Testprogramm.lnk"))
+            && File.Exists(Path.Combine(savedDesktop, "DaSi-Testseite.url")), log.Text);
+        Check("without the profile: no folders and files - only with the profile, and named",
+            !File.Exists(Path.Combine(savedDesktop, "DaSi-Testnotiz.txt")) && !Directory.Exists(Path.Combine(savedDesktop, "DaSiTest-Ordner"))
+            && log.Has("Ordner und Dateien auf dem Desktop werden nur mit dem Benutzerprofil gesichert")
+            && log.Has("sind nicht in dieser Sicherung") && log.Has("DaSi-Testnotiz.txt") && log.Has("DaSiTest-Ordner"), log.Text);
+        var affectedLine = log.Lines.FirstOrDefault(l => l.Contains("Voraussichtlich betroffen")) ?? "";
+        Check("without the profile: icons partly not working - the shortcut to data named, not the one to a program",
+            log.Has("funktionieren nach der Wiederherstellung aber teilweise nicht") && affectedLine.Contains("DaSi-Testbrief")
+            && !affectedLine.Contains("DaSi-Testprogramm"), log.Text);
+
+        // With the profile: no copy - and one from an earlier backup into the same folder goes.
+        var withProfile = new BackupService(new ProcessRunner(c), c, log.Write)
+        {
+            SourcePath = d.SourcePath, BackupPath = Path.Combine(root, "echt", "SymboleMitProfil"), BacksUpProfile = true,
+        };
+        Directory.CreateDirectory(DesktopFiles.BackupFolder(withProfile.BackupPath));
+        log.Clear();
+        withProfile.BackupDesktopIcons().Wait();
+        Check("with the profile: the desktop files are not copied, no warning",
+            !log.Has("wird nicht gesichert") && !log.Has("vom Desktop gesichert") && !Directory.Exists(DesktopFiles.BackupFolder(withProfile.BackupPath)), log.Text);
+
+        // The backup target on the desktop itself: it must not copy itself into itself.
+        var onDesktop = new BackupService(new ProcessRunner(c), c, log.Write)
+        {
+            SourcePath = d.SourcePath, BackupPath = Path.Combine(realDesktop, "DaSiTest-Sicherung"),
+        };
+        try
+        {
+            log.Clear();
+            onDesktop.BackupDesktopIcons().Wait();
+            var copied = DesktopFiles.BackupFolder(onDesktop.BackupPath);
+            Check("backup target on the desktop: the shortcuts, not the backup itself (not even named)",
+                File.Exists(Path.Combine(copied, "DaSi-Testbrief.lnk")) && !Directory.Exists(Path.Combine(copied, "DaSiTest-Sicherung"))
+                && !log.Has("DaSiTest-Sicherung,") && !log.Has("DaSiTest-Sicherung."), log.Text);
+        }
+        finally
+        {
+            try { Directory.Delete(onDesktop.BackupPath, recursive: true); } catch { /* the temp cleanup of the test computer */ }
+        }
+
+        // As if the backup came from another computer, "ALTER-PC": the backed-up shortcut
+        // refers to it for link tracking - and a shortcut from an earlier restore
+        // already on the desktop as well.
+        var oldLink = Path.Combine(realDesktop, "DaSi-Altverknuepfung.lnk");
+        var backedUpPath = Path.Combine(savedDesktop, "DaSi-Testbrief.lnk");
+        var backedUpLink = File.ReadAllBytes(backedUpPath);
+        var trackedHere = ShortcutFile.TrackedComputer(backedUpLink);
+        if (trackedHere is not null)
+        {
+            var at = backedUpLink.AsSpan().IndexOf(System.Text.Encoding.ASCII.GetBytes(trackedHere));
+            var renamed = (byte[])backedUpLink.Clone();
+            Array.Clear(renamed, at, 16);
+            System.Text.Encoding.ASCII.GetBytes("ALTER-PC").CopyTo(renamed, at);
+            File.WriteAllBytes(oldLink, renamed);
+            File.WriteAllBytes(backedUpPath, renamed);
+        }
+
+        // On the "new" computer the note and the shortcut are missing - and the letter it points to.
+        File.Delete(note);
+        File.Delete(link);
+        File.Delete(programLink);
+        File.Delete(webLink);
+        Directory.Delete(folderOnDesktop, recursive: true);
+        Directory.Delete(letterFolder, recursive: true);
         Check("real taskbar: backed up or nothing pinned", log.Has("Taskleiste gesichert") || log.Has("nichts angeheftet"), log.Text);
 
         // Alter the backup so that everything changes on the real desktop: another
@@ -583,6 +956,7 @@ internal static partial class Program
         layout.SnapToGrid = !layout.SnapToGrid;
         layout.AutoArrange = true;
         layout.Icons.Add(new DesktopIcon("::{F02C1A0D-BE21-4350-88B0-7367FC96EF3C}", "Netzwerk", 120, 20));
+        layout.Computer = "ALTER-PC";   // the computer of the backup
         DesktopIcons.Save(folder, layout);
 
         log.Clear();
@@ -591,6 +965,32 @@ internal static partial class Program
         Check("real desktop: grid switched as in the backup", log.Has("am Raster ausrichten"), log.Text);
         Check("real desktop: auto arrange on again", log.Has("so ist es jetzt auch hier"), log.Text);
         Check("real desktop: system icon 'Netzwerk' turned on", log.Has("Systemsymbole eingeschaltet") && log.Has("Netzwerk"), log.Text);
+        Check("shortcuts back on the desktop before the icons are placed",
+            File.Exists(link) && File.Exists(programLink) && File.Exists(webLink) && log.Has("Auf den Desktop gelegt") && log.Has("DaSi-Testbrief")
+            && log.Text.IndexOf("Auf den Desktop gelegt", StringComparison.Ordinal) < log.Text.IndexOf("an ihre gesicherte Stelle", StringComparison.Ordinal), log.Text);
+        // Only if Explorer showed them at backup time - otherwise they are not among the positions.
+        if (shown)
+            Check("folders and files of the old desktop: not restored, named as belonging to the profile",
+                !File.Exists(note) && !Directory.Exists(folderOnDesktop) && log.Has("sind Ordner oder Dateien vom alten Desktop")
+                && log.Has("DaSi-Testnotiz") && log.Has("DaSiTest-Ordner"), log.Text);
+        else
+            Console.WriteLine("         folders and files of the old desktop: Explorer did not show the test files - not checked here (SplitFoldersAndFiles is checked on its own)");
+        Check("shortcut to data whose target is missing here: a warning, named", log.Has("zeigen hier ins Leere") && log.Has("DaSi-Testbrief"), log.Text);
+        Console.WriteLine($"         computer in the backed-up shortcut: {trackedHere ?? "(none)"}");
+        if (trackedHere is not null)
+        {
+            Check("shortcut already on the desktop that refers to the old computer: reference removed, said so",
+                !ShortcutFile.RefersTo(File.ReadAllBytes(oldLink), "ALTER-PC") && log.Has("verwiesen noch auf den alten PC (ALTER-PC)")
+                && log.Has("DaSi-Altverknuepfung"), log.Text);
+            Check("restored shortcut: no reference to the old computer, target unchanged, said so",
+                !ShortcutFile.RefersTo(File.ReadAllBytes(link), "ALTER-PC") && string.Equals(Shortcut.Read(link)?.Target, letter, StringComparison.OrdinalIgnoreCase)
+                && log.Has("verweisen nicht mehr auf den alten PC (ALTER-PC)") && !log.Has("nennen den alten PC"),
+                $"{Shortcut.Read(link)?.Target} | {log.Text}");
+        }
+        var programLine = log.Lines.FirstOrDefault(l => l.Contains("auf Programme, die hier (noch) nicht installiert sind")) ?? "";
+        var dataLine = log.Lines.FirstOrDefault(l => l.Contains("zeigen hier ins Leere")) ?? "";
+        Check("shortcut to a program not installed yet: only a notice, not among the warnings",
+            programLine.TrimStart().StartsWith("[INFO]", StringComparison.Ordinal) && programLine.Contains("DaSi-Testprogramm") && !dataLine.Contains("DaSi-Testprogramm"), log.Text);
         if (log.Has("Taskleiste wiederhergestellt"))
         {
             Check("real taskbar: checked after the restart, everything kept", !log.Has("nicht übernommen") && !log.Has("übernimmt die gesicherten"), log.Text);
@@ -638,6 +1038,8 @@ internal static partial class Program
             BackupPath = Path.Combine(root, "echt", "SymboleOriginal"),
         };
         isRestore.RestoreDesktopIcons().Wait();
+        foreach (var f in new[] { note, link, programLink, webLink, oldLink })
+            try { File.Delete(f); } catch { /* the temp cleanup of the test computer */ }
     }
 
     /// <summary>

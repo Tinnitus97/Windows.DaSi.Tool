@@ -7,6 +7,318 @@ die Versionierung folgt [Semantic Versioning](https://semver.org/lang/de/).
 
 ---
 
+## [Unveröffentlicht]
+
+### Geändert
+
+- **Avalonia 12.2.2** (Beta 4: 12.2.1) für die Oberfläche und `Avalonia.Headless` in den
+  GUI-Prüfungen – der Pull Request von Dependabot (#25). Allein auf `main` war er rot wie
+  schon #24: Er hob nur die Projektdatei des Programms an, `Avalonia.Headless` blieb auf
+  dem alten Stand.
+
+---
+
+## [1.3.5-beta.4] - 2026-12-16
+
+Alles aus [1.3.5 Beta 3](https://github.com/Tinnitus97/Windows.DaSi.Tool/releases/tag/1.3.5-beta.3), dazu:
+
+### Geändert
+
+- **Jeder Teil von Design & Desktop in einem eigenen Ordner.** Bisher stand das ganze
+  Design in einer Datei (`Design\Design.json`), die Schriftarten lagen in
+  `Design\Schriftarten`, die angehefteten Programme und die gemeinsamen Desktops in
+  `Desktop-Symbole`. Jetzt hat jeder Teil seinen Ordner:
+  `Design\Hintergrund` (`Hintergrund.json`, bei einem Bild die Datei daneben),
+  `Design\Farben`, `Design\Akzentfarbe`, `Design\Mauszeiger`, `Design\Taskleiste`,
+  `Design\Start` und `Design\Ordneroptionen` (je eine Datei mit dem Namen des Ordners),
+  `Schriftarten` (`Schriftarten.json` und die Schriftdateien), `Desktop-Symbole-Alle`
+  (`Public`, `Default`) und `Angeheftete-Programme` (`Taskleiste.json` und die
+  Verknüpfungen). Die Einträge in den Dateien heißen wie bisher.
+
+- **Ältere Sicherungen bleiben lesbar.** Fehlt ein neuer Ordner, nimmt das Tool den Teil
+  aus dem alten Aufbau – `Design.json`, `Design\Schriftarten`,
+  `Desktop-Symbole\Taskleiste`, `Desktop-Symbole\Public` und `Default` und das noch
+  ältere `Hintergrundbild`. Wer in einen alten Sicherungsordner sichert, bekommt die
+  gesicherten Teile im neuen Aufbau; der alte verschwindet dabei, die Schriftarten einer
+  alten `Design.json` wandern nach `Schriftarten`. **Ältere Versionen des Tools (bis
+  1.3.5 Beta 3) finden Design, Schriftarten, angeheftete Programme und
+  Desktop-Symbole-Alle in einer neuen Sicherung nicht mehr** – zum Wiederherstellen
+  diese oder eine neuere Version nehmen.
+
+- *Design & Desktop* sichert und stellt keine Schriftarten mehr mit her – das macht nur
+  noch die Kachel *Schriftarten*.
+
+- Die Überschriften im Protokoll nennen die gewählten Teile, etwa
+  „Design (Hintergrund, Farben, Akzentfarbe …)“ und „Desktop (Desktop-Symbole-Alle,
+  Angeheftete Programme)“ – vorher eine feste, unvollständige Liste („Design (Hintergrund,
+  Farben, Mauszeiger, Taskleiste, Ordneroptionen)“, „Desktop-Symbole und Taskleiste“).
+
+### Behoben
+
+- Beim Wiederherstellen einer älteren Sicherung ohne Design-Einstellungen meldete das
+  Protokoll „nur der Hintergrund wird wiederhergestellt“, auch wenn der Hintergrund gar
+  nicht gewählt war. Jetzt nur noch, wenn er wirklich wiederhergestellt wird.
+
+---
+
+## [1.3.5-beta.3] - 2026-12-16
+
+Alles aus [1.3.5 Beta 2](https://github.com/Tinnitus97/Windows.DaSi.Tool/releases/tag/1.3.5-beta.2), dazu:
+
+### Hinzugefügt
+
+- **Schriftarten: eine eigene Kachel im Hauptfenster.** *Schriftarten sichern* bzw.
+  *Schriftarten wiederherstellen* steht neben *Design & Desktop* – vorher ein Punkt in der
+  Liste von *Design & Desktop*. Die Schriftarten liegen wie bisher in
+  `Design\Schriftarten` und stehen in `Design.json`: Läuft das Design mit, kommt die
+  Kachel danach und ergänzt dessen `Design.json`; allein legt sie eine `Design.json` nur
+  mit den Schriftarten an. Beim Wiederherstellen ist die Kachel nur frei, wenn die
+  Sicherung Schriftarten enthält, der Tooltip nennt, wie viele. Jede Version liest das
+  wie bisher. Eine Sicherung nur mit Schriftarten gibt *Design & Desktop* nicht frei –
+  darin ist kein Design.
+
+- **Desktop-Symbole auch aus den Ordnern Public und Default.** Neuer Punkt in der Liste von
+  *Design & Desktop*: **Desktop-Symbole-Alle** – wie
+  *Desktop-Symbole*, dazu die Verknüpfungen der gemeinsamen Desktops. *Public*
+  (`C:\Users\Public\Desktop`) zeigt Windows jedem Benutzer, Installationsprogramme legen
+  ihre Symbole meist dort ab; *Default* (`C:\Users\Default\Desktop`) ist die Vorlage für
+  neue Benutzerkonten. Gesichert werden nur die Verknüpfungen (`.lnk`, `.url`) nach
+  `Desktop-Symbole\Public` und `Desktop-Symbole\Default`, Ordner und Dateien dort nennt
+  das Protokoll. Gesucht wird neben dem gewählten Profil (`C:\Users\Anwender` →
+  `C:\Users\Public\Desktop`) – auch wenn das Profil auf einer anderen Platte liegt.
+  Beim Wiederherstellen kommen fehlende Verknüpfungen dorthin zurück, bevor die Symbole
+  an ihre Stelle gesetzt werden; vorhandene bleiben unangetastet, Verweise auf den alten
+  PC werden entfernt wie beim eigenen Desktop. Von den beiden Punkten *Desktop-Symbole*
+  und *Desktop-Symbole-Alle* lässt sich immer nur einer anhaken:
+  Wer den einen anhakt, nimmt den anderen heraus, „Alle“ nimmt den mit Public und
+  Default, und die Zählung („10 von 11 gewählt“) rechnet das Paar einmal. Beim Sichern
+  ist der neue Punkt nicht vorgewählt, beim Wiederherstellen statt *Desktop-Symbole*,
+  wenn die Sicherung die Ordner enthält. Ohne diesen Punkt ändert sich nichts – auch
+  nicht für Sicherungen älterer Versionen.
+
+### Geändert
+
+- **Liste von Design & Desktop neu geordnet: drei Gruppen mit je zwei Spalten.**
+  *Desktop und Taskleiste* (links Desktop-Symbole, Taskleiste – rechts
+  Desktop-Symbole-Alle, Desktop-Foto), *Theme* (Farben, Akzentfarbe – Hintergrund) und
+  *Einstellungen* (Start, Angeheftete Programme – Mauszeiger, Ordneroptionen). Jede Gruppe
+  hat einen Haken, der alle ihre Punkte an- oder abwählt; ist nur ein Teil gewählt, zeigt
+  er das an, ein Klick wählt dann die ganze Gruppe. Was zu einem Punkt gehört bzw. was die
+  Sicherung davon enthält, steht jetzt klein darunter: bei *Desktop-Symbole* „nur der
+  Desktop des Benutzers“, bei *Desktop-Symbole-Alle* „Benutzer, Öffentlich (Public) und
+  Default“.
+- **Design & Desktop ist so groß wie jede andere Kachel.** Bisher ging sie über beide
+  Spalten. Der Knopf daneben zeigt nur noch die Anzahl („9 …“), sonst bräche
+  „Design & Desktop wiederherstellen“ um; welche Punkte vorgemerkt sind, nennt der
+  Tooltip.
+
+---
+
+## [1.3.5-beta.2] - 2026-12-12
+
+Alles aus [1.3.5 Beta 1](https://github.com/Tinnitus97/Windows.DaSi.Tool/releases/tag/1.3.5-beta.1), dazu:
+
+### Hinzugefügt
+
+- **Design & Desktop: jeder Teil einzeln wählbar – wie bei „Ordner unter C:\“.** Die drei
+  Haken in der Kachel (*Design & Schriften*, *Desktop-Symbole + Taskleiste*,
+  *Desktop-Foto*) sind aufgelöst. Beim Anhaken von *Design & Desktop* erscheint eine
+  Liste mit elf Einzelpunkten: Hintergrund, Farben, Akzentfarbe, Mauszeiger, Taskleiste,
+  Start, Ordneroptionen, Schriftarten, Desktop-Symbole, Angeheftete Programme und
+  Desktop-Foto. Rechts neben jedem Punkt steht beim Sichern, was dazugehört, beim
+  Wiederherstellen, was die Sicherung davon enthält („dunkel“, „#0063B1“, „2
+  Schriftarten“, „nicht in der Sicherung“); der Tooltip erklärt den Punkt ausführlich.
+  „Übernehmen“ merkt die Auswahl nur vor, gestartet wird mit *Ausgewählte Aktionen
+  starten*. Der Knopf in der Kachel zeigt die Anzahl („10 Optionen …“) und ändert die
+  Auswahl, der Tooltip der Kachel nennt sie. Vorgewählt ist beim Sichern alles außer dem
+  Foto, beim Wiederherstellen, was die Sicherung enthält (das Foto nur ohne
+  Symbolpositionen und angeheftete Programme). Abbrechen ohne frühere Auswahl nimmt den
+  Haken wieder heraus; die Auswahl gilt nur für die Richtung und die Sicherung, für die
+  sie getroffen wurde.
+  - Was nicht gewählt ist, kommt nicht in die Sicherung und wird nicht wiederhergestellt.
+    Das Protokoll nennt zu Beginn der Aktion, was ausgelassen wird („Ausgewählt: Farben.
+    Nicht gesichert: Hintergrund, Akzentfarbe …“). Ein Ordner `Design\Schriftarten` aus
+    einer früheren Sicherung in denselben Ordner fällt weg, wenn die Schriftarten nicht
+    gewählt sind.
+  - *Desktop-Symbole* und *Angeheftete Programme* laufen jetzt auch getrennt: Nur die
+    angehefteten Programme wiederherzustellen lässt die Symbole in Ruhe, nur die Symbole
+    startet den Explorer nicht neu. Die Frage „Benutzerprofil wird nicht gesichert“ kommt
+    nur noch, wenn die Desktop-Symbole gewählt sind – die angehefteten Programme brauchen
+    das Profil nicht.
+  - Am Aufbau der Sicherung ändert sich nichts: Eine Sicherung mit nur einigen Teilen ist
+    eine gewöhnliche Sicherung, der die anderen fehlen – jede Version liest sie.
+
+### Geändert
+
+- **Avalonia 12.2.1** (Beta 1: 12.2.0) für die Oberfläche und `Avalonia.Headless` in den
+  GUI-Prüfungen – der Pull Request von Dependabot (#24), in den Beta-Zweig übernommen.
+  Allein auf `main` war er rot: Er hob nur die Projektdatei des Programms an. Die neue
+  Codeprüfung von Avalonia 12.2 (AVA2003) meldete dort eine Typumwandlung ohne Prüfung in
+  den GUI-Prüfungen, `Avalonia.Headless` blieb auf 12.1.6, und der Abdeckungsbericht
+  scheiterte am erzeugten Code von 12.2. Alle drei Korrekturen stecken schon in diesem
+  Zweig.
+
+### Intern
+
+- **Prüfungen für die Auswahl von Design & Desktop.** Die Dienste: Namen und Texte aller
+  elf Punkte in beiden Sprachen, was die Liste beim Sichern und aus einer Sicherung
+  anbietet, dass nur die Werte der gewählten Gruppen mitgehen (eine unbekannte Gruppe
+  einer neueren Version nur ohne Auswahl), die Zeile im Protokoll. Unter Windows am
+  echten Rechner: nur die Farben sichern, nur die Schriftarten wiederherstellen (der
+  Hintergrund bleibt), nur die angehefteten Programme. Die Oberfläche: das echte
+  Auswahlfenster mit Abbrechen, Keine, Alle, Ändern über den Knopf, Schließen mit dem X,
+  Englisch, Wiederherstellen mit gesperrten Punkten und eine andere Sicherung, die die
+  Auswahl verwirft. Die Quelltext-Prüfung auf deutsche gespeicherte Werte nimmt
+  übersetzte Texte (`tr(…)`) jetzt wie `Tr(…)` aus.
+
+---
+
+## [1.3.5-beta.1] - 2026-12-06
+
+### Hinzugefügt
+
+- **Design sichert jetzt auch Ordneroptionen, mehr von der Taskleiste und selbst
+  installierte Schriftarten.**
+  - *Ordneroptionen* des Explorers: Dateiendungen, versteckte und geschützte
+    Systemdateien, „Explorer öffnen mit“, Navigationsbereich, Kontrollkästchen,
+    Schnellzugriff (häufige Ordner, zuletzt verwendete Dateien), Statusleiste,
+    Vorschau, voller Pfad in der Titelleiste und weitere. Die Ansicht einzelner Ordner
+    gehört nicht dazu – sie hängt an diesem Rechner. Die Optionen gelten für neu
+    geöffnete Explorer-Fenster, vollständig nach dem nächsten Anmelden.
+  - *Taskleiste*: zusätzlich Copilot-Schaltfläche, Zähler und Blinken auf
+    Taskleisten-Symbolen, „Desktop anzeigen“ in der Ecke, Sekunden in der Uhr,
+    „Task beenden“ per Rechtsklick und alle Symbole im Infobereich zeigen. Dazu
+    *automatisch ausblenden*: Windows speichert das als ein Bit in einem Wert, der auch
+    Lage und Größe der Taskleiste auf dem alten Bildschirm enthält – übernommen wird
+    nur dieses Bit, auf der laufenden Taskleiste sofort.
+  - *Schriftarten*: die „nur für mich“ installierten und die für alle Benutzer, die
+    nicht von Windows stammen. Woran das Tool das erkennt: Die Dateien von Windows
+    (auch aus Sprachpaketen und optionalen Features) gehören TrustedInstaller, jede
+    später installierte Schriftart dem, der sie installiert hat – dem Benutzer oder
+    dem Setup eines Programms. Sie liegen in `Design\Schriftarten` und werden für alle
+    Benutzer installiert, sofort nutzbar. Eine schon vorhandene Schriftart bleibt
+    unangetastet, sie kann neuer sein als die gesicherte. Die Schriftarten von
+    **Microsoft Office** (Agency FB, Algerian, Bauhaus 93 … – auf einem Test-PC 200
+    Stück) sichert das Tool nicht: Sie kommen mit Office wieder, und Windows kann sie
+    sonst nicht von selbst installierten unterscheiden. Erkannt werden sie an Office'
+    Schriftfamilien samt Schnitt („Fett“, „Kursiv“, „Bold“ …); eine eigene Schrift mit
+    ähnlichem Namen wie „Garamond Premier Pro“ bleibt dabei.
+  - `Design.json` bekommt dafür zwei neue Einträge (`TaskleisteAutomatischAusblenden`,
+    `Schriftarten`); ältere Fassungen des Tools lesen die Datei weiterhin und lassen
+    die neuen Einträge aus.
+- **Desktop-Symbole ohne Benutzerprofil: die Verknüpfungen selbst kommen mit.** Der Punkt
+  merkte sich bisher nur, *wo* jedes Symbol liegt. Die Symbole selbst sind Dateien und
+  Verknüpfungen im Desktop-Ordner und kamen nur mit dem Benutzerprofil zurück – ohne
+  Profil gab es auf dem neuen Rechner nichts anzuordnen. Jetzt prüft das Tool, ob der
+  Desktop in diesem Lauf mitgesichert wird (Profil angehakt, Desktop nicht in einem
+  ausgelassenen Cloud-Ordner). Wenn nicht, steht das im Protokoll, und die Verknüpfungen
+  (`.lnk`, `.url`) werden nach `Desktop-Symbole\Desktop` gesichert. **Ordner und Dateien**
+  auf dem Desktop nicht – die sichert nur die Profilsicherung (ein Test-Desktop hatte
+  121 GB in 20.000 Dateien); das Protokoll nennt sie. Eine Warnung sagt, dass ein Teil
+  der Symbole nach der Wiederherstellung nicht funktionieren kann, weil die Daten aus dem
+  Benutzerprofil fehlen, und nennt die Verknüpfungen auf Daten im Profil – nicht die auf
+  Programme, auch nicht auf nur für den Benutzer installierte wie Discord oder Spotify.
+  Zeigt keine Verknüpfung auf Daten im Profil, ist das nur ein Hinweis, keine Warnung.
+  Beim Wiederherstellen kommen fehlende Verknüpfungen vor dem Anordnen auf den Desktop,
+  vorhandene bleiben unangetastet. Verknüpfungen auf noch nicht installierte Programme
+  nennt ein Hinweis, Verknüpfungen auf fehlende Daten eine Warnung; Ordner oder Dateien
+  vom alten Desktop, die nicht in der Sicherung sind, werden eigens genannt. Die
+  Verknüpfungen auf dem Desktop verweisen danach nicht mehr auf den alten PC. Fehlte ihr
+  Ziel (Programm noch nicht installiert), fragte Windows beim Doppelklick den alten PC im
+  Netzwerk und wollte Anmeldedaten („Netzwerkanmeldeinformationen eingeben …
+  TINNITUS-PC“). Eine echte Verknüpfung von Spotify zeigte den Grund: Neben dem lokalen
+  Pfad hatte Windows den Netzwerkpfad `\\TINNITUS-PC\Users` gespeichert, weil `C:\Users`
+  dort freigegeben war – daher nur Programme unter AppData (Spotify, Discord), nicht die
+  unter `C:\Program Files`. Das Tool entfernt den Verweis auf den alten PC (den PC der
+  Sicherung) – den Netzwerkpfad, wenn die Verknüpfung ihr Ziel auch anders kennt, und den
+  Eintrag für die Verknüpfungsverfolgung. Verweise auf andere Rechner wie ein NAS bleiben,
+  Windows braucht sie für Netzlaufwerke. Das gilt für die zurückgelegten Verknüpfungen
+  und für die, die schon auf dem Desktop liegen (frühere Wiederherstellung, mit dem
+  Benutzerprofil gekommen). Das Ziel bleibt, nach der Installation des Programms
+  funktioniert die Verknüpfung. Nennt eine Verknüpfung den alten PC danach noch
+  irgendwo, sagt das Protokoll, in welchem Teil der Datei – zur Fehlersuche. Schon beim
+  Start fragt ein Fenster
+  nach – wie beim Akkubetrieb: Was passiert, was danach nicht funktioniert, „Trotzdem
+  fortfahren?“. Mit „Nein“ startet nichts, und das Protokoll sagt, was zu tun ist.
+
+### Behoben
+
+- **WLAN-Export scheiterte bei einem Leerzeichen im Sicherungspfad.** Lag die Sicherung
+  etwa unter `E:\Neuer Ordner\…`, brach netsh mit „Die Syntax für den Dateinamen,
+  Verzeichnisnamen oder die Datenträgerbezeichnung ist falsch“ ab – obwohl der Pfad in
+  Anführungszeichen stand. Von Hand in einen Ordner ohne Leerzeichen klappte derselbe
+  Befehl. Jetzt exportiert netsh in einen eigenen Arbeitsordner ohne Leerzeichen unter
+  `C:\Windows\Temp`, das Tool kopiert die Profile danach in die Sicherung. Beim Import
+  ebenso: netsh liest eine Kopie mit schlichtem Namen statt der Datei im Sicherungspfad.
+  Der Arbeitsordner wird danach sofort gelöscht, denn die Profile enthalten die
+  WLAN-Schlüssel im Klartext.
+- **Englische Oberfläche: letzte deutsche Reste.** Zwei Warnungen (Ordner-Dialog lässt sich
+  nicht öffnen; eine Richtlinie gibt den Hintergrund vor) begannen auch auf Englisch mit
+  „[WARNUNG]“, und das Protokoll zeigte „Running action Backup-Laufwerk“. Jetzt „[WARNING]“
+  und englische Aktionsnamen (`Backup-DriveFolders`, `Restore-DriveFolders`).
+- **Protokoll in der eingestellten Sprache.** Die Zeile zu jeder Aktion zeigte den internen
+  Schlüssel („--- Führe Aktion Backup-User aus ---“), jetzt den Namen in der eingestellten
+  Sprache („--- Führe Aktion aus: Windows Benutzerprofil ---“ bzw. „--- Running action:
+  Windows user profile ---“). Die Gruppen der Design-Einstellungen erschienen auch im
+  englischen Protokoll deutsch („12 values: Farben, Akzentfarbe …“) – jetzt „colors,
+  accent color …“. In `Design.json` bleiben sie deutsch gespeichert, wie bisher.
+
+### Geändert
+
+- **Update-Prüfung kennt Vorabversionen.** Eine Beta trägt ihre Endung in der Nummer
+  (`1.3.5-beta.1`, in der Titelleiste *1.3.5 Beta 1*) und gilt als älter als die fertige
+  Version: Sobald 1.3.5 erscheint, bietet die Beta sie beim Start an. Vorher konnte der
+  Vergleich eine solche Nummer gar nicht lesen – eine Beta hätte nie ein Update bekommen.
+  Bereits eingesetzte Programme bekommen eine Beta nicht angeboten.
+- **Hauptfenster ohne Rollbalken, auch mit grüner Speicherzeile und Fortschritt:** Bei
+  1200x720 brauchte die linke Spalte einen Rollbalken, sobald die Speicherzeile erschien
+  (16 px zu hoch), und während eines Laufs noch mehr (67 px). Das Fenster bleibt gleich
+  groß. Stattdessen steht der Fortschritt während des Laufs an der Stelle des Start-Knopfs
+  (der dann ohnehin gesperrt ist), genauso hoch wie der Knopf. Abstände und Speicherzeile
+  sind etwas knapper. Eine GUI-Prüfung stellt das für Sichern und Wiederherstellen, auf
+  Deutsch und Englisch, mit langer Warnzeile und Fortschritt sicher.
+- **Genauere Namen in der Kachel „Design & Desktop“:** *Design & Schriften* (vorher
+  *Design*), *Desktop-Symbole + Taskleiste* (vorher *Symbole + Taskleiste*) und
+  *Desktop-Foto* (vorher *Screenshot*). Die drei Punkte stehen jetzt fest in zwei
+  Zeilen, bündig mit der rechten Spalte – wie *AppData* und *Cloud-Anbieter* beim
+  Benutzerprofil – und springen beim Wechsel zwischen Sichern und Wiederherstellen
+  nicht mehr.
+- **Avalonia 12.2.0** (vorher 12.1.6) für die Oberfläche, auch `Avalonia.Headless` in den
+  GUI-Prüfungen. Die neue Codeprüfung von Avalonia (AVA2003) fand dort eine Typumwandlung
+  ohne Prüfung – jetzt mit Prüfung. Die Abdeckungsmessung der GUI-Prüfungen lässt den aus
+  den `.axaml`-Dateien erzeugten Code aus: Avalonia 12.2 gibt einer Hilfsklasse darin einen
+  Namen mit Steuerzeichen, an dem der XML-Bericht von coverlet scheiterte.
+
+### Intern
+
+- **Vorabversionen veröffentlichen.** Ein Etikett wie `1.3.5-beta.1` (gleich `<Version>`
+  in der `.csproj`) erzeugt eine Veröffentlichung, die als *Vorabversion* markiert ist,
+  mit einem Hinweis im Text. `update.json` bleibt dabei unverändert – die eingesetzten
+  Programme bekommen die Beta nicht angeboten. Beschrieben in `docs/RELEASING.md`.
+  Über *Run workflow* (ohne Etikett) setzt der Workflow das Etikett jetzt an den
+  gebauten Commit – vorher immer an den Standardzweig, auch wenn ein anderer Zweig
+  gewählt war.
+- **Deutsche Namen im Quelltext nur noch, wo sie nötig sind.** Die Ordner- und Dateinamen
+  einer Sicherung (`Benutzerprofil`, `WLAN-Profile`, `Drucker`, `Hintergrundbild`, die
+  Protokolldateien …) bleiben deutsch – sonst ließen sich ältere Sicherungen nicht mehr
+  lesen. Sie stehen jetzt gesammelt in `Services/BackupFolders.cs` statt als lose Literale
+  in ViewModel und Diensten. Alles andere ist englisch; jeder angezeigte Text kommt über
+  `Tr(deutsch, englisch)` in beiden Sprachen. Zwei neue Prüfungen sichern das ab: Die
+  Sicherungsnamen tauchen außerhalb von `BackupFolders.cs` nicht mehr als Ordner- oder
+  Dateiname auf, und nach Deutsch → Englisch → Deutsch steht jede Beschriftung wieder
+  genau auf Deutsch da. Die Beschriftung „Log: an/aus“ wird jetzt immer in der aktuellen
+  Sprache berechnet statt mit einem deutschen Startwert. Ebenso als benannte Konstanten
+  mit englischem Namen: die gespeicherten Gruppen der Design-Werte (`DesignGroups`, mit
+  Übersetzung fürs Protokoll) und die Arten des Hintergrunds („Bild“, „Volltonfarbe“).
+- **Abwärtskompatibilität mit 1.3.0 geprüft und abgesichert.** Der Code von 1.3.0 liest
+  eine Sicherung dieser Version vollständig (Design, Desktop-Symbole, Profil, Erkennung
+  als Sicherung) und umgekehrt. Eine `Design.json`, wie 1.3.0 sie schreibt, liegt jetzt
+  als feste Vorlage in den Prüfungen; dazu prüfen sie, dass eine neue `Design.json` jeden
+  Schlüssel behält, den 1.3.0 liest, und dass sich kein Ordner- oder Dateiname der
+  Sicherung geändert hat.
+
+---
+
 ## [1.3.0] - 2026-11-29
 
 Diese Version wertet echte Protokolle eines Umzugs von Windows 10 auf Windows 11 aus:
@@ -950,6 +1262,10 @@ PowerShell/WPF-Skripts als native C#-Anwendung mit Avalonia.
 
 ---
 
+[1.3.5-beta.4]: https://github.com/Tinnitus97/Windows.DaSi.Tool/releases/tag/1.3.5-beta.4
+[1.3.5-beta.3]: https://github.com/Tinnitus97/Windows.DaSi.Tool/releases/tag/1.3.5-beta.3
+[1.3.5-beta.2]: https://github.com/Tinnitus97/Windows.DaSi.Tool/releases/tag/1.3.5-beta.2
+[1.3.5-beta.1]: https://github.com/Tinnitus97/Windows.DaSi.Tool/releases/tag/1.3.5-beta.1
 [1.3.0]: https://github.com/Tinnitus97/Windows.DaSi.Tool/releases/tag/1.3.0
 [1.2.8]: https://github.com/Tinnitus97/Windows.DaSi.Tool/releases/tag/1.2.8
 [1.2.7]: https://github.com/Tinnitus97/Windows.DaSi.Tool/releases/tag/1.2.7

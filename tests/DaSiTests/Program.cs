@@ -148,6 +148,19 @@ internal static partial class Program
         Check("an older version is no update", !UpdateService.IsProgramNewer("1.2.0", "1.1.0"));
         Check("four-part number is compared", UpdateService.IsProgramNewer("1.0.5.0", "1.0.5.1"));
         Check("an unreadable value is no update", !UpdateService.IsProgramNewer("1.0.5", "neu"));
+        Check("a beta is older than its final version", UpdateService.IsProgramNewer("1.3.5-beta.1", "1.3.5"));
+        Check("a final version is not replaced by its beta", !UpdateService.IsProgramNewer("1.3.5", "1.3.5-beta.1"));
+        Check("beta 2 follows beta 1, rc follows beta, beta follows alpha",
+            UpdateService.IsProgramNewer("1.3.5-beta.1", "1.3.5-beta.2") && UpdateService.IsProgramNewer("1.3.5-beta.2", "1.3.5-rc.1")
+            && UpdateService.IsProgramNewer("1.3.5-alpha.1", "1.3.5-beta.1"));
+        Check("a beta is newer than the version before", UpdateService.IsProgramNewer("1.3.0", "1.3.5-beta.1")
+            && !UpdateService.IsProgramNewer("1.3.5-beta.1", "1.3.0"));
+        Check("the same beta is no update", !UpdateService.IsProgramNewer("1.3.5-beta.1", "1.3.5-BETA1"));
+        Check("an unknown suffix or a giant round is no update", !UpdateService.IsProgramNewer("1.3.0", "1.3.5-nightly")
+            && !UpdateService.IsProgramNewer("1.3.0", "1.3.5-beta.99999999999") && !UpdateService.IsProgramNewer(null, "1.3.5"));
+        Check("readable: 1.3.5-beta.1 -> 1.3.5 Beta 1", UpdateService.Readable("1.3.5-beta.1") == "1.3.5 Beta 1"
+            && UpdateService.Readable("1.3.5-rc.2") == "1.3.5 RC 2" && UpdateService.Readable("2.0.0-alpha3") == "2.0.0 Alpha 3"
+            && UpdateService.Readable("1.3.0") == "1.3.0", UpdateService.Readable("1.3.5-beta.1"));
 
         Console.WriteLine("\n== Addresses ==");
         Check("default address points to the right repository",
@@ -1618,7 +1631,8 @@ internal static partial class Program
             };
             var designValues = DesignSettings.ReadAll((s, n) => fakeReg.TryGetValue(s + "|" + n, out var v) ? v : null);
             Check("read: exactly the existing values", designValues.Count == fakeReg.Count, designValues.Count.ToString());
-            Check("read: groups", DesignSettings.Groups(designValues) == "Farben, Akzentfarbe, Mauszeiger, Taskleiste", DesignSettings.Groups(designValues));
+            Check("read: groups", DesignSettings.Groups(designValues, De) == "Farben, Akzentfarbe, Mauszeiger, Taskleiste", DesignSettings.Groups(designValues, De));
+            Check("read: groups in English for the English log", DesignSettings.Groups(designValues, En) == "colors, accent color, mouse pointer, taskbar", DesignSettings.Groups(designValues, En));
             Check("read: a read error does not abort",
                 DesignSettings.ReadAll((s, n) => n == "AppsUseLightTheme" ? throw new UnauthorizedAccessException() : fakeReg.TryGetValue(s + "|" + n, out var v) ? v : null).Count == fakeReg.Count - 1);
             var designSummary = DesignSettings.Summary(designValues, De);
@@ -1697,6 +1711,683 @@ internal static partial class Program
             Check("restore: reason names wallpaper and design settings",
                 AppCatalog.ForRestore(BackupItem.Design, emptyD)?.De == "Die gewählte Sicherung enthält kein Design (weder Hintergrund noch Design-Einstellungen).",
                 AppCatalog.ForRestore(BackupItem.Design, emptyD)?.De);
+
+            // Folder options of Explorer and more of the taskbar.
+            const string exp = @"Software\Microsoft\Windows\CurrentVersion\Explorer";
+            Check("catalog: folder options (extensions, hidden files, open Explorer in, quick access, full path)",
+                InCatalog(adv, "HideFileExt") && InCatalog(adv, "Hidden") && InCatalog(adv, "ShowSuperHidden") && InCatalog(adv, "LaunchTo")
+                && InCatalog(exp, "ShowFrequent") && InCatalog(exp, "ShowRecent") && InCatalog(exp + @"\CabinetState", "FullPath")
+                && designCatalog.Where(k => k.Group == "Ordneroptionen").All(k => k.Key.StartsWith(exp, StringComparison.Ordinal)));
+            Check("catalog: not the views of single folders (Bags)", !designCatalog.Any(k => k.Key.Contains("Bags")));
+            Check("catalog: more of the taskbar (Copilot, seconds, end task, all tray icons)",
+                InCatalog(adv, "ShowCopilotButton") && InCatalog(adv, "ShowSecondsInSystemClock")
+                && InCatalog(adv + @"\TaskbarDeveloperSettings", "TaskbarEndTask") && InCatalog(exp, "EnableAutoTray"));
+            var withFolders = designValues.Concat(new[]
+            {
+                new DesignEntry { Group = "Ordneroptionen", Key = adv, Name = "HideFileExt", Kind = "DWord", Value = "0" },
+                new DesignEntry { Group = "Ordneroptionen", Key = adv, Name = "Hidden", Kind = "DWord", Value = "1" },
+            }).ToList();
+            var folderSummary = DesignSettings.Summary(withFolders, De);
+            Check("summary: file extensions and hidden files", folderSummary.EndsWith("Taskleiste links, Dateiendungen sichtbar, versteckte Dateien sichtbar"), folderSummary);
+            Check("summary: file extensions hidden (English)",
+                DesignSettings.Summary(new[] { new DesignEntry { Key = adv, Name = "HideFileExt", Kind = "DWord", Value = "1" } }, En) == "file extensions hidden");
+            Check("groups: folder options", DesignSettings.Groups(withFolders, De).EndsWith("Taskleiste, Ordneroptionen") && DesignSettings.Groups(withFolders, En).EndsWith("taskbar, folder options"), DesignSettings.Groups(withFolders, En));
+            Check("group names: stored German as in 1.3.0, an unknown one stays as it is",
+                DesignGroups.Colors == "Farben" && DesignGroups.Accent == "Akzentfarbe" && DesignGroups.Pointer == "Mauszeiger" && DesignGroups.Taskbar == "Taskleiste"
+                && DesignGroups.Start == "Start" && DesignGroups.FolderOptions == "Ordneroptionen" && DesignGroups.Label("Neu", En) == "Neu" && DesignGroups.Label(DesignGroups.Start, En) == "Start"
+                && WallpaperSetting.KindImage == "Bild" && WallpaperSetting.KindSolidColor == "Volltonfarbe");
+
+            // Hide the taskbar automatically: bit 0 of byte 8 in StuckRects3\Settings -
+            // the rest is position and size on the old screen and stays as it is here.
+            var stuck = new byte[48];
+            stuck[8] = 0x02; stuck[12] = 3; stuck[40] = 0x80;
+            Check("auto-hide: off", DesignSettings.AutoHideOf(stuck) == false);
+            var hiddenBar = DesignSettings.WithAutoHide(stuck, true)!;
+            Check("auto-hide: switching on changes only that bit",
+                DesignSettings.AutoHideOf(hiddenBar) == true && hiddenBar[8] == 0x03 && stuck[8] == 0x02
+                && hiddenBar.Where((_, i) => i != 8).SequenceEqual(stuck.Where((_, i) => i != 8)));
+            Check("auto-hide: switching off again", DesignSettings.WithAutoHide(hiddenBar, false)!.SequenceEqual(stuck));
+            Check("auto-hide: value too short or missing - unknown",
+                DesignSettings.AutoHideOf(new byte[8]) is null && DesignSettings.AutoHideOf(null) is null && DesignSettings.WithAutoHide(new byte[3], true) is null);
+
+            // The new entries of Design.json - written only when there.
+            var withFonts = Path.Combine(root, "design", "schriften");
+            DesignSettings.Save(withFonts, new DesignBackup
+            {
+                Values = designValues, TaskbarAutoHide = true,
+                Fonts = new() { new FontEntry { Name = "Roboto Regular (TrueType)", File = "Roboto-Regular.ttf" } },
+            });
+            var withFontsJson = File.ReadAllText(Path.Combine(withFonts, "Design", "Design.json"));
+            Check("Design.json: auto-hide and fonts read again",
+                DesignSettings.Load(withFonts) is { TaskbarAutoHide: true, Fonts: [{ Name: "Roboto Regular (TrueType)", File: "Roboto-Regular.ttf" }] }
+                && withFontsJson.Contains("\"TaskleisteAutomatischAusblenden\": true") && withFontsJson.Contains("\"Datei\": \"Roboto-Regular.ttf\""), withFontsJson);
+            Check("Design.json: without them no new entries - as written by older versions",
+                designRestored.TaskbarAutoHide is null && designRestored.Fonts is null
+                && !File.ReadAllText(Path.Combine(designFolder, "Design", "Design.json")).Contains("Ausblenden"));
+            var fontsOnly = Path.Combine(root, "design", "nur-schriften");
+            DesignSettings.Save(fontsOnly, new DesignBackup { Fonts = new() { new FontEntry { Name = "A (TrueType)", File = "a.ttf" } } });
+            Check("fonts alone are a design backup", DesignSettings.Exists(fontsOnly));
+        }
+
+        Console.WriteLine("\n== Every part of the design in a folder of its own ==");
+        {
+            var adv = @"Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced";
+            var pers = @"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize";
+            DesignEntry Value(string group, string key, string name, string value) => new() { Group = group, Key = key, Name = name, Kind = "DWord", Value = value };
+            DesignPart Part(params DesignEntry[] values) => new() { Computer = "NEU-PC", Created = new DateTime(2026, 12, 16), Values = values.ToList() };
+
+            // The layout since 1.3.5 Beta 4.
+            var parts = Path.Combine(root, "teile", "neu");
+            DesignSettings.SavePart(parts, DesignGroups.Taskbar, new DesignPart { Values = new() { Value(DesignGroups.Taskbar, adv, "TaskbarAl", "0") }, TaskbarAutoHide = true });
+            DesignSettings.SavePart(parts, DesignGroups.Colors, Part(Value(DesignGroups.Colors, pers, "AppsUseLightTheme", "0")));
+            var wallpaperPart = DesignSettings.PartFolder(parts, BackupFolders.Wallpaper);
+            Directory.CreateDirectory(wallpaperPart);
+            Wallpaper.Save(wallpaperPart, new WallpaperSetting { Kind = WallpaperSetting.KindImage, Image = "Berge.jpg", ImagePath = @"C:\Users\A\Pictures\Berge.jpg" });
+            DesignSettings.SaveFonts(parts, new DesignPart { Fonts = new() { new FontEntry { Name = "A (TrueType)", File = "a.ttf" } } });
+            string Rel(params string[] p) => Path.Combine(p);
+            var files = Directory.EnumerateFiles(parts, "*", SearchOption.AllDirectories).Select(f => Path.GetRelativePath(parts, f)).OrderBy(f => f, StringComparer.Ordinal).ToList();
+            Check("each part in its folder: Design\\Farben, Design\\Hintergrund, Design\\Taskleiste - the fonts in Schriftarten, no Design.json",
+                files.SequenceEqual(new[] { Rel("Design", "Farben", "Farben.json"), Rel("Design", "Hintergrund", "Hintergrund.json"),
+                                            Rel("Design", "Taskleiste", "Taskleiste.json"), Rel("Schriftarten", "Schriftarten.json") }),
+                string.Join(", ", files));
+            var colorsJson = File.ReadAllText(Path.Combine(DesignSettings.PartFolder(parts, DesignGroups.Colors), "Farben.json"));
+            var taskbarJson = File.ReadAllText(Path.Combine(DesignSettings.PartFolder(parts, DesignGroups.Taskbar), "Taskleiste.json"));
+            Check("a part file holds only what belongs to it - with the names of Design.json",
+                colorsJson.Contains("\"Version\": 3") && colorsJson.Contains("\"Rechner\": \"NEU-PC\"") && colorsJson.Contains("\"Gruppe\": \"Farben\"")
+                && !colorsJson.Contains("Schriftarten") && !colorsJson.Contains("Ausblenden") && !colorsJson.Contains("Hintergrund")
+                && taskbarJson.Contains("\"TaskleisteAutomatischAusblenden\": true"), colorsJson);
+            var put = DesignSettings.Load(parts);
+            Check("read as one design: values in the order of the list, auto-hide, the image relative to Design, the fonts",
+                put is { Computer: "NEU-PC", TaskbarAutoHide: true, Fonts: [{ File: "a.ttf" }] }
+                && put.Values.Select(v => v.Name).SequenceEqual(new[] { "AppsUseLightTheme", "TaskbarAl" })
+                && put.Wallpaper?.Image == Path.Combine("Hintergrund", "Berge.jpg")
+                && DesignSettings.LoadPart(parts, DesignGroups.Colors)?.Values?.Count == 1 && DesignSettings.LoadPart(parts, DesignGroups.Pointer) is null);
+            Check("the font files lie in Schriftarten - design and fonts each available",
+                DesignSettings.FontFiles(parts) == Path.Combine(parts, "Schriftarten") && DesignSettings.HoldsDesign(parts) && DesignSettings.HoldsFonts(parts)
+                && AppCatalog.ForRestore(BackupItem.Design, parts) is null && AppCatalog.ForRestore(BackupItem.Fonts, parts) is null);
+            Check("restore list: what the parts hold",
+                DesignOptions.InBackup(parts, De).Where(e => e.Available).Select(e => e.Option)
+                    .SequenceEqual(new[] { DesignOption.Wallpaper, DesignOption.Colors, DesignOption.Taskbar })
+                && DesignOptions.Held(DesignOption.Wallpaper, put, false, De) == "Bild Berge.jpg");
+            DesignSettings.RemovePart(parts, DesignGroups.Colors);
+            Check("a part removed: its folder gone, the others stay",
+                !Directory.Exists(DesignSettings.PartFolder(parts, DesignGroups.Colors)) && DesignSettings.Load(parts)?.Values.Single().Name == "TaskbarAl");
+            Directory.CreateDirectory(DesignSettings.PartFolder(parts, DesignGroups.Start));
+            File.WriteAllText(Path.Combine(DesignSettings.PartFolder(parts, DesignGroups.Start), "Start.json"), "{ kaputt");
+            Check("a broken part file: not read, the rest is", DesignSettings.LoadPart(parts, DesignGroups.Start) is null && DesignSettings.Load(parts)?.Values.Count == 1);
+            var onlyEmptyFonts = Path.Combine(root, "teile", "keine-schriften");
+            DesignSettings.SaveFonts(onlyEmptyFonts, new DesignPart { Fonts = new() });
+            Check("fonts backed up, but there were none: no design, no fonts", DesignSettings.Load(onlyEmptyFonts) is null && !DesignSettings.HoldsFonts(onlyEmptyFonts));
+
+            // Mixed: an older backup (Design.json) with a part backed up anew by this version.
+            var mixed = Path.Combine(root, "teile", "gemischt");
+            DesignSettings.Save(mixed, new DesignBackup
+            {
+                Computer = "ALT-PC", Created = new DateTime(2026, 12, 1),
+                Wallpaper = new WallpaperSetting { Kind = WallpaperSetting.KindImage, Image = "Strand.jpg" },
+                Values = new() { Value(DesignGroups.Colors, pers, "AppsUseLightTheme", "1"), Value(DesignGroups.Pointer, @"Control Panel\Cursors", "CursorBaseSize", "48"),
+                                 Value("Neu", adv, "Unbekannt", "1") },
+                TaskbarAutoHide = false,
+                Fonts = new() { new FontEntry { Name = "Alt (TrueType)", File = "alt.ttf" } },
+            });
+            DesignSettings.SavePart(mixed, DesignGroups.Colors, Part(Value(DesignGroups.Colors, pers, "AppsUseLightTheme", "0")));
+            var mixedRead = DesignSettings.Load(mixed);
+            Check("mixed: a part of its own counts, the rest comes from Design.json - also a group of a newer version",
+                mixedRead is { Computer: "NEU-PC", TaskbarAutoHide: false, Fonts: [{ File: "alt.ttf" }] }
+                && string.Join(", ", mixedRead.Values.Select(v => v.Group + "=" + v.Value)) == "Farben=0, Mauszeiger=48, Neu=1"
+                && mixedRead.Wallpaper?.Image == "Strand.jpg" && DesignSettings.FontFiles(mixed) == Path.Combine(mixed, "Design", "Schriftarten"),
+                mixedRead is null ? "null" : string.Join(", ", mixedRead.Values.Select(v => v.Group + "=" + v.Value)));
+
+            // Backing up anew into an older backup: Design.json and the files next to it go,
+            // its fonts move to their own folder - parts of their own stay as they are.
+            Directory.CreateDirectory(DesignSettings.LegacyFontsFolder(mixed));
+            File.WriteAllText(Path.Combine(DesignSettings.LegacyFontsFolder(mixed), "alt.ttf"), "font");
+            File.WriteAllText(Path.Combine(mixed, "Design", "Strand.jpg"), "image");
+            File.WriteAllText(Path.Combine(mixed, "Design", "Design-Einstellungen.json"), "{}");
+            DesignSettings.RemoveSingleFile(mixed);
+            var cleared = DesignSettings.Load(mixed);
+            Check("older backup cleared: no Design.json and no file next to it, the fonts moved to Schriftarten, the own part stays",
+                Directory.GetFiles(Path.Combine(mixed, "Design")).Length == 0 && !Directory.Exists(DesignSettings.LegacyFontsFolder(mixed))
+                && File.ReadAllText(Path.Combine(mixed, "Schriftarten", "alt.ttf")) == "font" && DesignSettings.FontFiles(mixed) == Path.Combine(mixed, "Schriftarten")
+                && cleared is { Wallpaper: null, TaskbarAutoHide: null, Fonts: [{ File: "alt.ttf" }] } && cleared.Values.Single().Value == "0");
+            // Fonts of their own already there: those of Design.json do not come back.
+            var fontsTwice = Path.Combine(root, "teile", "schriften-doppelt");
+            DesignSettings.Save(fontsTwice, new DesignBackup { Fonts = new() { new FontEntry { Name = "Alt (TrueType)", File = "alt.ttf" } } });
+            Directory.CreateDirectory(DesignSettings.LegacyFontsFolder(fontsTwice));
+            File.WriteAllText(Path.Combine(DesignSettings.LegacyFontsFolder(fontsTwice), "alt.ttf"), "font");
+            DesignSettings.SaveFonts(fontsTwice, new DesignPart { Fonts = new() { new FontEntry { Name = "Neu (TrueType)", File = "neu.ttf" } } });
+            Check("fonts in mixedRead places: the own folder counts", DesignSettings.Load(fontsTwice)?.Fonts?.Single().File == "neu.ttf");
+            DesignSettings.RemoveSingleFile(fontsTwice);
+            Check("and the old ones go when backing up anew",
+                !Directory.Exists(DesignSettings.LegacyFontsFolder(fontsTwice)) && !File.Exists(DesignSettings.FilePath(fontsTwice))
+                && DesignSettings.Load(fontsTwice)?.Fonts?.Single().File == "neu.ttf");
+            // The fonts cannot move (a file "Schriftarten" is in the way): a Design.json of only the fonts stays.
+            var blocked = Path.Combine(root, "teile", "versperrt");
+            DesignSettings.Save(blocked, new DesignBackup
+            {
+                Values = new() { Value(DesignGroups.Colors, pers, "AppsUseLightTheme", "1") },
+                Fonts = new() { new FontEntry { Name = "Alt (TrueType)", File = "alt.ttf" } },
+            });
+            Directory.CreateDirectory(DesignSettings.LegacyFontsFolder(blocked));
+            File.WriteAllText(Path.Combine(DesignSettings.LegacyFontsFolder(blocked), "alt.ttf"), "font");
+            File.WriteAllText(Path.Combine(blocked, "Schriftarten"), "im Weg");
+            DesignSettings.RemoveSingleFile(blocked);
+            var kept = DesignSettings.Load(blocked);
+            Check("fonts cannot move: they stay in Design\\Schriftarten, listed in a Design.json of only them - the design goes",
+                kept is { Values.Count: 0, Wallpaper: null, Fonts: [{ File: "alt.ttf" }] } && DesignSettings.FontFiles(blocked) == DesignSettings.LegacyFontsFolder(blocked)
+                && File.Exists(Path.Combine(DesignSettings.LegacyFontsFolder(blocked), "alt.ttf")));
+            DesignSettings.RemoveSingleFile(Path.Combine(root, "teile", "gibt-es-nicht"));
+            Check("nothing there: nothing to clear, nothing read", DesignSettings.Load(Path.Combine(root, "teile", "gibt-es-nicht")) is null);
+        }
+
+        Console.WriteLine("\n== Design & Desktop: each part on its own ==");
+        {
+            var all = Enum.GetValues<DesignOption>();
+            Check("eleven parts in the list: seven of the design, four of the desktop - the fonts are a tile of their own",
+                all.Length == 12 && DesignOptions.All.Count == 7 && !DesignOptions.All.Contains(DesignOption.Fonts) && DesignOptions.IsDesign(DesignOption.Fonts)
+                && DesignOptions.All.All(DesignOptions.IsDesign) && !DesignOptions.IsDesign(DesignOption.Icons) && !DesignOptions.IsDesign(DesignOption.SharedIcons)
+                && !DesignOptions.IsDesign(DesignOption.Pins) && !DesignOptions.IsDesign(DesignOption.Screenshot));
+            var shown = DesignOptions.Groups.SelectMany(g => g.Options).ToList();
+            string Column(IEnumerable<DesignOption> os) => string.Join(", ", os.Select(o => DesignOptions.Label(o, De)));
+            Check("three groups, each with a left and a right column - every part of the list exactly once",
+                shown.Count == 11 && shown.Distinct().Count() == 11 && !shown.Contains(DesignOption.Fonts)
+                && string.Join(" | ", DesignOptions.Groups.Select(g => $"{DesignOptions.GroupTitle(g, De)}: {Column(g.Left)} / {Column(g.Right)}"))
+                   == "Desktop und Taskleiste: Desktop-Symbole, Taskleiste / Desktop-Symbole-Alle, Desktop-Foto | Theme: Farben, Akzentfarbe / Hintergrund"
+                      + " | Einstellungen: Start, Angeheftete Programme / Mauszeiger, Ordneroptionen"
+                && DesignOptions.GroupTitle(DesignOptions.Groups[0], En) == "Desktop and taskbar" && DesignOptions.GroupTitle(DesignOptions.Groups[2], En) == "Settings",
+                string.Join(" | ", DesignOptions.Groups.Select(g => $"{DesignOptions.GroupTitle(g, De)}: {Column(g.Left)} / {Column(g.Right)}")));
+            Check("every part has a name, a short and a long text - in both languages",
+                all.All(o => DesignOptions.Label(o, De).Length > 0 && DesignOptions.Label(o, En).Length > 0 && DesignOptions.Label(o, De) != DesignOptions.Label(o, En) | o == DesignOption.Start
+                             && DesignOptions.Contents(o, De).Length > 0 && DesignOptions.Contents(o, De) != DesignOptions.Contents(o, En)
+                             && DesignOptions.Tip(o, De).Length > 20 && DesignOptions.Tip(o, De) != DesignOptions.Tip(o, En)));
+            Check("names of the parts",
+                string.Join(", ", all.Select(o => DesignOptions.Label(o, De)))
+                == "Hintergrund, Farben, Akzentfarbe, Mauszeiger, Taskleiste, Start, Ordneroptionen, Schriftarten, Desktop-Symbole, "
+                   + "Desktop-Symbole-Alle, Angeheftete Programme, Desktop-Foto",
+                string.Join(", ", all.Select(o => DesignOptions.Label(o, De))));
+            Check("a group of registry values for each design part but wallpaper and fonts",
+                DesignOptions.GroupOf(DesignOption.Colors) == DesignGroups.Colors && DesignOptions.GroupOf(DesignOption.Accent) == DesignGroups.Accent
+                && DesignOptions.GroupOf(DesignOption.Pointer) == DesignGroups.Pointer && DesignOptions.GroupOf(DesignOption.Taskbar) == DesignGroups.Taskbar
+                && DesignOptions.GroupOf(DesignOption.Start) == DesignGroups.Start && DesignOptions.GroupOf(DesignOption.FolderOptions) == DesignGroups.FolderOptions
+                && DesignOptions.GroupOf(DesignOption.Wallpaper) is null && DesignOptions.GroupOf(DesignOption.Fonts) is null && DesignOptions.GroupOf(DesignOption.Icons) is null);
+
+            var forBackup = DesignOptions.ForBackup(De).Concat(DesignOptions.DesktopEntries(false, false, false, false, false, De)).ToList();
+            Check("backup: all eleven available, with what belongs to them", forBackup.Count == 11 && forBackup.All(e => e.Available)
+                && forBackup[0].Detail == "Bild oder Volltonfarbe" && forBackup.First(e => e.Option == DesignOption.Pins).Detail == "Taskleiste, mit Reihenfolge"
+                && forBackup.First(e => e.Option == DesignOption.Icons).Detail == "nur der Desktop des Benutzers"
+                && forBackup.First(e => e.Option == DesignOption.SharedIcons).Detail == "Benutzer, Öffentlich (Public) und Default", string.Join(" | ", forBackup.Select(e => e.Detail)));
+
+            // Restore: what the backup holds.
+            var held = Path.Combine(root, "auswahl", "sicherung");
+            var adv = @"Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced";
+            DesignSettings.Save(held, new DesignBackup
+            {
+                Wallpaper = new WallpaperSetting { Kind = WallpaperSetting.KindSolidColor, Color = "0 99 177" },
+                Values = new()
+                {
+                    new DesignEntry { Group = DesignGroups.Accent, Key = @"Software\Microsoft\Windows\DWM", Name = "AccentColor", Kind = "DWord", Value = "4289815296" },
+                    new DesignEntry { Group = DesignGroups.Start, Key = adv, Name = "Start_Layout", Kind = "DWord", Value = "1" },
+                    new DesignEntry { Group = DesignGroups.FolderOptions, Key = adv, Name = "HideFileExt", Kind = "DWord", Value = "0" },
+                    new DesignEntry { Group = DesignGroups.FolderOptions, Key = adv, Name = "ShowStatusBar", Kind = "DWord", Value = "1" },
+                },
+                TaskbarAutoHide = true,
+                Fonts = new() { new FontEntry { Name = "A (TrueType)", File = "a.ttf" }, new FontEntry { Name = "B (TrueType)", File = "b.ttf" } },
+            });
+            var inBackup = DesignOptions.InBackup(held, De);
+            string Detail(DesignOption o) => inBackup.First(e => e.Option == o).Detail;
+            Check("restore: what the backup holds, without repeating the name",
+                Detail(DesignOption.Wallpaper) == "Volltonfarbe #0063B1" && Detail(DesignOption.Accent) == "#0063B1" && Detail(DesignOption.Start) == "1 Wert"
+                && Detail(DesignOption.FolderOptions) == "Dateiendungen sichtbar" && Detail(DesignOption.Taskbar) == "automatisch ausblenden"
+                && !inBackup.Any(e => e.Option == DesignOption.Fonts)
+                && DesignOptions.Held(DesignOption.Fonts, DesignSettings.Load(held), false, De) == "2 Schriftarten", string.Join(" | ", inBackup.Select(e => e.Detail)));
+            Check("restore: what is missing is not available and says so",
+                !inBackup.First(e => e.Option == DesignOption.Colors).Available && Detail(DesignOption.Pointer) == "nicht in der Sicherung"
+                && inBackup.Count(e => e.Available) == 5);
+            Check("design and fonts in the backup each on their own",
+                DesignSettings.HoldsDesign(held) && DesignSettings.HoldsFonts(held) && AppCatalog.ForRestore(BackupItem.Fonts, held) is null);
+            var onlyFonts = Path.Combine(root, "auswahl", "nur-schriften");
+            DesignSettings.Save(onlyFonts, new DesignBackup { Fonts = new() { new FontEntry { Name = "A (TrueType)", File = "a.ttf" } } });
+            Check("a backup of only fonts: the fonts tile enabled, design not (no design in it)",
+                AppCatalog.ForRestore(BackupItem.Fonts, onlyFonts) is null && AppCatalog.ForRestore(BackupItem.Design, onlyFonts)?.De.Contains("kein Design") == true
+                && !DesignSettings.HoldsDesign(onlyFonts) && AppCatalog.ForRestore(BackupItem.Fonts, held + "-gibt-es-nicht") is null
+                && AppCatalog.ForBackup(BackupItem.Fonts, null) is null);
+            var noAutoHide = new DesignBackup { TaskbarAutoHide = false, Fonts = new() { new FontEntry { Name = "A", File = "a" } },
+                                                Wallpaper = new WallpaperSetting { Kind = WallpaperSetting.KindImage, Image = "Berge.jpg", ImagePath = @"C:\Users\A\Pictures\Berge.jpg" },
+                                                Values = new() { new DesignEntry { Group = DesignGroups.Start, Key = adv, Name = "Start_Layout", Kind = "DWord", Value = "1" },
+                                                                 new DesignEntry { Group = DesignGroups.Start, Key = adv, Name = "Start_TrackDocs", Kind = "DWord", Value = "1" } } };
+            Check("restore: details in English, an image by its name, a taskbar that is always visible",
+                DesignOptions.Held(DesignOption.Taskbar, noAutoHide, false, En) == "always visible" && DesignOptions.Held(DesignOption.Fonts, noAutoHide, false, De) == "1 Schriftart"
+                && DesignOptions.Held(DesignOption.Wallpaper, noAutoHide, false, En) == "image Berge.jpg" && DesignOptions.Held(DesignOption.Start, noAutoHide, false, En) == "2 values"
+                && DesignOptions.Held(DesignOption.Wallpaper, null, true, De) == "Bild (ältere Sicherung)" && DesignOptions.Held(DesignOption.Wallpaper, null, false, De) is null
+                && DesignOptions.Held(DesignOption.Wallpaper, new DesignBackup { Wallpaper = new WallpaperSetting { Kind = WallpaperSetting.KindSolidColor, Color = "kaputt" } }, false, De) == "Bild"
+                && DesignOptions.Held(DesignOption.Wallpaper, new DesignBackup { Wallpaper = new WallpaperSetting() }, false, En) == "image");
+            var desktopRestore = DesignOptions.DesktopEntries(true, true, true, false, true, En);
+            Check("restore: the desktop parts as far as in the backup", desktopRestore.Select(e => (e.Option, e.Available, e.Detail)).SequenceEqual(new[]
+                { (DesignOption.Icons, true, "icon positions"), (DesignOption.SharedIcons, true, "icon positions, Public, Default"),
+                  (DesignOption.Pins, false, "not in the backup"), (DesignOption.Screenshot, true, "open the picture") }),
+                string.Join(" | ", desktopRestore.Select(e => e.Detail)));
+            Check("desktop icons on their own or with Public and Default: only one of the two",
+                DesignOptions.ExclusiveWith(DesignOption.Icons) == DesignOption.SharedIcons && DesignOptions.ExclusiveWith(DesignOption.SharedIcons) == DesignOption.Icons
+                && DesignOptions.ExclusiveWith(DesignOption.Pins) is null
+                && DesignOptions.OneOfIcons(new[] { DesignOption.Icons, DesignOption.Colors, DesignOption.SharedIcons, DesignOption.Colors })
+                       .SequenceEqual(new[] { DesignOption.Colors, DesignOption.SharedIcons })
+                && DesignOptions.OneOfIcons(new[] { DesignOption.Icons, DesignOption.Pins }).SequenceEqual(new[] { DesignOption.Icons, DesignOption.Pins }));
+            Check("restore: shared desktops without icon positions", DesignOptions.DesktopEntries(true, false, true, false, false, De)[1].Detail == "Public, Default");
+            Check("desktop icons: on their own or with Public and Default - the shared ones only when chosen",
+                DesignOptions.TakesIcons(null) && DesignOptions.TakesIcons(new[] { DesignOption.SharedIcons }) && !DesignOptions.TakesIcons(new[] { DesignOption.Pins })
+                && !DesignOptions.TakesShared(null) && !DesignOptions.TakesShared(new[] { DesignOption.Icons }) && DesignOptions.TakesShared(new[] { DesignOption.SharedIcons }));
+            var someProfile = Path.Combine(root, "Users", "Anwender");
+            Check("shared desktops next to the profile, named for the log",
+                DesktopFiles.SharedDesktop(someProfile, DesktopFiles.PublicFolderName) == Path.Combine(root, "Users", "Public", "Desktop")
+                && DesktopFiles.SharedDesktop(someProfile + Path.DirectorySeparatorChar, DesktopFiles.DefaultFolderName) == Path.Combine(root, "Users", "Default", "Desktop")
+                && DesktopFiles.SharedBackupFolder(root, "Public") == Path.Combine(root, "Desktop-Symbole-Alle", "Public")
+                && DesktopFiles.LegacySharedBackupFolder(root, "Default") == Path.Combine(root, "Desktop-Symbole", "Default")
+                && DesktopFiles.SharedLabel(DesktopFiles.PublicFolderName, En) == "for all users (Public)"
+                && DesktopFiles.SharedLabel(DesktopFiles.DefaultFolderName, De) == "für neue Benutzerkonten (Default)");
+
+            // Only the chosen ones.
+            var values = new List<DesignEntry>
+            {
+                new() { Group = DesignGroups.Colors, Name = "a" }, new() { Group = DesignGroups.Taskbar, Name = "b" }, new() { Group = "Neu", Name = "c" },
+            };
+            var colors = new[] { DesignOption.Colors, DesignOption.Icons };
+            Check("no choice: everything, also a group of a newer version", DesignOptions.Keep(values, null).Count == 3
+                && DesignOptions.Takes(null, DesignOption.Fonts) && DesignOptions.TakesValues(null));
+            Check("a choice: only its groups - an unknown one does not slip past it",
+                DesignOptions.Keep(values, colors).Select(v => v.Name).SequenceEqual(new[] { "a" }) && DesignOptions.Takes(colors, DesignOption.Colors)
+                && !DesignOptions.Takes(colors, DesignOption.Fonts) && DesignOptions.TakesValues(colors)
+                && !DesignOptions.TakesValues(new[] { DesignOption.Wallpaper, DesignOption.Fonts, DesignOption.Pins }));
+            Check("names in the order of the list", DesignOptions.Names(new[] { DesignOption.Screenshot, DesignOption.Colors, DesignOption.Wallpaper, DesignOption.Colors }, De)
+                == "Hintergrund, Farben, Desktop-Foto");
+            Check("log line: what is left out of the design - the desktop parts do not count",
+                DesignOptions.ChoiceLine(colors, DesignOptions.All, false, De)!.StartsWith("[INFO] Ausgewählt: Farben. Nicht gesichert: Hintergrund, Akzentfarbe")
+                && DesignOptions.ChoiceLine(colors, new[] { DesignOption.Colors, DesignOption.Fonts, DesignOption.Icons }, true, En) == "[INFO] Selected: Colors. Not restored: Fonts."
+                && DesignOptions.ChoiceLine(null, DesignOptions.All, false, De) is null
+                && DesignOptions.ChoiceLine(colors, new[] { DesignOption.Colors, DesignOption.Pins }, true, De) is null,
+                DesignOptions.ChoiceLine(colors, DesignOptions.All, false, De));
+            Check("availability: icon positions, shortcuts and pinned programs on their own",
+                !AppCatalog.HasIconPositions(held) && !AppCatalog.HasPinnedPrograms(held) && !AppCatalog.HasDesktopIcons(held));
+            Directory.CreateDirectory(DesktopFiles.BackupFolder(held));
+            Check("availability: the shortcuts alone count as desktop icons", AppCatalog.HasIconPositions(held) && AppCatalog.HasDesktopIcons(held) && !AppCatalog.HasPinnedPrograms(held));
+        }
+
+        Console.WriteLine("\n== Fonts the user installed ==");
+        {
+            var winFonts = Path.Combine(root, "Windows", "Fonts");
+            var ownFont = Path.Combine(root, "Users", "Anwender", "AppData", "Local", "Microsoft", "Windows", "Fonts", "Roboto-Regular.ttf");
+            Check("font file: a bare name lies in the fonts folder, a full path stays",
+                UserFonts.FilePath("arial.ttf", winFonts) == Path.Combine(winFonts, "arial.ttf") && UserFonts.FilePath(ownFont, winFonts) == ownFont);
+            var fontList = new List<UserFonts.Font>
+            {
+                new("Arial (TrueType)", Path.Combine(winFonts, "arial.ttf"), false),          // brought by Windows
+                new("Firmenschrift (TrueType)", Path.Combine(winFonts, "Firma.ttf"), false),  // installed for all users
+                new("Roboto (TrueType)", Path.Combine(winFonts, "Roboto-Regular.ttf"), false),// same file name as the own one
+                new("Roboto Regular (TrueType)", ownFont, true),                               // only for me
+                new("Verwaist (TrueType)", Path.Combine(winFonts, "weg.ttf"), false),         // file deleted
+            };
+            var chosenFonts = UserFonts.Select(fontList, p => p.EndsWith("arial.ttf"), p => !p.EndsWith("weg.ttf"));
+            Check("fonts: own ones, not those of Windows, each file once (the user's wins), only existing files",
+                chosenFonts.Select(f => f.Name).SequenceEqual(new[] { "Firmenschrift (TrueType)", "Roboto Regular (TrueType)" }),
+                string.Join(", ", chosenFonts.Select(f => f.Name)));
+            Check("fonts: those only for the user always count as own",
+                UserFonts.Select(new[] { new UserFonts.Font("X (TrueType)", ownFont, true) }, _ => true, _ => true).Count == 1);
+            Check("font name for the log",
+                UserFonts.DisplayName("Roboto Regular (TrueType)") == "Roboto Regular" && UserFonts.DisplayName("Segoe UI Variable (OpenType)") == "Segoe UI Variable"
+                && UserFonts.DisplayName("Courier 10,12,15") == "Courier 10,12,15" && UserFonts.DisplayName("(TrueType)") == "(TrueType)");
+            Check("Office's fonts: family plus style words, in German and English",
+                UserFonts.IsOfficeFont("Agency FB (TrueType)") && UserFonts.IsOfficeFont("Agency FB Fett (TrueType)")
+                && UserFonts.IsOfficeFont("Arial Narrow Fett Kursiv (TrueType)") && UserFonts.IsOfficeFont("Berlin Sans FB Demi Fett (TrueType)")
+                && UserFonts.IsOfficeFont("Bodoni MT Poster Compressed (TrueType)") && UserFonts.IsOfficeFont("Century Gothic Bold Italic (TrueType)")
+                && UserFonts.IsOfficeFont("Lucida Sans Demibold Roman (TrueType)") && UserFonts.IsOfficeFont("Modern No. 20 (TrueType)"));
+            Check("not Office's: fonts of the user's own, even with an Office family at the start",
+                !UserFonts.IsOfficeFont("Roboto Regular (TrueType)") && !UserFonts.IsOfficeFont("Garamond Premier Pro (OpenType)")
+                && !UserFonts.IsOfficeFont("Century Expanded LT Std (OpenType)") && !UserFonts.IsOfficeFont("Arial (TrueType)")
+                && !UserFonts.IsOfficeFont("Lucida Sans Unicode (TrueType)") && !UserFonts.IsOfficeFont("Wingdings (TrueType)"));
+            Check("font names for the log: at most n, then how many more",
+                UserFonts.Names(new[] { "A", "B", "C" }, 2, De) == "A, B und 1 weitere" && UserFonts.Names(new[] { "A", "B", "C" }, 2, En) == "A, B and 1 more"
+                && UserFonts.Names(new[] { "A" }, 2, De) == "A");
+        }
+
+        Console.WriteLine("\n== Desktop files without the user profile ==");
+        {
+            var dfProfile = Path.Combine(root, "desktopdateien", "Users", "Anwender");
+            var desktop = Path.Combine(dfProfile, "Desktop");
+            var oneDrive = Path.Combine(dfProfile, "OneDrive");
+            var oneDriveDesktop = Path.Combine(oneDrive, "Desktop");
+            var none = Array.Empty<string>();
+            Check("desktop files: the profile is backed up - they are in it",
+                DesktopFiles.Check(desktop, dfProfile, true, new[] { oneDrive }, none, false) == DesktopFiles.Coverage.InBackup);
+            Check("desktop files: the profile is not backed up - copy them",
+                DesktopFiles.Check(desktop, dfProfile, false, new[] { oneDrive }, none, false) == DesktopFiles.Coverage.ProfileNotBackedUp);
+            Check("desktop files: already in the backup folder (profile backed up there earlier)",
+                DesktopFiles.Check(desktop, dfProfile, false, none, none, true) == DesktopFiles.Coverage.InBackup);
+            Check("desktop files: desktop in OneDrive, cloud folders left out - copy them",
+                DesktopFiles.Check(oneDriveDesktop, dfProfile, true, new[] { oneDrive }, none, false) == DesktopFiles.Coverage.OutsideBackedUpPart);
+            Check("desktop files: desktop in OneDrive, cloud folders backed up (with or without the profile) - in it",
+                DesktopFiles.Check(oneDriveDesktop, dfProfile, true, none, new[] { oneDrive }, false) == DesktopFiles.Coverage.InBackup
+                && DesktopFiles.Check(oneDriveDesktop, dfProfile, false, none, new[] { oneDrive }, false) == DesktopFiles.Coverage.InBackup);
+            Check("desktop files: desktop outside the profile - copy them",
+                DesktopFiles.Check(Path.Combine(root, "desktopdateien", "D", "Desktop"), dfProfile, true, none, none, false) == DesktopFiles.Coverage.OutsideBackedUpPart);
+
+            Check("desktop folder: %USERPROFILE% is the selected profile (any case)",
+                DesktopFiles.Resolve(@"%USERPROFILE%\Desktop", dfProfile) == dfProfile + @"\Desktop"
+                && DesktopFiles.Resolve(@"%userprofile%\OneDrive\Desktop", dfProfile) == dfProfile + @"\OneDrive\Desktop");
+            var dollar = Path.Combine(root, "desktopdateien", "Users", "Admin$1");
+            Check("desktop folder: a $ in the profile name stays", DesktopFiles.Resolve(@"%USERPROFILE%\Desktop", dollar) == dollar + @"\Desktop");
+            var elsewhere = Path.Combine(root, "desktopdateien", "D", "Desktop");
+            Check("desktop folder: a full path stays", DesktopFiles.Resolve(elsewhere, dfProfile) == elsewhere);
+            Check("desktop folder: nothing registered, unknown variable or relative - the usual place",
+                DesktopFiles.Resolve(null, dfProfile) == desktop && DesktopFiles.Resolve(" ", dfProfile) == desktop
+                && DesktopFiles.Resolve(@"%OneDrive%\Desktop", dfProfile) == desktop && DesktopFiles.Resolve("Desktop", dfProfile) == desktop);
+
+            Directory.CreateDirectory(Path.Combine(desktop, "Ordner"));
+            File.WriteAllText(Path.Combine(desktop, "notiz.txt"), "x");
+            File.WriteAllText(Path.Combine(desktop, "desktop.ini"), "x");
+            var desktopEntries = DesktopFiles.Entries(desktop);
+            Check("desktop entries: files and folders, without desktop.ini", desktopEntries.SequenceEqual(new[] { "notiz.txt", "Ordner" }), string.Join(", ", desktopEntries));
+            Check("desktop entries: no folder - none", DesktopFiles.Entries(Path.Combine(root, "desktopdateien", "fehlt")).Count == 0);
+            Check("desktop name for the log: without .lnk and .url",
+                DesktopFiles.DisplayName("Rechnung.pdf.lnk") == "Rechnung.pdf" && DesktopFiles.DisplayName("Mini Metro.url") == "Mini Metro"
+                && DesktopFiles.DisplayName("Notiz.txt") == "Notiz.txt");
+            Check("desktop files in the backup: Desktop-Symbole\\Desktop",
+                DesktopFiles.BackupFolder(Path.Combine(root, "B")) == Path.Combine(root, "B", "Desktop-Symbole", "Desktop"));
+
+            Check("shortcuts: .lnk and Internet shortcuts .url, any case - nothing else",
+                DesktopFiles.IsShortcut("Firefox.lnk") && DesktopFiles.IsShortcut("Mini Metro.URL") && !DesktopFiles.IsShortcut("Rechnung.pdf")
+                && !DesktopFiles.IsShortcut("lnk"));
+            File.WriteAllText(Path.Combine(desktop, "Firefox.lnk"), "x");
+            File.WriteAllText(Path.Combine(desktop, "Spiel.url"), "x");
+            Directory.CreateDirectory(Path.Combine(desktop, "Ordner.lnk"));   // a folder with such a name is no shortcut
+            var (onlyShortcuts, foldersAndFiles) = DesktopFiles.Content(desktop);
+            Check("desktop content: the shortcuts apart from folders and files",
+                onlyShortcuts.SequenceEqual(new[] { "Firefox.lnk", "Spiel.url" }) && foldersAndFiles.SequenceEqual(new[] { "notiz.txt", "Ordner", "Ordner.lnk" }),
+                string.Join(", ", onlyShortcuts) + " | " + string.Join(", ", foldersAndFiles));
+            Check("program or data: by the target's kind",
+                DesktopFiles.IsProgram(@"C:\Users\A\AppData\Local\Discord\Update.exe") && DesktopFiles.IsProgram("x.CMD") && !DesktopFiles.IsProgram("Rechnung.pdf")
+                && !DesktopFiles.IsProgram("Ordner"));
+            var (missingData, missingOthers) = DesktopFiles.SplitFoldersAndFiles(new[]
+            {
+                new DesktopIcon("Rechnung.pdf", "Rechnung", 1, 1), new DesktopIcon("Fotos", "Fotos", 1, 1),
+                new DesktopIcon("Firefox.lnk", "Firefox", 1, 1), new DesktopIcon("Spiel.url", "Spiel", 1, 1),
+                new DesktopIcon("::{645FF040-5081-101B-9F08-00AA002F954E}", "Papierkorb", 1, 1),
+            });
+            Check("missing icons: folders and files apart from shortcuts and system icons",
+                missingData.Select(i => i.Name).SequenceEqual(new[] { "Rechnung.pdf", "Fotos" }) && missingOthers.Count == 3);
+
+            var shortcuts = new List<(string Name, string Target)>
+            {
+                ("Rechnung.pdf.lnk", Path.Combine(dfProfile, "Documents", "Rechnung.pdf")),             // in the profile
+                ("Discord.lnk", Path.Combine(dfProfile, "AppData", "Local", "Discord", "Update.exe")),   // a program installed for the user
+                ("Firefox.lnk", Path.Combine(root, "desktopdateien", "Programme", "firefox.exe")),   // a program
+                ("Ordner.lnk", Path.Combine(desktop, "Ordner")),                                     // on the desktop itself
+                ("Dieser PC.lnk", ""),                                                               // a shell object
+            };
+            Check("shortcuts to data in the profile (not on the desktop itself, not programs - also not those in the profile)",
+                DesktopFiles.PointingIntoProfile(shortcuts, dfProfile, desktop).SequenceEqual(new[] { "Rechnung.pdf" }),
+                string.Join(", ", DesktopFiles.PointingIntoProfile(shortcuts, dfProfile, desktop)));
+            var brokenLinks = DesktopFiles.Broken(shortcuts, t => t.EndsWith("Ordner"));
+            Check("shortcuts whose target is missing here (a shell object never counts)",
+                brokenLinks.SequenceEqual(new[] { "Rechnung.pdf", "Discord", "Firefox" }), string.Join(", ", brokenLinks));
+        }
+
+        Console.WriteLine("\n== Shortcut file: no reference to the old computer ==");
+        {
+            // A shortcut as Windows writes it ([MS-SHLLINK]): header, optional ID list and
+            // LinkInfo (the original place, with the network path if the folder was
+            // shared), the strings, then the ExtraData blocks - among them the one with
+            // the computer for link tracking. Built like the real Spotify shortcut of a
+            // test PC, whose C:\Users was shared as \\TINNITUS-PC\Users.
+            static byte[] Lnk(uint flags, byte[] middle, params byte[][] blocks)
+            {
+                var b = new List<byte>();
+                b.AddRange(BitConverter.GetBytes(0x4C));
+                b.AddRange(new Guid("00021401-0000-0000-C000-000000000046").ToByteArray());
+                b.AddRange(BitConverter.GetBytes(flags));
+                b.AddRange(new byte[0x4C - 0x18]);
+                b.AddRange(middle);
+                foreach (var block in blocks) b.AddRange(block);
+                return b.ToArray();
+            }
+            static byte[] Block(uint signature, int size, string? computer = null)
+            {
+                var block = new byte[size];
+                BitConverter.GetBytes(size).CopyTo(block, 0);
+                BitConverter.GetBytes(signature).CopyTo(block, 4);
+                if (computer is not null) System.Text.Encoding.ASCII.GetBytes(computer).CopyTo(block, 16);
+                for (int i = 32; i < size; i++) block[i] = (byte)i;   // the IDs of the tracked file
+                return block;
+            }
+            static byte[] LinkInfo(string? netName)
+            {
+                var volume = new List<byte>();
+                volume.AddRange(BitConverter.GetBytes(0x11)); volume.AddRange(BitConverter.GetBytes(3));
+                volume.AddRange(BitConverter.GetBytes(0x1234)); volume.AddRange(BitConverter.GetBytes(0x10)); volume.Add(0);
+                var local = System.Text.Encoding.ASCII.GetBytes(@"C:\Users\" + "\0");
+                var network = new List<byte>();
+                if (netName is not null)
+                {
+                    var n = System.Text.Encoding.ASCII.GetBytes(netName + "\0");
+                    network.AddRange(BitConverter.GetBytes(0x14 + n.Length)); network.AddRange(BitConverter.GetBytes(2));
+                    network.AddRange(BitConverter.GetBytes(0x14)); network.AddRange(BitConverter.GetBytes(0)); network.AddRange(BitConverter.GetBytes(0x20000));
+                    network.AddRange(n);
+                }
+                var suffix = System.Text.Encoding.ASCII.GetBytes(@"Anwender\AppData\Roaming\Spotify\Spotify.exe" + "\0");
+                int volumeAt = 0x1C, localAt = volumeAt + volume.Count, networkAt = localAt + local.Length, suffixAt = networkAt + network.Count;
+                var li = new List<byte>();
+                li.AddRange(BitConverter.GetBytes(suffixAt + suffix.Length)); li.AddRange(BitConverter.GetBytes(0x1C));
+                li.AddRange(BitConverter.GetBytes(netName is null ? 1 : 3)); li.AddRange(BitConverter.GetBytes(volumeAt));
+                li.AddRange(BitConverter.GetBytes(localAt)); li.AddRange(BitConverter.GetBytes(netName is null ? 0 : networkAt));
+                li.AddRange(BitConverter.GetBytes(suffixAt));
+                li.AddRange(volume); li.AddRange(local); li.AddRange(network); li.AddRange(suffix);
+                return li.ToArray();
+            }
+            var idList = new List<byte>(BitConverter.GetBytes((ushort)4)); idList.AddRange(new byte[] { 1, 2, 3, 4 });
+            var name = new List<byte>(BitConverter.GetBytes((ushort)3));
+            name.AddRange(System.Text.Encoding.Unicode.GetBytes("abc"));
+            var shared = LinkInfo(@"\\TINNITUS-PC\Users");
+            var tracker = Block(0xA0000003, 0x60, "TINNITUS-PC");
+            var knownFolder = Block(0xA000000B, 0x1C);
+            var terminal = new byte[4];
+            // ID list | LinkInfo | name | Unicode
+            var lnk = Lnk(0x87, idList.Concat(shared).Concat(name).ToArray(), tracker, knownFolder, terminal);
+
+            Check("shortcut: the old computer named for link tracking and in the network path of the original place",
+                ShortcutFile.TrackedComputer(lnk) == "TINNITUS-PC" && ShortcutFile.LinkInfoComputer(lnk) == "TINNITUS-PC"
+                && ShortcutFile.RefersTo(lnk, "tinnitus-pc") && ShortcutFile.PlacesNaming(lnk, "TINNITUS-PC").SequenceEqual(new[] { "LinkInfo", "TrackerDataBlock" }),
+                string.Join(", ", ShortcutFile.PlacesNaming(lnk, "TINNITUS-PC")));
+            var clean = ShortcutFile.ForNewComputer(lnk, "TINNITUS-PC")!;
+            Check("for the new computer: both references gone, LinkInfo ignored, everything else as it was",
+                clean.Length == lnk.Length - shared.Length - 0x60
+                && BitConverter.ToUInt32(clean, 0x14) == ((0x87u & ~0x2u) | ShortcutFile.ForceNoLinkInfo | ShortcutFile.ForceNoLinkTrack)
+                && !ShortcutFile.RefersTo(clean, "TINNITUS-PC") && ShortcutFile.PlacesNaming(clean, "TINNITUS-PC").Count == 0
+                && clean.AsSpan(0x18, 0x4C - 0x18 + idList.Count).SequenceEqual(lnk.AsSpan(0x18, 0x4C - 0x18 + idList.Count))
+                && clean.AsSpan(0x4C + idList.Count, name.Count).SequenceEqual(name.ToArray())
+                && clean.AsSpan(0x4C + idList.Count + name.Count, 0x1C).SequenceEqual(knownFolder) && clean.AsSpan(clean.Length - 4).SequenceEqual(terminal));
+            Check("for the new computer twice: the same", ShortcutFile.ForNewComputer(clean, "TINNITUS-PC")!.SequenceEqual(clean));
+            Check("a shortcut not referring to the old computer stays exactly as it is", ShortcutFile.ForNewComputer(lnk, "NAS")!.SequenceEqual(lnk));
+            var nas = Lnk(0x87, idList.Concat(LinkInfo(@"\\NAS\Daten")).Concat(name).ToArray(), Block(0xA0000003, 0x60, "NAS"), terminal);
+            Check("shortcut to a NAS: its network path stays - Windows needs it for the network drive",
+                ShortcutFile.LinkInfoComputer(nas) == "NAS" && ShortcutFile.ForNewComputer(nas, "TINNITUS-PC")!.SequenceEqual(nas));
+            // Without an ID list LinkInfo may be all a shortcut knows of its target - it stays.
+            var onlyLinkInfo = Lnk(0x86, shared.Concat(name).ToArray(), tracker, terminal);
+            var onlyLinkInfoClean = ShortcutFile.ForNewComputer(onlyLinkInfo, "TINNITUS-PC")!;
+            Check("without an ID list: LinkInfo stays, only the tracking reference goes",
+                ShortcutFile.LinkInfoComputer(onlyLinkInfoClean) == "TINNITUS-PC" && ShortcutFile.TrackedComputer(onlyLinkInfoClean) is null
+                && (BitConverter.ToUInt32(onlyLinkInfoClean, 0x14) & ShortcutFile.ForceNoLinkInfo) == 0);
+            // Only link tracking, no LinkInfo; and no terminal block at the end.
+            var plain = Lnk(0x84, name.ToArray(), knownFolder, tracker);
+            var plainClean = ShortcutFile.ForNewComputer(plain, "TINNITUS-PC")!;
+            Check("only link tracking, without terminal block: switched off, the block gone",
+                plainClean.Length == plain.Length - 0x60 && BitConverter.ToUInt32(plainClean, 0x14) == (0x84u | ShortcutFile.ForceNoLinkTrack)
+                && !ShortcutFile.RefersTo(plainClean, "TINNITUS-PC"));
+
+            // Where the old computer is still named - for finding the cause in the log.
+            const string unc = @"\\TINNITUS-PC\daten\x";
+            var uncPath = new List<byte>(BitConverter.GetBytes((ushort)unc.Length));
+            uncPath.AddRange(System.Text.Encoding.Unicode.GetBytes(unc));
+            var store = Block(0xA0000009, 0x40);
+            System.Text.Encoding.Unicode.GetBytes("tinnitus-pc").CopyTo(store, 13);   // Unicode at an odd place
+            var named = Lnk(0x8C, name.Concat(uncPath).ToArray(), store, tracker, terminal);   // name + relative path
+            Check("old computer named: in which parts of the file (any case, also Unicode)",
+                ShortcutFile.PlacesNaming(named, "TINNITUS-PC").SequenceEqual(new[] { "StringData", "PropertyStoreDataBlock", "TrackerDataBlock" }),
+                string.Join(", ", ShortcutFile.PlacesNaming(named, "TINNITUS-PC")));
+            Check("old computer named: nothing without a name or for a damaged file, the ID list is a part as well",
+                ShortcutFile.PlacesNaming(lnk, " ").Count == 0 && ShortcutFile.PlacesNaming(new byte[10], "TINNITUS-PC").Count == 0
+                && ShortcutFile.PlacesNaming(Lnk(0x81, idList.ToArray(), terminal), "x").Count == 0);
+
+            // A whole folder: only shortcuts referring to the old computer are cleaned, their date stays.
+            var lnkFolder = Path.Combine(root, "verknuepfungen-alt");
+            Directory.CreateDirectory(lnkFolder);
+            File.WriteAllBytes(Path.Combine(lnkFolder, "Alt.lnk"), lnk);
+            File.WriteAllBytes(Path.Combine(lnkFolder, "Nas.lnk"), nas);
+            File.WriteAllBytes(Path.Combine(lnkFolder, "Hier.lnk"), plainClean);
+            File.WriteAllText(Path.Combine(lnkFolder, "Notiz.txt"), "TINNITUS-PC");
+            var oldDate = new DateTime(2020, 1, 2, 3, 4, 5, DateTimeKind.Utc);
+            File.SetLastWriteTimeUtc(Path.Combine(lnkFolder, "Alt.lnk"), oldDate);
+            var cleanedLinks = ShortcutFile.CleanFolder(lnkFolder, "TINNITUS-PC");
+            Check("folder: only the shortcut referring to the old computer cleaned, its date kept",
+                cleanedLinks.SequenceEqual(new[] { "Alt.lnk" }) && !ShortcutFile.RefersTo(File.ReadAllBytes(Path.Combine(lnkFolder, "Alt.lnk")), "TINNITUS-PC")
+                && File.ReadAllBytes(Path.Combine(lnkFolder, "Nas.lnk")).SequenceEqual(nas)
+                && File.GetLastWriteTimeUtc(Path.Combine(lnkFolder, "Alt.lnk")) == oldDate,
+                string.Join(", ", cleanedLinks));
+            Check("folder that does not exist: nothing cleaned", ShortcutFile.CleanFolder(Path.Combine(root, "gibt-es-nicht"), "X").Count == 0);
+
+            var broken = Lnk(0x84, name.ToArray(), new byte[] { 0xFF, 0, 0, 0, 3, 0, 0, 0xA0 });
+            Check("not a shortcut or damaged: left as it is",
+                ShortcutFile.ForNewComputer(new byte[10], "X") is null && ShortcutFile.ForNewComputer(System.Text.Encoding.ASCII.GetBytes(new string('x', 200)), "X") is null
+                && ShortcutFile.ForNewComputer(broken, "X") is null && ShortcutFile.TrackedComputer(broken) is null && ShortcutFile.LinkInfoComputer(broken) is null
+                && !ShortcutFile.RefersTo(new byte[10], "X"));
+        }
+
+        Console.WriteLine("\n== Backups of 1.3.0 still read - the names in the files unchanged ==");
+        {
+            // Exactly as version 1.3.0 writes it (generated with its code, 2026-12-06).
+            const string designOf130 = """
+                {
+                  "Version": 2,
+                  "Rechner": "ALT-PC",
+                  "Erstellt": "2026-12-06T00:00:00",
+                  "Hintergrund": {
+                    "Art": "Volltonfarbe",
+                    "Farbe": "10 20 30",
+                    "Darstellung": null,
+                    "Kacheln": null,
+                    "Bild": null,
+                    "BildPfad": null,
+                    "Profil": null
+                  },
+                  "Werte": [
+                    {
+                      "Gruppe": "Farben",
+                      "Schluessel": "Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize",
+                      "Name": "AppsUseLightTheme",
+                      "Typ": "DWord",
+                      "Wert": "0"
+                    },
+                    {
+                      "Gruppe": "Taskleiste",
+                      "Schluessel": "Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Advanced",
+                      "Name": "TaskbarAl",
+                      "Typ": "DWord",
+                      "Wert": "0"
+                    }
+                  ]
+                }
+                """;
+            var old = Path.Combine(root, "kompatibel", "von-1.3.0");
+            Directory.CreateDirectory(Path.Combine(old, DesignSettings.FolderName));
+            File.WriteAllText(DesignSettings.FilePath(old), designOf130);
+            var read130 = DesignSettings.Load(old);
+            Check("a Design.json of 1.3.0 is read completely - without the new entries",
+                read130 is { Version: 2, Computer: "ALT-PC", Values.Count: 2, TaskbarAutoHide: null, Fonts: null }
+                && read130.Wallpaper?.Color == "10 20 30" && read130.Values[1].Name == "TaskbarAl" && read130.Values[1].Key.EndsWith(@"\Advanced"));
+            Check("a backup of 1.3.0: design can be restored", AppCatalog.ForRestore(BackupItem.Design, old) is null);
+
+            // Since 1.3.5 Beta 4 every part lies in a folder of its own - older versions
+            // do not look there. The entries in the files keep their names all the same.
+            var newer = Path.Combine(root, "kompatibel", "neu");
+            DesignSettings.SavePart(newer, DesignGroups.Colors, new DesignPart { Computer = "NEU-PC", Created = new DateTime(2026, 12, 6), Values = read130?.Values ?? new() });
+            var wallpaperFolder = DesignSettings.PartFolder(newer, BackupFolders.Wallpaper);
+            Directory.CreateDirectory(wallpaperFolder);
+            if (read130?.Wallpaper is { } w130) Wallpaper.Save(wallpaperFolder, w130);
+            var written = File.ReadAllText(Path.Combine(DesignSettings.PartFolder(newer, DesignGroups.Colors), "Farben.json"))
+                          + File.ReadAllText(Path.Combine(wallpaperFolder, WallpaperSetting.FileName));
+            var namesOf130 = new[] { "Version", "Rechner", "Erstellt", "Art", "Farbe", "Werte", "Gruppe", "Schluessel", "Name", "Typ", "Wert" };
+            var lost = namesOf130.Where(n => !written.Contains("\"" + n + "\":")).ToList();
+            Check("the new files keep every name of Design.json", lost.Count == 0, string.Join(", ", lost));
+            Check("folder and file names of the backup unchanged since 1.3.0",
+                BackupFolders.Profile == "Benutzerprofil" && BackupFolders.Wifi == "WLAN-Profile" && BackupFolders.Printers == "Drucker"
+                && BackupFolders.PrinterExport == "Drucker.printerExport" && BackupFolders.LegacyWallpaper == "Hintergrundbild"
+                && BackupFolders.LegacyWallpaperPathFile == "Hintergrundbild-Pfad.txt" && BackupFolders.LegacyWallpaperProfileFile == "Hintergrundbild-Profil.txt"
+                && BackupFolders.BackupReportPrefix == "Sicherung-Protokoll_" && BackupFolders.RestoreReportPrefix == "Wiederherstellung-Protokoll_"
+                && DesignSettings.FolderName == "Design" && DesignSettings.FileName == "Design.json"
+                && DesktopIcons.FolderName == "Desktop-Symbole" && DesktopIcons.FileName == "Symbolpositionen.json"
+                && AppCatalog.Firefox.BackupFolder == "Firefox-Profil" && AppCatalog.Opera.BackupFolder == "Opera-Profil");
+            Check("the folders of their own since 1.3.5 Beta 4",
+                BackupFolders.Wallpaper == "Hintergrund" && BackupFolders.Fonts == "Schriftarten" && BackupFolders.SharedDesktops == "Desktop-Symbole-Alle"
+                && BackupFolders.PinnedPrograms == "Angeheftete-Programme" && Taskbar.FileName == "Taskleiste.json"
+                && DesignGroups.Colors == "Farben" && DesignGroups.Accent == "Akzentfarbe" && DesignGroups.Pointer == "Mauszeiger"
+                && DesignGroups.Taskbar == "Taskleiste" && DesignGroups.Start == "Start" && DesignGroups.FolderOptions == "Ordneroptionen");
+        }
+
+        Console.WriteLine("\n== German names only where they must be ==");
+        {
+            // The names in a backup stay German for good (BackupFolders). Used as a
+            // folder or file name, they appear nowhere else as a bare literal -
+            // texts for the user come through Tr in both languages.
+            var repo = DaSiTesting.Fakes.Repository();
+            var fixedNames = new[]
+            {
+                BackupFolders.Profile, BackupFolders.Wifi, BackupFolders.Printers, BackupFolders.PrinterExport,
+                BackupFolders.LegacyWallpaper, BackupFolders.LegacyWallpaperPathFile, BackupFolders.LegacyWallpaperProfileFile,
+                BackupFolders.WallpaperImage, BackupFolders.BackupReportPrefix, BackupFolders.RestoreReportPrefix,
+                BackupFolders.SharedDesktops, BackupFolders.PinnedPrograms,
+            };
+            var asName = new[] { "Path.Combine(", "EnumerateFiles(", ".Add(", "== ", "const string", "return " };
+            var offenders = new List<string>();
+            var sources = Directory.EnumerateFiles(Path.Combine(repo, "Services"), "*.cs")
+                .Concat(Directory.EnumerateFiles(Path.Combine(repo, "ViewModels"), "*.cs"));
+            foreach (var source in sources.Where(f => Path.GetFileName(f) != "BackupFolders.cs"))
+            {
+                var lines = File.ReadAllLines(source);
+                for (int i = 0; i < lines.Length; i++)
+                {
+                    var code = lines[i].TrimStart();
+                    if (code.StartsWith("//", StringComparison.Ordinal)) continue;
+                    if (fixedNames.Any(n => code.Contains("\"" + n)) && asName.Any(code.Contains))
+                        offenders.Add($"{Path.GetFileName(source)}:{i + 1}");
+                }
+            }
+            Check("names of the backup (German for good) only in BackupFolders.cs, nowhere else as a bare folder or file name",
+                offenders.Count == 0, string.Join(", ", offenders));
+            // The same for the values stored in Design.json: groups and kinds of wallpaper.
+            var storedValues = new[] { DesignGroups.Colors, DesignGroups.Accent, DesignGroups.Pointer, DesignGroups.Taskbar,
+                                       DesignGroups.FolderOptions, WallpaperSetting.KindImage, WallpaperSetting.KindSolidColor };
+            var owners = new Dictionary<string, string[]>
+            {
+                ["DesignSettings.cs"] = new[] { "const string" },          // DesignGroups
+                ["Wallpaper.cs"] = new[] { "const string", "JsonPropertyName" },
+                ["Taskbar.cs"] = new[] { "const string FolderName" },    // the folder "Taskleiste" in the backup
+            };
+            var loose = new List<string>();
+            foreach (var source in Directory.EnumerateFiles(Path.Combine(repo, "Services"), "*.cs")
+                         .Concat(Directory.EnumerateFiles(Path.Combine(repo, "ViewModels"), "*.cs")))
+            {
+                var lines = File.ReadAllLines(source);
+                for (int i = 0; i < lines.Length; i++)
+                {
+                    var code = lines[i].TrimStart();
+                    // A translated text (Tr, or the translation passed in as tr) is shown, not stored.
+                    if (code.StartsWith("//", StringComparison.Ordinal) || code.Contains("Tr(")
+                        || System.Text.RegularExpressions.Regex.IsMatch(code, @"\btr\(")) continue;
+                    if (!storedValues.Any(v => code.Contains("\"" + v + "\""))) continue;
+                    if (owners.TryGetValue(Path.GetFileName(source), out var allowed) && allowed.Any(code.Contains)) continue;
+                    loose.Add($"{Path.GetFileName(source)}:{i + 1}");
+                }
+            }
+            Check("stored German values (groups, kinds of wallpaper) only as named constants", loose.Count == 0, string.Join(", ", loose));
+            Check("internal action names of the queue are English",
+                !File.ReadAllText(Path.Combine(repo, "ViewModels", "MainWindowViewModel.cs")).Contains("-Laufwerk\""));
         }
 
         Console.WriteLine("\n== Taskbar icons ==");
@@ -1724,7 +2415,18 @@ internal static partial class Program
             Check("Taskleiste.json: shortcuts and Taskband read again",
                 taskbarRestore is not null && taskbarRestore.Shortcuts.SequenceEqual(lnk)
                 && taskbarRestore.Taskband.Select(b => b.Name + b.Kind + b.Value).SequenceEqual(band.Select(b => b.Name + b.Kind + b.Value)));
-            Check("lives under Desktop-Symbole\\Taskleiste", File.Exists(Path.Combine(taskbarSaved, "Desktop-Symbole", "Taskleiste", "Taskleiste.json")));
+            Check("lives in a folder of its own: Angeheftete-Programme", File.Exists(Path.Combine(taskbarSaved, "Angeheftete-Programme", "Taskleiste.json"))
+                && Taskbar.SavedFolder(taskbarSaved) == Taskbar.BackupFolder(taskbarSaved) && !Directory.Exists(Path.Combine(taskbarSaved, "Desktop-Symbole")));
+            // A backup up to 1.3.5 Beta 3: Desktop-Symbole\Taskleiste - still read; the new folder first if both are there.
+            var taskbarOlder = Path.Combine(root, "taskleiste", "aelter");
+            Directory.CreateDirectory(Taskbar.LegacyBackupFolder(taskbarOlder));
+            File.Copy(Taskbar.FilePath(taskbarSaved), Path.Combine(Taskbar.LegacyBackupFolder(taskbarOlder), Taskbar.FileName));
+            var olderRead = Taskbar.Load(taskbarOlder);
+            Check("a backup up to 1.3.5 Beta 3 (Desktop-Symbole\\Taskleiste): read",
+                olderRead is not null && olderRead.Shortcuts.SequenceEqual(lnk) && Taskbar.SavedFolder(taskbarOlder) == Taskbar.LegacyBackupFolder(taskbarOlder)
+                && AppCatalog.HasPinnedPrograms(taskbarOlder));
+            Taskbar.Save(taskbarOlder, new TaskbarBackup { Computer = "NEU", Shortcuts = new() { "Neu.lnk" } });
+            Check("both there: the own folder counts", Taskbar.Load(taskbarOlder)?.Computer == "NEU" && Taskbar.SavedFolder(taskbarOlder) == Taskbar.BackupFolder(taskbarOlder));
             var emptyTaskbar = Path.Combine(root, "taskleiste", "leer");
             Taskbar.Save(emptyTaskbar, new TaskbarBackup());
             Check("empty taskbar does not count as backed up", !Taskbar.Exists(emptyTaskbar) && Taskbar.Load(Path.Combine(root, "taskleiste", "nichts")) is null);
@@ -1866,7 +2568,7 @@ internal static partial class Program
             Console.WriteLine("\n== Design settings for real (registry) ==");
             {
                 var real = DesignSettings.ReadAll((s, n) => DesignRegistry.Read(Microsoft.Win32.Registry.CurrentUser, s, n));
-                Console.WriteLine($"         read: {real.Count} values ({DesignSettings.Groups(real)}) - {DesignSettings.Summary(real, De)}");
+                Console.WriteLine($"         read: {real.Count} values ({DesignSettings.Groups(real, En)}) - {DesignSettings.Summary(real, De)}");
                 Check("real: design settings readable (at least the cursor scheme)", real.Count > 0);
                 Check("real: %SystemRoot% in cursor paths stays unexpanded",
                     !real.Any(e => e.Kind == "ExpandString") || real.Where(e => e.Kind == "ExpandString").Any(e => e.Value.Contains('%')));

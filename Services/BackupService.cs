@@ -58,6 +58,22 @@ public sealed class BackupService
     public bool IncludeCloud { get; set; }
 
     /// <summary>
+    /// Is the user profile backed up in this run? Set by the UI. Without it the
+    /// desktop icons part copies the desktop's files along - otherwise only
+    /// their positions would be in the backup (<see cref="DesktopFiles"/>).
+    /// </summary>
+    public bool BacksUpProfile { get; set; }
+
+    /// <summary>
+    /// The design options of this run (<see cref="DesignOptions"/>) - chosen in
+    /// the UI like the folders under C:\. null: all of them, as before the
+    /// choice existed.
+    /// </summary>
+    public IReadOnlyCollection<DesignOption>? DesignChoice { get; set; }
+
+    private bool Takes(DesignOption o) => DesignOptions.Takes(DesignChoice, o);
+
+    /// <summary>
     /// Builds the list of folders excluded from the profile backup (fully
     /// qualified paths). Used by the backup itself and by the storage estimate,
     /// so both agree.
@@ -71,7 +87,7 @@ public sealed class BackupService
     public async Task BackupUserProfile()
     {
         var userDir = SourcePath;
-        var backupTargetDir = Path.Combine(BackupPath, "Benutzerprofil");
+        var backupTargetDir = Path.Combine(BackupPath, BackupFolders.Profile);
 
         // This used to be a plain prefix comparison: profile "C:\Users\Max" and
         // target "C:\Users\Maximilian\Backup" counted as "target inside the
@@ -177,7 +193,7 @@ public sealed class BackupService
     public async Task RestoreUserProfile()
     {
         var destDir = SourcePath;
-        var backupSourceDir = Path.Combine(BackupPath, "Benutzerprofil");
+        var backupSourceDir = Path.Combine(BackupPath, BackupFolders.Profile);
         if (!Directory.Exists(backupSourceDir)) { _log(Loc.Tr("[FEHLER] Backup-Ordner nicht gefunden.", "[ERROR] Backup folder not found.")); return; }
 
         _log(Loc.Tr("[INFO] Starte Restore Benutzerprofil...", "[INFO] Starting user profile restore..."));
@@ -303,7 +319,7 @@ public sealed class BackupService
             _log(Loc.Tr($"[FEHLER] AppData nicht gefunden: {source}", $"[ERROR] AppData not found: {source}"));
             return;
         }
-        var target = Path.Combine(BackupPath, "Benutzerprofil", "AppData");
+        var target = Path.Combine(BackupPath, BackupFolders.Profile, "AppData");
         if (ProfileExcludes.IsInside(target, source))
         {
             _log(Loc.Tr("[FEHLER] Ziel liegt im Quellverzeichnis. Abbruch.", "[ERROR] Target is inside the source directory. Aborting."));
@@ -347,7 +363,7 @@ public sealed class BackupService
         {
             if (_cancel.IsCancelled) return;
             var name = Path.GetFileName(cloud.Path);
-            var target = Path.Combine(BackupPath, "Benutzerprofil", name);
+            var target = Path.Combine(BackupPath, BackupFolders.Profile, name);
             if (ProfileExcludes.IsInside(target, cloud.Path))
             {
                 _log(Loc.Tr($"[FEHLER] {cloud.Provider}: Ziel liegt im Cloud-Ordner selbst. Übersprungen.",
@@ -365,7 +381,7 @@ public sealed class BackupService
     /// <summary>Restores only AppData - from the backup, however it was created.</summary>
     public async Task RestoreAppDataOnly()
     {
-        var source = Path.Combine(BackupPath, "Benutzerprofil", "AppData");
+        var source = Path.Combine(BackupPath, BackupFolders.Profile, "AppData");
         if (!Directory.Exists(source))
         {
             _log(Loc.Tr($"[FEHLER] In der Sicherung liegt kein AppData: {source}", $"[ERROR] The backup contains no AppData: {source}"));
@@ -380,7 +396,7 @@ public sealed class BackupService
         // The same excludes as for the profile: caches and the machine-bound
         // state of winget and the Windows shell - even if an older backup still
         // contains them.
-        foreach (var ex in ProfileExcludes.Build(Path.Combine(BackupPath, "Benutzerprofil"), includeAppData: true, includeCloud: true))
+        foreach (var ex in ProfileExcludes.Build(Path.Combine(BackupPath, BackupFolders.Profile), includeAppData: true, includeCloud: true))
             if (ProfileExcludes.IsInside(ex, source) && Directory.Exists(ex)) { args.Add("/XD"); args.Add(Quote(ex)); }
 
         var skips = new RobocopySkips(source, isRestore: true);
@@ -434,7 +450,7 @@ public sealed class BackupService
     /// <summary>Restores only the cloud folders - as always, next to the original.</summary>
     public async Task RestoreCloudOnly()
     {
-        var backup = Path.Combine(BackupPath, "Benutzerprofil");
+        var backup = Path.Combine(BackupPath, BackupFolders.Profile);
         if (!Directory.Exists(backup))
         {
             _log(Loc.Tr("[FEHLER] Backup-Ordner nicht gefunden.", "[ERROR] Backup folder not found."));
@@ -990,52 +1006,120 @@ public sealed class BackupService
 
     // ------------------------------------------------------------ Wi-Fi
 
+    /// <summary>
+    /// The folder netsh writes to and reads from - without blanks.
+    ///
+    /// Seen on 2026-12-02: with the backup in "E:\Neuer Ordner\..." netsh
+    /// refused the export with "Die Syntax für den Dateinamen, Verzeichnisnamen
+    /// oder die Datenträgerbezeichnung ist falsch" (error 123), although the path
+    /// was quoted. The same command into a folder without blanks worked. PrintBrm
+    /// reacts the same way (0x8007007B) and goes through the temp folder too.
+    /// The Windows folder never contains blanks; the user's temp folder can
+    /// ("C:\Users\Max Muster\...").
+    /// </summary>
+    internal static string WlanWorkFolder()
+    {
+        var windows = Environment.GetFolderPath(Environment.SpecialFolder.Windows);
+        var windowsTemp = windows.Length > 0 ? Path.Combine(windows, "Temp") : "";
+        var baseFolder = windowsTemp.Length > 0 && Directory.Exists(windowsTemp) && !windowsTemp.Contains(' ') ? windowsTemp : Path.GetTempPath();
+        return Path.Combine(baseFolder, "DaSi-WLAN");
+    }
+
+    /// <summary>
+    /// An empty work folder for netsh. The profiles in it carry the keys in
+    /// clear text - so it is emptied before and removed after each use.
+    /// </summary>
+    private static string FreshWlanWorkFolder()
+    {
+        var folder = WlanWorkFolder();
+        RemoveWlanWorkFolder(folder);
+        Directory.CreateDirectory(folder);
+        return folder;
+    }
+
+    private static void RemoveWlanWorkFolder(string folder)
+    {
+        try { if (Directory.Exists(folder)) Directory.Delete(folder, recursive: true); } catch { /* ignore */ }
+    }
+
     public async Task ExportWlan()
     {
-        var destDir = Path.Combine(BackupPath, "WLAN-Profile");
+        var destDir = Path.Combine(BackupPath, BackupFolders.Wifi);
         Directory.CreateDirectory(destDir);
         _log(Loc.Tr("[INFO] Exportiere WLAN Profile...", "[INFO] Exporting WiFi profiles..."));
-        var r = await _runner.RunAsync("netsh", $"wlan export profile folder=\"{destDir}\" key=clear",
-                                       SystemHelpers.ConsoleEncoding);
 
-        // This used to say "[ERFOLG]" every time - even if netsh did not run at
-        // all or refused. Typical on a PC without a Wi-Fi adapter: "The Wireless
-        // AutoConfig Service (wlansvc) is not running."
-        if (!r.Started)
+        // netsh writes into a work folder without blanks, the tool copies the
+        // files into the backup afterwards (see WlanWorkFolder).
+        var work = FreshWlanWorkFolder();
+        try
         {
-            _log(Loc.Tr($"[FEHLER] netsh konnte nicht gestartet werden: {r.StartError}",
-                        $"[ERROR] netsh could not be started: {r.StartError}"));
-            return;
+            var r = await _runner.RunAsync("netsh", $"wlan export profile folder=\"{work}\" key=clear",
+                                           SystemHelpers.ConsoleEncoding);
+
+            // This used to say "[ERFOLG]" every time - even if netsh did not run at
+            // all or refused. Typical on a PC without a Wi-Fi adapter: "The Wireless
+            // AutoConfig Service (wlansvc) is not running."
+            if (!r.Started)
+            {
+                _log(Loc.Tr($"[FEHLER] netsh konnte nicht gestartet werden: {r.StartError}",
+                            $"[ERROR] netsh could not be started: {r.StartError}"));
+                return;
+            }
+            if (r.ExitCode != 0)
+            {
+                _log(Loc.Tr($"[FEHLER] WLAN-Export fehlgeschlagen (ExitCode {r.ExitCode}): {r.Output.Trim()}",
+                            $"[ERROR] WiFi export failed (ExitCode {r.ExitCode}): {r.Output.Trim()}"));
+                return;
+            }
+            var files = Directory.GetFiles(work, "*.xml");
+            foreach (var f in files) File.Copy(f, Path.Combine(destDir, Path.GetFileName(f)), overwrite: true);
+            _log(files.Length > 0
+                ? Loc.Tr($"[ERFOLG] {files.Length} WLAN-Profile exportiert. Sie enthalten die Schlüssel im Klartext - den Sicherungsordner entsprechend schützen.",
+                         $"[SUCCESS] {files.Length} WiFi profiles exported. They contain the keys in clear text - protect the backup folder accordingly.")
+                : Loc.Tr("[WARNUNG] Auf diesem Rechner sind keine WLAN-Profile gespeichert.",
+                         "[WARNING] No WiFi profiles are stored on this computer."));
         }
-        var count = Directory.GetFiles(destDir, "*.xml").Length;
-        if (r.ExitCode != 0)
+        catch (Exception ex)
         {
-            _log(Loc.Tr($"[FEHLER] WLAN-Export fehlgeschlagen (ExitCode {r.ExitCode}): {r.Output.Trim()}",
-                        $"[ERROR] WiFi export failed (ExitCode {r.ExitCode}): {r.Output.Trim()}"));
-            return;
+            _log(Loc.Tr($"[FEHLER] WLAN-Profile konnten nicht in die Sicherung kopiert werden: {ex.Message}",
+                        $"[ERROR] The WiFi profiles could not be copied into the backup: {ex.Message}"));
         }
-        _log(count > 0
-            ? Loc.Tr($"[ERFOLG] {count} WLAN-Profile exportiert. Sie enthalten die Schlüssel im Klartext - den Sicherungsordner entsprechend schützen.",
-                     $"[SUCCESS] {count} WiFi profiles exported. They contain the keys in clear text - protect the backup folder accordingly.")
-            : Loc.Tr("[WARNUNG] Auf diesem Rechner sind keine WLAN-Profile gespeichert.",
-                     "[WARNING] No WiFi profiles are stored on this computer."));
+        finally { RemoveWlanWorkFolder(work); }
     }
 
     public async Task ImportWlan()
     {
-        var srcDir = Path.Combine(BackupPath, "WLAN-Profile");
+        var srcDir = Path.Combine(BackupPath, BackupFolders.Wifi);
         if (!Directory.Exists(srcDir)) { _log(Loc.Tr("[FEHLER] WLAN Ordner nicht gefunden.", "[ERROR] WiFi folder not found.")); return; }
         _log(Loc.Tr("[INFO] Importiere WLAN Profile...", "[INFO] Importing WiFi profiles..."));
         int ok = 0, error = 0;
-        foreach (var xml in Directory.GetFiles(srcDir, "*.xml"))
+
+        // Like the export: netsh reads a copy with a plain name from a folder
+        // without blanks - not the backup's path and not the file name, which
+        // carries the network name ("WLAN-FRITZ!Box 7590 XY.xml"). The profile's
+        // name is inside the file, the file name does not matter to netsh.
+        var work = FreshWlanWorkFolder();
+        try
         {
-            var r = await _runner.RunAsync("netsh", $"wlan add profile filename=\"{xml}\"",
-                                           SystemHelpers.ConsoleEncoding);
-            if (r.Started && r.ExitCode == 0) { ok++; continue; }
-            error++;
-            _log(Loc.Tr($"    -> [FEHLER] {Path.GetFileNameWithoutExtension(xml)}: {(r.StartError ?? r.Output).Trim()}",
-                        $"    -> [ERROR] {Path.GetFileNameWithoutExtension(xml)}: {(r.StartError ?? r.Output).Trim()}"));
+            int number = 0;
+            foreach (var xml in Directory.GetFiles(srcDir, "*.xml"))
+            {
+                var copy = Path.Combine(work, $"{++number}.xml");
+                ProcessResult r;
+                try
+                {
+                    File.Copy(xml, copy, overwrite: true);
+                    r = await _runner.RunAsync("netsh", $"wlan add profile filename=\"{copy}\"", SystemHelpers.ConsoleEncoding);
+                }
+                catch (Exception ex) { r = new ProcessResult(-1, "", ex.Message); }
+                finally { try { File.Delete(copy); } catch { /* ignore */ } }
+                if (r.Started && r.ExitCode == 0) { ok++; continue; }
+                error++;
+                _log(Loc.Tr($"    -> [FEHLER] {Path.GetFileNameWithoutExtension(xml)}: {(r.StartError ?? r.Output).Trim()}",
+                            $"    -> [ERROR] {Path.GetFileNameWithoutExtension(xml)}: {(r.StartError ?? r.Output).Trim()}"));
+            }
         }
+        finally { RemoveWlanWorkFolder(work); }
         _log(error == 0
             ? Loc.Tr($"[ERFOLG] {ok} WLAN-Profile importiert.", $"[SUCCESS] {ok} WiFi profiles imported.")
             : Loc.Tr($"[FEHLER] WLAN-Import: {ok} importiert, {error} fehlgeschlagen.",
@@ -1059,8 +1143,6 @@ public sealed class BackupService
         catch { /* ignore */ }
         return null;
     }
-
-    private const string PrinterFileName = "Drucker.printerExport";
 
     /// <summary>
     /// The error PrintBrm names in its output - null if none.
@@ -1089,9 +1171,9 @@ public sealed class BackupService
             return;
         }
 
-        var destDir = Path.Combine(BackupPath, "Drucker");
+        var destDir = Path.Combine(BackupPath, BackupFolders.Printers);
         Directory.CreateDirectory(destDir);
-        var finalFile = Path.Combine(destDir, PrinterFileName);
+        var finalFile = Path.Combine(destDir, BackupFolders.PrinterExport);
 
         // PrintBrm does not reliably cope with paths containing special characters
         // (e.g. '#') or with network/removable drives (error 0x8007007b). So back
@@ -1156,7 +1238,7 @@ public sealed class BackupService
             return;
         }
 
-        var file = Path.Combine(BackupPath, "Drucker", PrinterFileName);
+        var file = Path.Combine(BackupPath, BackupFolders.Printers, BackupFolders.PrinterExport);
         if (!File.Exists(file))
         {
             _log(Loc.Tr("[FEHLER] Keine Druckersicherung gefunden.", "[ERROR] No printer backup found."));
@@ -1229,16 +1311,14 @@ public sealed class BackupService
 
     // ------------------------------------------------------------ Wallpaper
 
-    // Remembers the image's original path as well ...
-    private const string WallpaperPathFile = "Hintergrundbild-Pfad.txt";
-    // ... and the backed-up profile, so the path can be carried over when
-    // restoring into a DIFFERENT profile (owner -> user).
-    // A separate file, so older versions can still read the path file.
-    private const string WallpaperProfileFile = "Hintergrundbild-Profil.txt";
+    // Old format (up to 1.2.6): the image's original path and the backed-up
+    // profile next to it - see BackupFolders.
+    private const string WallpaperPathFile = BackupFolders.LegacyWallpaperPathFile;
+    private const string WallpaperProfileFile = BackupFolders.LegacyWallpaperProfileFile;
 
     /// <summary>
-    /// Backs up the wallpaper into the "Design" folder: an image (the file next
-    /// to it) or a solid color. null if there is nothing fixed to back up
+    /// Backs up the wallpaper into its folder (Design\Hintergrund): an image
+    /// (the file next to Hintergrund.json) or a solid color. null if there is nothing fixed to back up
     /// (slideshow, Spotlight, image gone) - the log says so.
     /// </summary>
     private async Task<WallpaperSetting?> BackupWallpaper(string folder, DesignTarget target)
@@ -1264,7 +1344,7 @@ public sealed class BackupService
         {
             _log(Loc.Tr($"[ERFOLG] Volltonfarbe als Hintergrund gesichert: RGB {color.R}, {color.G}, {color.B} ({Wallpaper.Hex(color)}).",
                         $"[SUCCESS] Solid color background backed up: RGB {color.R}, {color.G}, {color.B} ({Wallpaper.Hex(color)})."));
-            return new WallpaperSetting { Kind = "Volltonfarbe", Color = Wallpaper.ColorText(color) };
+            return new WallpaperSetting { Kind = WallpaperSetting.KindSolidColor, Color = Wallpaper.ColorText(color) };
         }
         if (kind == WallpaperKind.Changing)
         {
@@ -1283,15 +1363,14 @@ public sealed class BackupService
             return null;
         }
 
-        // The image under its original name next to Design.json - Windows' cache
-        // ("TranscodedWallpaper", without extension) as "Hintergrundbild.jpg".
+        // The image under its original name next to Hintergrund.json - Windows'
+        // cache ("TranscodedWallpaper", without extension) as "Hintergrundbild.jpg".
         var fileName = Wallpaper.BackupName(src, ReadHeader(src));
         if (Wallpaper.IsWindowsCache(src))
             _log(Loc.Tr($"[INFO] Der Hintergrund liegt nur in Windows' Zwischenspeicher ({src}) - gesichert als {fileName}.",
                         $"[INFO] The wallpaper only exists in Windows' cache ({src}) - backed up as {fileName}."));
-        if (string.Equals(fileName, DesignSettings.FileName, StringComparison.OrdinalIgnoreCase)
-            || string.Equals(fileName, DesignSettings.LegacyFileName, StringComparison.OrdinalIgnoreCase))
-            fileName = "Hintergrund-" + fileName;
+        if (string.Equals(fileName, WallpaperSetting.FileName, StringComparison.OrdinalIgnoreCase))
+            fileName = BackupFolders.WallpaperImage + "-" + fileName;
         try
         {
             Directory.CreateDirectory(folder);
@@ -1302,7 +1381,7 @@ public sealed class BackupService
             // edges.
             return new WallpaperSetting
             {
-                Kind = "Bild",
+                Kind = WallpaperSetting.KindImage,
                 Image = fileName,
                 ImagePath = src,
                 Profile = SourcePath,
@@ -1329,7 +1408,7 @@ public sealed class BackupService
     /// <returns>The setting (kind, color, fit mode, original path, profile) and the backed-up image - (null, null) if nothing usable is there.</returns>
     private async Task<(WallpaperSetting? Setting, string? Image)> ReadLegacyBackup()
     {
-        var srcDir = Path.Combine(BackupPath, "Hintergrundbild");
+        var srcDir = Path.Combine(BackupPath, BackupFolders.LegacyWallpaper);
         var pathFile = Path.Combine(srcDir, WallpaperPathFile);
 
         if (!Directory.Exists(srcDir))
@@ -1382,7 +1461,7 @@ public sealed class BackupService
         }
 
         var e = setting ?? new WallpaperSetting();
-        e.Kind = "Bild";
+        e.Kind = WallpaperSetting.KindImage;
         e.ImagePath = originalPath;
         e.Profile = originalProfile;
         return (e, backupImage);
@@ -1550,54 +1629,170 @@ public sealed class BackupService
     /// <summary>
     /// "Back up design": the wallpaper (image or solid color) and Windows'
     /// design settings - light/dark, accent color, transparency, mouse
-    /// pointer, taskbar, Start. All in ONE folder "Design": Design.json and, for
-    /// an image, the image file next to it.
+    /// pointer, taskbar, Start, folder options. Every part in a folder of its
+    /// own below "Design" (since 1.3.5 Beta 4): Design\Hintergrund (Hintergrund.json,
+    /// for an image the file next to it), Design\Farben\Farben.json ... The fonts
+    /// are a tile of their own (<see cref="ExportFonts"/>).
     /// </summary>
     public async Task ExportDesign()
     {
-        var folder = Path.Combine(BackupPath, DesignSettings.FolderName);
         using var target = DesignKey(writable: false);
         if (target is null) return;
-        var wallpaper = await BackupWallpaper(folder, target);
+        if (DesignOptions.ChoiceLine(DesignChoice, DesignOptions.All, restore: false, Loc.Tr) is { } chosen) _log(chosen);
+        // Only what was chosen. What is left out is not in the backup either -
+        // not even from an earlier backup into the same folder. Design.json of
+        // an older backup goes first, its fonts move to their own folder.
+        DesignSettings.RemoveSingleFile(BackupPath);
+        var wallpaperFolder = DesignSettings.PartFolder(BackupPath, BackupFolders.Wallpaper);
+        DesignSettings.RemovePart(BackupPath, BackupFolders.Wallpaper);
+        var wallpaper = Takes(DesignOption.Wallpaper) ? await BackupWallpaper(wallpaperFolder, target) : null;
         if (_cancel.IsCancelled) return;
-        var values = ReadDesignSettings(target);
-        if (wallpaper is null && (values is null || values.Count == 0)) return;
+        var values = (DesignOptions.TakesValues(DesignChoice) ? ReadDesignSettings(target) : null) ?? new List<DesignEntry>();
+        var autoHide = Takes(DesignOption.Taskbar) ? ReadTaskbarAutoHide(target) : null;
         try
         {
-            DesignSettings.Save(BackupPath, new DesignBackup
+            if (wallpaper is not null)
             {
-                Computer = Environment.MachineName,
-                Created = DateTime.Now,
-                Wallpaper = wallpaper,
-                Values = values ?? new List<DesignEntry>(),
-            });
-            CleanUpDesignFolder(folder, wallpaper?.Image);
+                Directory.CreateDirectory(wallpaperFolder);
+                Wallpaper.Save(wallpaperFolder, wallpaper);
+            }
+            foreach (var group in DesignOptions.All.Select(DesignOptions.GroupOf).OfType<string>())
+            {
+                var mine = values.Where(v => v.Group == group).ToList();
+                var hide = group == DesignGroups.Taskbar ? autoHide : null;
+                if (mine.Count == 0 && hide is null)
+                {
+                    DesignSettings.RemovePart(BackupPath, group);
+                    continue;
+                }
+                DesignSettings.SavePart(BackupPath, group, new DesignPart
+                {
+                    Computer = Environment.MachineName,
+                    Created = DateTime.Now,
+                    Values = mine,
+                    TaskbarAutoHide = hide,
+                });
+            }
         }
         catch (Exception ex)
         {
-            _log(Loc.Tr($"[FEHLER] {DesignSettings.FileName} konnte nicht geschrieben werden: {ex.Message}",
-                        $"[ERROR] {DesignSettings.FileName} could not be written: {ex.Message}"));
+            _log(Loc.Tr($"[FEHLER] Das Design konnte nicht in die Sicherung geschrieben werden: {ex.Message}",
+                        $"[ERROR] The design could not be written to the backup: {ex.Message}"));
         }
     }
 
     /// <summary>
-    /// When backing up into an existing backup folder again, an earlier image
-    /// would otherwise sit next to the new one - and the interim version's file
-    /// next to Design.json.
+    /// "Schriftarten sichern" - a tile of its own since 1.3.5 Beta 3: the fonts
+    /// someone installed themselves into the folder "Schriftarten" (since
+    /// 1.3.5 Beta 4 - before, Design\Schriftarten), listed in Schriftarten.json.
     /// </summary>
-    private static void CleanUpDesignFolder(string folder, string? image)
+    public Task ExportFonts()
+    {
+        using var target = DesignKey(writable: false, fonts: true);
+        if (target is null) return Task.CompletedTask;
+        var fonts = BackupFonts(DesignSettings.FontsFolder(BackupPath), target);
+        try
+        {
+            // Written even without fonts: then an older backup's fonts do not come back.
+            DesignSettings.SaveFonts(BackupPath, new DesignPart
+            {
+                Computer = Environment.MachineName,
+                Created = DateTime.Now,
+                Fonts = fonts ?? new List<FontEntry>(),
+            });
+            DesignSettings.RemoveLegacyFonts(BackupPath);
+        }
+        catch (Exception ex)
+        {
+            _log(Loc.Tr($"[FEHLER] Die Liste der Schriftarten konnte nicht geschrieben werden: {ex.Message}",
+                        $"[ERROR] The list of fonts could not be written: {ex.Message}"));
+        }
+        return Task.CompletedTask;
+    }
+
+    /// <summary>"Schriftarten wiederherstellen": installs the backed-up fonts for all users.</summary>
+    public Task ImportFonts()
+    {
+        if (DesignSettings.Load(BackupPath)?.Fonts is { Count: > 0 } fonts) RestoreFonts(fonts);
+        else _log(Loc.Tr("[FEHLER] Die Sicherung enthält keine Schriftarten.", "[ERROR] The backup contains no fonts."));
+        return Task.CompletedTask;
+    }
+
+    /// <summary>"Hide the taskbar automatically" - null if it cannot be read.</summary>
+    private bool? ReadTaskbarAutoHide(DesignTarget target)
     {
         try
         {
-            foreach (var f in Directory.EnumerateFiles(folder))
-            {
-                var name = Path.GetFileName(f);
-                if (string.Equals(name, DesignSettings.FileName, StringComparison.OrdinalIgnoreCase)) continue;
-                if (image is not null && string.Equals(name, image, StringComparison.OrdinalIgnoreCase)) continue;
-                File.Delete(f);
-            }
+            var on = DesignRegistry.ReadAutoHide(target.Root);
+            if (on == true)
+                _log(Loc.Tr("[INFO] Die Taskleiste wird automatisch ausgeblendet - auch das ist gesichert.",
+                            "[INFO] The taskbar hides automatically - this is backed up too."));
+            return on;
         }
-        catch { /* then it stays - only what Design.json names is read */ }
+        catch
+        {
+            return null;
+        }
+    }
+
+    /// <summary>
+    /// Copies the fonts someone installed themselves into <paramref name="fontFolder"/> -
+    /// not those of Windows (<see cref="UserFonts"/>). null if there are none
+    /// or they cannot be read.
+    /// </summary>
+    private List<FontEntry>? BackupFonts(string fontFolder, DesignTarget target)
+    {
+        try
+        {
+            // A new backup into an old folder: fonts removed since must not stay in it.
+            if (Directory.Exists(fontFolder)) Directory.Delete(fontFolder, recursive: true);
+            var own = UserFonts.OwnFonts(target.Root);
+            // Office's fonts come back with Office - not backed up.
+            var office = own.Where(f => UserFonts.IsOfficeFont(f.Name)).Select(f => UserFonts.DisplayName(f.Name)).ToList();
+            own = own.Where(f => !UserFonts.IsOfficeFont(f.Name)).ToList();
+            if (office.Count > 0)
+                _log(Loc.Tr($"[INFO] {office.Count} Schriftart(en) von Microsoft Office werden nicht gesichert - sie kommen mit der Installation von Office wieder: {UserFonts.Names(office, 8, Loc.Tr)}.",
+                            $"[INFO] {office.Count} font(s) of Microsoft Office are not backed up - they come back with the installation of Office: {UserFonts.Names(office, 8, Loc.Tr)}."));
+            if (own.Count == 0)
+            {
+                _log(Loc.Tr("[INFO] Keine selbst installierten Schriftarten gefunden - die von Windows werden nicht gesichert.",
+                            "[INFO] No self-installed fonts found - those of Windows are not backed up."));
+                return null;
+            }
+            Directory.CreateDirectory(fontFolder);
+            var saved = new List<FontEntry>();
+            var failed = new List<string>();
+            foreach (var f in own)
+            {
+                if (_cancel.IsCancelled) return null;
+                var file = Path.GetFileName(f.Path);
+                try
+                {
+                    File.Copy(f.Path, Path.Combine(fontFolder, file), overwrite: true);
+                    saved.Add(new FontEntry { Name = f.Name, File = file });
+                }
+                catch (Exception ex)
+                {
+                    failed.Add($"{UserFonts.DisplayName(f.Name)} ({ex.Message})");
+                }
+            }
+            if (saved.Count > 0)
+            {
+                var names = saved.Select(f => UserFonts.DisplayName(f.Name)).ToList();
+                _log(Loc.Tr($"[ERFOLG] {saved.Count} selbst installierte Schriftart(en) gesichert: {UserFonts.Names(names, 15, Loc.Tr)}.",
+                            $"[SUCCESS] {saved.Count} self-installed font(s) backed up: {UserFonts.Names(names, 15, Loc.Tr)}."));
+            }
+            if (failed.Count > 0)
+                _log(Loc.Tr($"[WARNUNG] {failed.Count} Schriftart(en) ließen sich nicht kopieren: {string.Join(", ", failed)}.",
+                            $"[WARNING] {failed.Count} font(s) could not be copied: {string.Join(", ", failed)}."));
+            return saved.Count > 0 ? saved : null;
+        }
+        catch (Exception ex)
+        {
+            _log(Loc.Tr($"[FEHLER] Die Schriftarten konnten nicht gesichert werden: {ex.Message}",
+                        $"[ERROR] The fonts could not be backed up: {ex.Message}"));
+            return null;
+        }
     }
 
     /// <summary>
@@ -1612,18 +1807,21 @@ public sealed class BackupService
         using var target = DesignKey(writable: true);
         if (target is null) return;
         if (_cancel.IsCancelled) return;
+        var held = DesignOptions.InBackup(BackupPath, Loc.Tr).Where(e => e.Available).Select(e => e.Option);
+        if (DesignOptions.ChoiceLine(DesignChoice, held, restore: true, Loc.Tr) is { } chosen) _log(chosen);
+        var withWallpaper = Takes(DesignOption.Wallpaper);
 
         // If a policy dictates the wallpaper, the policy wins - say so up front.
-        if (OperatingSystem.IsWindows())
+        if (OperatingSystem.IsWindows() && withWallpaper)
             foreach (var e in UserWallpaper.Influences(target.Root, withChange: false, Loc.Tr))
-                _log("[WARNUNG] " + e + ".");
+                _log(Loc.Tr("[WARNUNG] ", "[WARNING] ") + e + ".");
 
         // 1. Prepare the wallpaper: a color or an image (copied into the profile) -
-        //    from Design.json or from a backup in the old format
-        //    (folder "Hintergrundbild", up to version 1.2.6).
-        var h = design?.Wallpaper;
+        //    from Design\Hintergrund, Design.json (up to 1.3.5 Beta 3) or from a
+        //    backup in the old format (folder "Hintergrundbild", up to version 1.2.6).
+        var h = withWallpaper ? design?.Wallpaper : null;
         string? saved = h?.Image is null ? null : Path.Combine(BackupPath, DesignSettings.FolderName, h.Image);
-        if (h is null && AppCatalog.HasWallpaper(BackupPath))
+        if (h is null && withWallpaper && AppCatalog.HasWallpaper(BackupPath))
             (h, saved) = await ReadLegacyBackup();
         (byte R, byte G, byte B)? color = Wallpaper.IsSolidColor(h) ? Wallpaper.ReadColor(h!.Color) : null;
         string? image = null;
@@ -1639,7 +1837,7 @@ public sealed class BackupService
                 image = await ProvideWallpaperImage(saved, h.ImagePath, h.Profile);
             }
         }
-        var values = design?.Values ?? new List<DesignEntry>();
+        var values = DesignOptions.Keep(design?.Values ?? new List<DesignEntry>(), DesignChoice);
 
         // 2. Let Windows apply the theme itself - like double-clicking a .theme
         //    file. Otherwise the theme service writes its old theme back when
@@ -1652,9 +1850,11 @@ public sealed class BackupService
         //    already set before, Windows would see no change while applying and
         //    would not notify the taskbar and windows (found in CLInstall).
         //    Taskbar and Start are not part of the theme file.
-        if (values.Count > 0) ApplyDesignSettings(design!, target);
-        else _log(Loc.Tr("[INFO] Die Sicherung enthält keine Design-Einstellungen (ältere Fassung des Tools) - nur der Hintergrund wird wiederhergestellt.",
-                         "[INFO] The backup contains no design settings (older version of the tool) - only the wallpaper is restored."));
+        if (values.Count > 0) ApplyDesignSettings(values, target);
+        else if ((design?.Values.Count ?? 0) == 0 && DesignOptions.TakesValues(DesignChoice) && h is not null)
+            _log(Loc.Tr("[INFO] Die Sicherung enthält keine Design-Einstellungen (ältere Fassung des Tools) - nur der Hintergrund wird wiederhergestellt.",
+                        "[INFO] The backup contains no design settings (older version of the tool) - only the wallpaper is restored."));
+        if (Takes(DesignOption.Taskbar) && design?.TaskbarAutoHide is bool autoHide) ApplyTaskbarAutoHide(autoHide, target);
         if (_cancel.IsCancelled) return;
 
         // 4. The wallpaper - a solid color only here: the theme registers it, but
@@ -1670,7 +1870,7 @@ public sealed class BackupService
             SetImageDirectly(target, image, h);
             placed = true;
         }
-        else if (h is null && !AppCatalog.HasWallpaper(BackupPath))
+        else if (h is null && withWallpaper && !AppCatalog.HasWallpaper(BackupPath))
         {
             _log(Loc.Tr("[INFO] Die Sicherung enthält keinen Hintergrund.", "[INFO] The backup contains no wallpaper."));
         }
@@ -1832,16 +2032,22 @@ public sealed class BackupService
     /// not own the selected profile, null: otherwise someone else's wallpaper
     /// and settings would be read or changed.
     /// </summary>
-    private DesignTarget? DesignKey(bool writable)
+    /// <param name="fonts">For the fonts: the message names them instead of the design.</param>
+    private DesignTarget? DesignKey(bool writable, bool fonts = false)
     {
         if (!OperatingSystem.IsWindows()) return null;
         var signedIn = DesktopScreenshot.GetInteractiveUser();
         if (signedIn?.ProfilePath is { } ownProfile && !ProfileExcludes.SameFolder(ownProfile, SourcePath))
         {
-            _log(Loc.Tr($"[FEHLER] Design: Angemeldet ist {signedIn.Name} ({ownProfile}), gewählt ist aber {SourcePath}. "
-                        + "Hintergrund, Hell/Dunkel, Akzentfarbe & Co. gehören dem angemeldeten Benutzer - bitte als dieser Benutzer anmelden und das Tool dort starten.",
-                        $"[ERROR] Design: {signedIn.Name} ({ownProfile}) is signed in, but {SourcePath} is selected. "
-                        + "Background, light/dark mode, accent color etc. belong to the signed-in user - please sign in as that user and run the tool there."));
+            _log(fonts
+                ? Loc.Tr($"[FEHLER] Schriftarten: Angemeldet ist {signedIn.Name} ({ownProfile}), gewählt ist aber {SourcePath}. "
+                         + "Die nur für einen Benutzer installierten Schriftarten stehen in seiner Registry - bitte als dieser Benutzer anmelden und das Tool dort starten.",
+                         $"[ERROR] Fonts: {signedIn.Name} ({ownProfile}) is signed in, but {SourcePath} is selected. "
+                         + "Fonts installed for one user only are listed in that user's registry - please sign in as that user and run the tool there.")
+                : Loc.Tr($"[FEHLER] Design: Angemeldet ist {signedIn.Name} ({ownProfile}), gewählt ist aber {SourcePath}. "
+                         + "Hintergrund, Hell/Dunkel, Akzentfarbe & Co. gehören dem angemeldeten Benutzer - bitte als dieser Benutzer anmelden und das Tool dort starten.",
+                         $"[ERROR] Design: {signedIn.Name} ({ownProfile}) is signed in, but {SourcePath} is selected. "
+                         + "Background, light/dark mode, accent color etc. belong to the signed-in user - please sign in as that user and run the tool there."));
             return null;
         }
         var (root, ownsKey) = UserKey(writable);
@@ -1875,15 +2081,15 @@ public sealed class BackupService
     {
         try
         {
-            var values = DesignSettings.ReadAll((s, n) => DesignRegistry.Read(target.Root, s, n));
+            var values = DesignOptions.Keep(DesignSettings.ReadAll((s, n) => DesignRegistry.Read(target.Root, s, n)), DesignChoice);
             if (values.Count == 0)
             {
                 _log(Loc.Tr("[WARNUNG] Es wurden keine Design-Einstellungen gefunden.", "[WARNING] No design settings were found."));
                 return values;
             }
             var brief = DesignSettings.Summary(values, Loc.Tr);
-            _log(Loc.Tr($"[ERFOLG] Design-Einstellungen gesichert ({values.Count} Werte: {DesignSettings.Groups(values)}){(brief.Length > 0 ? " - " + brief : "")}.",
-                        $"[SUCCESS] Design settings backed up ({values.Count} values: {DesignSettings.Groups(values)}){(brief.Length > 0 ? " - " + brief : "")}."));
+            _log(Loc.Tr($"[ERFOLG] Design-Einstellungen gesichert ({values.Count} Werte: {DesignSettings.Groups(values, Loc.Tr)}){(brief.Length > 0 ? " - " + brief : "")}.",
+                        $"[SUCCESS] Design settings backed up ({values.Count} values: {DesignSettings.Groups(values, Loc.Tr)}){(brief.Length > 0 ? " - " + brief : "")}."));
             return values;
         }
         catch (Exception ex)
@@ -1894,14 +2100,14 @@ public sealed class BackupService
         }
     }
 
-    private void ApplyDesignSettings(DesignBackup backup, DesignTarget target)
+    private void ApplyDesignSettings(List<DesignEntry> values, DesignTarget target)
     {
         try
         {
             // Write and notify Windows. Windows loads the mouse pointers from the
             // PROCESS's registry - if the tool runs under another account, they only
             // take effect at the next sign-in.
-            var outcome = DesignRegistry.Apply(target.Root, backup.Values, target.IsOwnUser);
+            var outcome = DesignRegistry.Apply(target.Root, values, target.IsOwnUser);
             var (placed, withoutFile, notWritable) = (outcome.Applied, outcome.MissingFile, outcome.NotWritable);
             bool cursor = outcome.CursorsApplied;
             // Light/dark, accent color and pointers also go into the theme file -
@@ -1910,8 +2116,8 @@ public sealed class BackupService
                 LogThemeFile(UserWallpaper.AlignThemeFile(target.Root, SourcePath, t => ThemeFile.ForDesign(t, placed)));
 
             var brief = DesignSettings.Summary(placed, Loc.Tr);
-            _log(Loc.Tr($"[ERFOLG] Design-Einstellungen übernommen ({placed.Count} Werte: {DesignSettings.Groups(placed)}){(brief.Length > 0 ? " - " + brief : "")}.",
-                        $"[SUCCESS] Design settings applied ({placed.Count} values: {DesignSettings.Groups(placed)}){(brief.Length > 0 ? " - " + brief : "")}."));
+            _log(Loc.Tr($"[ERFOLG] Design-Einstellungen übernommen ({placed.Count} Werte: {DesignSettings.Groups(placed, Loc.Tr)}){(brief.Length > 0 ? " - " + brief : "")}.",
+                        $"[SUCCESS] Design settings applied ({placed.Count} values: {DesignSettings.Groups(placed, Loc.Tr)}){(brief.Length > 0 ? " - " + brief : "")}."));
             if (withoutFile.Count > 0)
                 _log(Loc.Tr($"[INFO] {withoutFile.Count} Mauszeiger aus einem eigenen Schema gibt es auf diesem Rechner nicht - dort bleibt der Standardzeiger: {string.Join(", ", withoutFile)}.",
                             $"[INFO] {withoutFile.Count} pointers from a custom scheme do not exist on this machine - the default pointer remains: {string.Join(", ", withoutFile)}."));
@@ -1920,6 +2126,9 @@ public sealed class BackupService
                             $"[WARNING] {notWritable.Count} values could not be set: {string.Join(", ", notWritable)}."));
             _log(Loc.Tr("[INFO] Hell/Dunkel und Transparenz gelten sofort. Die Akzentfarbe auf Titelleisten und Taskleiste übernimmt Windows teils erst nach dem nächsten Anmelden.",
                         "[INFO] Light/dark mode and transparency apply right away. Windows partly applies the accent color on title bars and the taskbar only after the next sign-in."));
+            if (placed.Any(e => e.Group == DesignGroups.FolderOptions))
+                _log(Loc.Tr("[INFO] Die Ordneroptionen gelten für neu geöffnete Explorer-Fenster, vollständig nach dem nächsten Anmelden.",
+                            "[INFO] The folder options apply to newly opened Explorer windows, fully after the next sign-in."));
             if (cursor && !target.IsOwnUser)
                 _log(Loc.Tr("[INFO] Die Mauszeiger übernimmt Windows erst nach der nächsten Anmeldung - das Tool läuft unter einem anderen Konto.",
                             "[INFO] Windows only applies the mouse pointers after the next sign-in - the tool runs under another account."));
@@ -1929,6 +2138,82 @@ public sealed class BackupService
             _log(Loc.Tr($"[FEHLER] Die Design-Einstellungen konnten nicht übernommen werden: {ex.Message}",
                         $"[ERROR] The design settings could not be applied: {ex.Message}"));
         }
+    }
+
+    /// <summary>"Hide the taskbar automatically" as on the old computer - only if it differs.</summary>
+    private void ApplyTaskbarAutoHide(bool on, DesignTarget target)
+    {
+        try
+        {
+            if (DesignRegistry.ReadAutoHide(target.Root) == on) return;
+            var (stored, live) = DesignRegistry.SetAutoHide(target.Root, on);
+            var what = on ? Loc.Tr("eingeschaltet", "switched on") : Loc.Tr("ausgeschaltet", "switched off");
+            if (stored || live)
+                _log(Loc.Tr($"[ERFOLG] Taskleiste automatisch ausblenden: {what}{(live ? "" : " (gilt ab der nächsten Anmeldung)")}.",
+                            $"[SUCCESS] Automatically hide the taskbar: {what}{(live ? "" : " (applies from the next sign-in)")}."));
+            else
+                _log(Loc.Tr("[WARNUNG] \"Taskleiste automatisch ausblenden\" ließ sich nicht setzen - bitte in den Taskleisten-Einstellungen von Hand einstellen.",
+                            "[WARNING] \"Automatically hide the taskbar\" could not be set - please set it by hand in the taskbar settings."));
+        }
+        catch (Exception ex)
+        {
+            _log(Loc.Tr($"[WARNUNG] \"Taskleiste automatisch ausblenden\" ließ sich nicht setzen: {ex.Message}",
+                        $"[WARNING] \"Automatically hide the taskbar\" could not be set: {ex.Message}"));
+        }
+    }
+
+    /// <summary>Where restored fonts are installed - for all users; tests use a folder of their own.</summary>
+    internal Func<UserFonts.Target> FontTarget { get; set; } = UserFonts.Machine;
+
+    /// <summary>Installs the backed-up fonts for all users. Fonts that are already there stay as they are.</summary>
+    private void RestoreFonts(List<FontEntry> fonts)
+    {
+        var folder = DesignSettings.FontFiles(BackupPath);
+        var installed = new List<string>();
+        var present = new List<string>();
+        var failed = new List<string>();
+        var office = new List<string>();
+        try
+        {
+            using var target = FontTarget();
+            foreach (var f in fonts)
+            {
+                if (_cancel.IsCancelled) break;
+                var name = UserFonts.DisplayName(f.Name);
+                // In a backup of an earlier test version - Office brings its fonts itself.
+                if (UserFonts.IsOfficeFont(f.Name)) { office.Add(name); continue; }
+                var source = Path.Combine(folder, Path.GetFileName(f.File));
+                if (f.Name.Trim().Length == 0 || !File.Exists(source))
+                {
+                    failed.Add(Loc.Tr($"{name} (fehlt in der Sicherung)", $"{name} (missing from the backup)"));
+                    continue;
+                }
+                var (outcome, error) = UserFonts.Install(source, f, target);
+                (outcome switch { UserFonts.Outcome.Installed => installed, UserFonts.Outcome.Present => present, _ => failed })
+                    .Add(outcome == UserFonts.Outcome.Failed ? $"{name} ({error})" : name);
+            }
+        }
+        catch (Exception ex)
+        {
+            _log(Loc.Tr($"[FEHLER] Die Schriftarten konnten nicht installiert werden: {ex.Message}",
+                        $"[ERROR] The fonts could not be installed: {ex.Message}"));
+            return;
+        }
+        if (installed.Count > 0)
+        {
+            UserFonts.Announce();
+            _log(Loc.Tr($"[ERFOLG] {installed.Count} Schriftart(en) für alle Benutzer installiert: {UserFonts.Names(installed, 15, Loc.Tr)}.",
+                        $"[SUCCESS] {installed.Count} font(s) installed for all users: {UserFonts.Names(installed, 15, Loc.Tr)}."));
+        }
+        if (office.Count > 0)
+            _log(Loc.Tr($"[INFO] {office.Count} Schriftart(en) von Microsoft Office aus der Sicherung werden nicht installiert - sie kommen mit Office: {UserFonts.Names(office, 8, Loc.Tr)}.",
+                        $"[INFO] {office.Count} font(s) of Microsoft Office from the backup are not installed - they come with Office: {UserFonts.Names(office, 8, Loc.Tr)}."));
+        if (present.Count > 0)
+            _log(Loc.Tr($"[INFO] {present.Count} Schriftart(en) waren schon vorhanden und bleiben, wie sie sind: {UserFonts.Names(present, 15, Loc.Tr)}.",
+                        $"[INFO] {present.Count} font(s) were already there and stay as they are: {UserFonts.Names(present, 15, Loc.Tr)}."));
+        if (failed.Count > 0)
+            _log(Loc.Tr($"[FEHLER] {failed.Count} Schriftart(en) nicht installiert: {string.Join(", ", failed)}.",
+                        $"[ERROR] {failed.Count} font(s) not installed: {string.Join(", ", failed)}."));
     }
 
     // ------------------------------------------------------------ Desktop screenshot
@@ -2135,7 +2420,7 @@ public sealed class BackupService
                 using var k = root.OpenSubKey(Taskbar.TaskbandKey);
                 foreach (var name in k?.GetValueNames() ?? Array.Empty<string>())
                     if (DesignRegistry.Read(root, Taskbar.TaskbandKey, name) is { } v)
-                        taskband.Add(new DesignEntry { Group = "Taskleiste", Key = Taskbar.TaskbandKey, Name = name, Kind = v.Kind, Value = v.Data });
+                        taskband.Add(new DesignEntry { Group = DesignGroups.Taskbar, Key = Taskbar.TaskbandKey, Name = name, Kind = v.Kind, Value = v.Data });
             }
             catch (Exception ex)
             {
@@ -2165,6 +2450,9 @@ public sealed class BackupService
                 Shortcuts = shortcuts,
                 Taskband = taskband,
             });
+            // The place up to 1.3.5 Beta 3 (Desktop-Symbole\Taskleiste) goes - one copy is enough.
+            try { if (Directory.Exists(Taskbar.LegacyBackupFolder(BackupPath))) Directory.Delete(Taskbar.LegacyBackupFolder(BackupPath), recursive: true); }
+            catch { /* then it stays - the new folder is read first */ }
             _log(shortcuts.Count > 0
                 ? Loc.Tr($"[ERFOLG] Taskleiste gesichert: {shortcuts.Count} angeheftete Verknüpfungen ({Taskbar.Names(shortcuts)}) samt Reihenfolge und angehefteten Apps.",
                          $"[SUCCESS] Taskbar backed up: {shortcuts.Count} pinned shortcuts ({Taskbar.Names(shortcuts)}) including order and pinned apps.")
@@ -2185,7 +2473,7 @@ public sealed class BackupService
     /// <returns>true if Explorer was restarted for it.</returns>
     private async Task<bool> RestoreTaskbar(TaskbarBackup s)
     {
-        var source = Taskbar.BackupFolder(BackupPath);
+        var source = Taskbar.SavedFolder(BackupPath);
         var target = Taskbar.PinFolder(SourcePath);
         var isRestore = new List<string>();
         var missing = new List<string>();
@@ -2263,10 +2551,10 @@ public sealed class BackupService
         if (notApplied.Count > 0)
         {
             _log(Loc.Tr($"[FEHLER] Windows übernimmt die gesicherten Taskleisten-Symbole nicht: {Taskbar.Names(notApplied)}. "
-                        + "Die Verknüpfungen liegen im Ordner \"User Pinned\\TaskBar\" des Profils. Abhilfe: abmelden, wieder anmelden und \"Design & Desktop wiederherstellen\" (Symbole + Taskleiste) erneut ausführen - "
+                        + "Die Verknüpfungen liegen im Ordner \"User Pinned\\TaskBar\" des Profils. Abhilfe: abmelden, wieder anmelden und \"Design & Desktop wiederherstellen\" mit \"Angeheftete Programme\" erneut ausführen - "
                         + "oder die Programme von Hand anheften.",
                         $"[ERROR] Windows does not take over the saved taskbar icons: {Taskbar.Names(notApplied)}. "
-                        + "The shortcuts are in the profile's \"User Pinned\\TaskBar\" folder. Remedy: sign out, sign in again and run \"Restore design & desktop\" (icons + taskbar) again - "
+                        + "The shortcuts are in the profile's \"User Pinned\\TaskBar\" folder. Remedy: sign out, sign in again and run \"Restore design & desktop\" with \"Pinned programs\" again - "
                         + "or pin the programs by hand."));
             return true;
         }
@@ -2384,9 +2672,9 @@ public sealed class BackupService
                         + "Windows mostly replaced them with an app (the Snipping Tool e.g. with the app of the same name) - find the app in the Start menu and right-click > \"Pin to taskbar\"."));
         if (missing.Count > 0)
             _log(Loc.Tr($"[WARNUNG] Taskleiste: Diese angehefteten Programme gibt es auf diesem PC (noch) nicht: {string.Join(", ", missing)}. "
-                        + "Nach ihrer Installation \"Design & Desktop wiederherstellen\" (Symbole + Taskleiste) erneut ausführen.",
+                        + "Nach ihrer Installation \"Design & Desktop wiederherstellen\" mit \"Angeheftete Programme\" erneut ausführen.",
                         $"[WARNING] Taskbar: these pinned programs do not exist on this PC (yet): {string.Join(", ", missing)}. "
-                        + "After installing them, run \"Restore design & desktop\" (icons + taskbar) again."));
+                        + "After installing them, run \"Restore design & desktop\" with \"Pinned programs\" again."));
         return missingFiles;
     }
 
@@ -2485,15 +2773,351 @@ public sealed class BackupService
     }
 
     /// <summary>
-    /// "Icons + taskbar": remembers which desktop icon sits where and backs up
-    /// the icons pinned to the taskbar.
+    /// Desktop icons and pinned programs - as far as chosen (<see cref="DesignChoice"/>):
+    /// remembers which desktop icon sits where and backs up the icons pinned to
+    /// the taskbar.
     /// </summary>
     public async Task BackupDesktopIcons()
     {
-        if (!DesktopBelongsToProfile("Keine Symbolpositionen gesichert", "No icon positions backed up")) return;
-        await BackupIconPositions();
+        bool icons = DesignOptions.TakesIcons(DesignChoice), pins = Takes(DesignOption.Pins);
+        // The shared desktops are plain folders - whoever is signed in.
+        if (DesignOptions.TakesShared(DesignChoice)) BackupSharedDesktops();
+        if (!DesktopBelongsToProfile(icons ? "Keine Symbolpositionen gesichert" : "Taskleiste nicht gesichert",
+                                     icons ? "No icon positions backed up" : "Taskbar not backed up")) return;
+        if (icons)
+        {
+            await BackupIconPositions();
+            if (_cancel.IsCancelled) return;
+            BackupDesktopFiles();
+            if (_cancel.IsCancelled) return;
+        }
+        if (pins) BackupTaskbar();
+    }
+
+    /// <summary>
+    /// The desktop folder of the selected profile - also where Windows moved it
+    /// (into OneDrive, for instance). Read from the signed-in user if the
+    /// profile is theirs, otherwise the usual place.
+    /// </summary>
+    internal static string ProfileDesktop(string profile)
+    {
+        if (!OperatingSystem.IsWindows()) return Path.Combine(profile, "Desktop");
+        var signedIn = DesktopScreenshot.GetInteractiveUser();
+        if (signedIn?.ProfilePath is { } own && !ProfileExcludes.SameFolder(own, profile)) return Path.Combine(profile, "Desktop");
+        var (root, owns) = UserKey(writable: false);
+        try { return DesktopFiles.Of(root, profile); }
+        finally { if (owns) root.Dispose(); }
+    }
+
+    /// <summary>
+    /// Without the profile backup the desktop's shortcuts are not in the backup
+    /// - only their positions. Then copy them along into Desktop-Symbole\Desktop.
+    /// Only the shortcuts: folders and files on the desktop are data and belong
+    /// to the profile backup (a desktop can hold gigabytes). Says what is left
+    /// out and what may not work after the restore. See <see cref="DesktopFiles"/>.
+    /// </summary>
+    /// <summary>
+    /// Are the desktop's files in the backup anyway (<see cref="DesktopFiles.Check"/>)?
+    /// Shared by the question before the start and the backup itself, so both agree.
+    /// </summary>
+    internal static (DesktopFiles.Coverage Coverage, string Desktop) DesktopCoverage(string profile, string backup, bool profileInRun,
+                                                                                    bool includeAppData, bool includeCloud)
+    {
+        var desktop = ProfileDesktop(profile);
+        var relative = ProfileExcludes.IsInside(desktop, profile) ? Path.GetRelativePath(profile, desktop) : null;
+        var coverage = DesktopFiles.Check(desktop, profile, profileInRun,
+            GetProfileExcludes(profile, includeAppData, includeCloud),
+            includeCloud ? CloudProviders.Detect(profile).Select(c => c.Path) : Enumerable.Empty<string>(),
+            relative is not null && backup.Length > 0 && Directory.Exists(Path.Combine(backup, BackupFolders.Profile, relative)));
+        return (coverage, desktop);
+    }
+
+    private void BackupDesktopFiles()
+    {
+        var target = DesktopFiles.BackupFolder(BackupPath);
+        var (coverage, desktop) = DesktopCoverage(SourcePath, BackupPath, BacksUpProfile, IncludeAppData, IncludeCloud);
+        // A fresh copy each time: from an earlier backup into the same folder nothing
+        // stays - with the profile, it has them now.
+        try { if (Directory.Exists(target)) Directory.Delete(target, recursive: true); } catch { /* then it stays */ }
+        if (coverage == DesktopFiles.Coverage.InBackup) return;
+
+        var (shortcuts, others) = DesktopFiles.Content(desktop);
+        // The backup target may lie on the desktop itself - not worth naming.
+        others = others.Where(n => !ProfileExcludes.SameFolder(Path.Combine(desktop, n), BackupPath)).ToList();
+        if (shortcuts.Count == 0 && others.Count == 0) return;
+
+        bool noProfile = coverage == DesktopFiles.Coverage.ProfileNotBackedUp;
+        var where = $"{DesktopIcons.FolderName}\\{DesktopFiles.FolderName}";
+        _log(noProfile
+            ? Loc.Tr($"[WARNUNG] Das Windows-Benutzerprofil wird nicht gesichert - von den Desktop-Symbolen wären damit nur die Positionen in der Sicherung, nicht die Verknüpfungen selbst. "
+                     + $"Die Verknüpfungen werden deshalb mitgesichert ({where}). Ordner und Dateien auf dem Desktop werden nur mit dem Benutzerprofil gesichert.",
+                     $"[WARNING] The Windows user profile is not backed up - of the desktop icons only their positions would be in the backup, not the shortcuts themselves. "
+                     + $"The shortcuts are therefore backed up as well ({where}). Folders and files on the desktop are only backed up with the user profile.")
+            : Loc.Tr($"[WARNUNG] Der Desktop ({desktop}) liegt außerhalb des gesicherten Teils des Benutzerprofils - seine Verknüpfungen werden deshalb mit den Symbolen gesichert ({where}). "
+                     + "Ordner und Dateien auf dem Desktop werden nur mit dem Benutzerprofil bzw. den Cloud-Ordnern gesichert.",
+                     $"[WARNING] The desktop ({desktop}) lies outside the backed-up part of the user profile - its shortcuts are therefore backed up with the icons ({where}). "
+                     + "Folders and files on the desktop are only backed up with the user profile or the cloud folders."));
+
+        var copied = new List<string>();
+        var failed = new List<string>();
+        foreach (var name in shortcuts)
+        {
+            if (_cancel.IsCancelled) return;
+            try
+            {
+                Directory.CreateDirectory(target);
+                File.Copy(Path.Combine(desktop, name), Path.Combine(target, name), overwrite: true);
+                copied.Add(name);
+            }
+            catch (Exception ex)
+            {
+                failed.Add($"{DesktopFiles.DisplayName(name)} ({ex.Message})");
+            }
+        }
+        if (copied.Count > 0)
+            _log(Loc.Tr($"[ERFOLG] {copied.Count} Verknüpfung(en) vom Desktop gesichert.", $"[SUCCESS] {copied.Count} shortcut(s) from the desktop backed up."));
+        if (failed.Count > 0)
+            _log(Loc.Tr($"[WARNUNG] {failed.Count} Verknüpfung(en) ließen sich nicht kopieren: {string.Join(", ", failed)}.",
+                        $"[WARNING] {failed.Count} shortcut(s) could not be copied: {string.Join(", ", failed)}."));
+        if (others.Count > 0)
+            _log(Loc.Tr($"[INFO] {others.Count} Ordner und Dateien auf dem Desktop sind nicht in dieser Sicherung - sie werden nur mit dem Benutzerprofil gesichert: {UserFonts.Names(others, 15, Loc.Tr)}.",
+                        $"[INFO] {others.Count} folders and files on the desktop are not in this backup - they are only backed up with the user profile: {UserFonts.Names(others, 15, Loc.Tr)}."));
+
+        if (noProfile && copied.Count > 0)
+        {
+            var intoProfile = OperatingSystem.IsWindows()
+                ? DesktopFiles.PointingIntoProfile(DesktopFiles.Shortcuts(desktop), SourcePath, desktop)
+                : new List<string>();
+            // A warning only if there is something to warn about: shortcuts to programs
+            // work again once the program is installed.
+            if (intoProfile.Count > 0)
+                _log(Loc.Tr("[WARNUNG] Die Desktop-Symbole werden gesichert, funktionieren nach der Wiederherstellung aber teilweise nicht: "
+                            + "Verknüpfungen auf Daten im Benutzerprofil (Dokumente, Bilder, Downloads ...) zeigen ins Leere, weil das Benutzerprofil nicht gesichert wurde. "
+                            + $"Voraussichtlich betroffen: {UserFonts.Names(intoProfile, 15, Loc.Tr)}.",
+                            "[WARNING] The desktop icons are backed up but will partly not work after the restore: "
+                            + "shortcuts to data in the user profile (documents, pictures, downloads ...) point to nothing, because the user profile was not backed up. "
+                            + $"Probably affected: {UserFonts.Names(intoProfile, 15, Loc.Tr)}."));
+            else
+                _log(Loc.Tr("[INFO] Keine der gesicherten Verknüpfungen zeigt auf Daten im Benutzerprofil. Verknüpfungen auf Programme gehen nach der Wiederherstellung wieder, sobald das Programm installiert ist.",
+                            "[INFO] None of the backed-up shortcuts points to data in the user profile. Shortcuts to programs work again after the restore once the program is installed."));
+        }
+    }
+
+    /// <summary>
+    /// Puts the backed-up shortcuts on the desktop - only those not there yet;
+    /// what is there stays untouched. Then names the shortcuts whose target is
+    /// missing here.
+    /// </summary>
+    private void RestoreDesktopFiles(string? oldComputer)
+    {
+        var source = DesktopFiles.BackupFolder(BackupPath);
+        if (!Directory.Exists(source)) return;
+        var desktop = ProfileDesktop(SourcePath);
+        // Only shortcuts - folders and files belong to the profile restore.
+        var saved = DesktopFiles.Content(source).Shortcuts;
+        if (saved.Count == 0) return;
+        var missing = saved.Where(n => !File.Exists(Path.Combine(desktop, n)) && !Directory.Exists(Path.Combine(desktop, n))).ToList();
+        _log(Loc.Tr($"[INFO] Die Sicherung enthält die Verknüpfungen des Desktops (mit den Symbolen gesichert, nicht mit dem Benutzerprofil): "
+                    + $"{missing.Count} kommen auf den Desktop, {saved.Count - missing.Count} sind schon da und bleiben unangetastet.",
+                    $"[INFO] The backup contains the desktop's shortcuts (backed up with the icons, not with the user profile): "
+                    + $"{missing.Count} go onto the desktop, {saved.Count - missing.Count} are already there and stay untouched."));
+        if (missing.Count == 0) return;
+
+        var (put, failed, referencesRemoved) = PutShortcuts(source, desktop, missing, oldComputer);
         if (_cancel.IsCancelled) return;
-        BackupTaskbar();
+        if (put.Count > 0)
+            _log(Loc.Tr($"[ERFOLG] Auf den Desktop gelegt: {UserFonts.Names(put.Select(DesktopFiles.DisplayName).ToList(), 15, Loc.Tr)}.",
+                        $"[SUCCESS] Put on the desktop: {UserFonts.Names(put.Select(DesktopFiles.DisplayName).ToList(), 15, Loc.Tr)}."));
+        if (referencesRemoved > 0)
+            _log(Loc.Tr($"[INFO] {referencesRemoved} Verknüpfung(en) verweisen nicht mehr auf den alten PC ({oldComputer}) - "
+                        + "bei fehlendem Ziel fragt Windows dort nicht mehr nach Anmeldedaten.",
+                        $"[INFO] {referencesRemoved} shortcut(s) no longer refer to the old computer ({oldComputer}) - "
+                        + "with the target missing, Windows no longer asks it for network credentials."));
+        if (failed.Count > 0)
+            _log(Loc.Tr($"[FEHLER] {failed.Count} Verknüpfung(en) ließen sich nicht auf den Desktop legen: {string.Join(", ", failed)}.",
+                        $"[ERROR] {failed.Count} shortcut(s) could not be put on the desktop: {string.Join(", ", failed)}."));
+
+        if (!OperatingSystem.IsWindows()) return;
+        var copied = new HashSet<string>(put, StringComparer.OrdinalIgnoreCase);
+        var restored = DesktopFiles.Shortcuts(desktop).Where(s => copied.Contains(s.Name)).ToList();
+        bool Exists(string t) => File.Exists(t) || Directory.Exists(t);
+        // A program that is not installed yet comes back with its installation - only missing data is lost.
+        var programs = DesktopFiles.Broken(restored.Where(s => DesktopFiles.IsProgram(s.Target)), Exists);
+        var data = DesktopFiles.Broken(restored.Where(s => !DesktopFiles.IsProgram(s.Target)), Exists);
+        if (programs.Count > 0)
+            _log(Loc.Tr($"[INFO] {programs.Count} Verknüpfung(en) auf Programme, die hier (noch) nicht installiert sind: {UserFonts.Names(programs, 15, Loc.Tr)}. "
+                        + "Sie funktionieren, sobald das Programm installiert ist.",
+                        $"[INFO] {programs.Count} shortcut(s) to programs not installed here (yet): {UserFonts.Names(programs, 15, Loc.Tr)}. "
+                        + "They work once the program is installed."));
+        if (data.Count > 0)
+            _log(Loc.Tr($"[WARNUNG] {data.Count} Verknüpfung(en) auf dem Desktop zeigen hier ins Leere - ihr Ziel fehlt, die Daten aus dem Benutzerprofil "
+                        + $"sind nicht in dieser Sicherung: {UserFonts.Names(data, 15, Loc.Tr)}.",
+                        $"[WARNING] {data.Count} shortcut(s) on the desktop point to nothing here - their target is missing, the data from the user profile "
+                        + $"is not in this backup: {UserFonts.Names(data, 15, Loc.Tr)}."));
+    }
+
+    /// <summary>
+    /// Copies the shortcuts <paramref name="names"/> from the backup into a
+    /// desktop folder - never over an existing one. Without the reference to
+    /// the old computer: with it, Windows would ask that computer for network
+    /// credentials when the target is missing (<see cref="ShortcutFile"/>).
+    /// </summary>
+    private (List<string> Put, List<string> Failed, int ReferencesRemoved) PutShortcuts(string source, string target, IEnumerable<string> names,
+                                                                                         string? oldComputer)
+    {
+        var put = new List<string>();
+        var failed = new List<string>();
+        // The computer of the backup - only references to it are removed (ShortcutFile).
+        bool cleanUp = !string.IsNullOrWhiteSpace(oldComputer) && !oldComputer.Equals(Environment.MachineName, StringComparison.OrdinalIgnoreCase);
+        int referencesRemoved = 0;
+        foreach (var name in names)
+        {
+            if (_cancel.IsCancelled) break;
+            try
+            {
+                var bytes = File.ReadAllBytes(Path.Combine(source, name));
+                if (name.EndsWith(".lnk", StringComparison.OrdinalIgnoreCase)
+                    && cleanUp && ShortcutFile.RefersTo(bytes, oldComputer!) && ShortcutFile.ForNewComputer(bytes, oldComputer!) is { } clean)
+                {
+                    bytes = clean;
+                    referencesRemoved++;
+                }
+                // CreateNew: never overwrites - a shortcut that appeared meanwhile stays.
+                using (var file = new FileStream(Path.Combine(target, name), FileMode.CreateNew, FileAccess.Write))
+                    file.Write(bytes);
+                put.Add(name);
+            }
+            catch (Exception ex) { failed.Add($"{DesktopFiles.DisplayName(name)} ({ex.Message})"); }
+        }
+        return (put, failed, referencesRemoved);
+    }
+
+    /// <summary>
+    /// "Desktop-Symbole-Alle": the shortcuts of the shared desktops into
+    /// Desktop-Symbole-Alle\Public and \Default (<see cref="DesktopFiles.SharedDesktop"/>).
+    /// Only the shortcuts - what else lies there is named.
+    /// </summary>
+    private void BackupSharedDesktops()
+    {
+        foreach (var name in DesktopFiles.SharedNames)
+        {
+            if (_cancel.IsCancelled) return;
+            var target = DesktopFiles.SharedBackupFolder(BackupPath, name);
+            var label = DesktopFiles.SharedLabel(name, Loc.Tr);
+            // A fresh copy each time: shortcuts removed since must not stay in the backup -
+            // neither in the place up to 1.3.5 Beta 3 (Desktop-Symbole\Public).
+            foreach (var stale in new[] { target, DesktopFiles.LegacySharedBackupFolder(BackupPath, name) })
+                try { if (Directory.Exists(stale)) Directory.Delete(stale, recursive: true); } catch { /* then it stays */ }
+            var desktop = DesktopFiles.SharedDesktop(SourcePath, name);
+            if (!Directory.Exists(desktop))
+            {
+                _log(Loc.Tr($"[INFO] Den Desktop {label} gibt es hier nicht: {desktop}", $"[INFO] The desktop {label} does not exist here: {desktop}"));
+                continue;
+            }
+            var (shortcuts, others) = DesktopFiles.Content(desktop);
+            others = others.Where(n => !ProfileExcludes.SameFolder(Path.Combine(desktop, n), BackupPath)).ToList();
+            if (shortcuts.Count == 0)
+                _log(Loc.Tr($"[INFO] Auf dem Desktop {label} liegen keine Verknüpfungen.", $"[INFO] There are no shortcuts on the desktop {label}."));
+            var saved = new List<string>();
+            var failed = new List<string>();
+            foreach (var s in shortcuts)
+            {
+                try
+                {
+                    Directory.CreateDirectory(target);
+                    File.Copy(Path.Combine(desktop, s), Path.Combine(target, s), overwrite: true);
+                    saved.Add(DesktopFiles.DisplayName(s));
+                }
+                catch (Exception ex) { failed.Add($"{DesktopFiles.DisplayName(s)} ({ex.Message})"); }
+            }
+            if (saved.Count > 0)
+                _log(Loc.Tr($"[ERFOLG] {saved.Count} Verknüpfung(en) vom Desktop {label} gesichert: {UserFonts.Names(saved, 15, Loc.Tr)}.",
+                            $"[SUCCESS] {saved.Count} shortcut(s) from the desktop {label} backed up: {UserFonts.Names(saved, 15, Loc.Tr)}."));
+            if (failed.Count > 0)
+                _log(Loc.Tr($"[WARNUNG] {failed.Count} Verknüpfung(en) vom Desktop {label} ließen sich nicht kopieren: {string.Join(", ", failed)}.",
+                            $"[WARNING] {failed.Count} shortcut(s) from the desktop {label} could not be copied: {string.Join(", ", failed)}."));
+            if (others.Count > 0)
+                _log(Loc.Tr($"[INFO] Ordner und Dateien auf dem Desktop {label} werden nicht gesichert - nur die Verknüpfungen: {UserFonts.Names(others, 15, Loc.Tr)}.",
+                            $"[INFO] Folders and files on the desktop {label} are not backed up - only the shortcuts: {UserFonts.Names(others, 15, Loc.Tr)}."));
+        }
+    }
+
+    /// <summary>
+    /// Puts the backed-up shortcuts of the shared desktops back - next to the
+    /// selected profile, only those not there yet.
+    /// </summary>
+    private void RestoreSharedDesktops(string? oldComputer)
+    {
+        foreach (var name in DesktopFiles.SharedNames)
+        {
+            if (_cancel.IsCancelled) return;
+            var source = DesktopFiles.SharedSavedFolder(BackupPath, name);
+            var saved = DesktopFiles.Content(source).Shortcuts;
+            if (saved.Count == 0) continue;
+            var label = DesktopFiles.SharedLabel(name, Loc.Tr);
+            var desktop = DesktopFiles.SharedDesktop(SourcePath, name);
+            try { Directory.CreateDirectory(desktop); }
+            catch (Exception ex)
+            {
+                _log(Loc.Tr($"[FEHLER] Der Desktop {label} ließ sich nicht anlegen ({desktop}): {ex.Message}",
+                            $"[ERROR] The desktop {label} could not be created ({desktop}): {ex.Message}"));
+                continue;
+            }
+            var missing = saved.Where(n => !File.Exists(Path.Combine(desktop, n)) && !Directory.Exists(Path.Combine(desktop, n))).ToList();
+            var (put, failed, referencesRemoved) = PutShortcuts(source, desktop, missing, oldComputer);
+            _log(Loc.Tr($"[ERFOLG] Desktop {label}: {put.Count} Verknüpfung(en) dazugelegt, {saved.Count - missing.Count} waren schon da und bleiben unangetastet"
+                        + (put.Count > 0 ? $": {UserFonts.Names(put.Select(DesktopFiles.DisplayName).ToList(), 15, Loc.Tr)}." : "."),
+                        $"[SUCCESS] Desktop {label}: {put.Count} shortcut(s) added, {saved.Count - missing.Count} were there already and stay untouched"
+                        + (put.Count > 0 ? $": {UserFonts.Names(put.Select(DesktopFiles.DisplayName).ToList(), 15, Loc.Tr)}." : ".")));
+            if (referencesRemoved > 0)
+                _log(Loc.Tr($"[INFO] {referencesRemoved} davon verweisen nicht mehr auf den alten PC ({oldComputer}).",
+                            $"[INFO] {referencesRemoved} of them no longer refer to the old computer ({oldComputer})."));
+            if (failed.Count > 0)
+                _log(Loc.Tr($"[FEHLER] {failed.Count} Verknüpfung(en) ließen sich nicht auf den Desktop {label} legen: {string.Join(", ", failed)}.",
+                            $"[ERROR] {failed.Count} shortcut(s) could not be put on the desktop {label}: {string.Join(", ", failed)}."));
+        }
+    }
+
+    /// <summary>
+    /// Shortcuts on the desktop that still refer to the old computer (the one of
+    /// the backup) - from an earlier restore or with the user profile: Windows
+    /// would ask that computer for network credentials on a double-click if the
+    /// target is missing. The references are removed (<see cref="ShortcutFile"/>).
+    /// </summary>
+    private void CleanDesktopShortcuts(string? oldComputer)
+    {
+        if (string.IsNullOrWhiteSpace(oldComputer) || oldComputer.Equals(Environment.MachineName, StringComparison.OrdinalIgnoreCase)) return;
+        var desktop = ProfileDesktop(SourcePath);
+        var cleaned = ShortcutFile.CleanFolder(desktop, oldComputer);
+        if (cleaned.Count > 0)
+        {
+            var names = UserFonts.Names(cleaned.Select(DesktopFiles.DisplayName).ToList(), 15, Loc.Tr);
+            _log(Loc.Tr($"[INFO] {cleaned.Count} Verknüpfung(en) auf dem Desktop verwiesen noch auf den alten PC ({oldComputer}) - "
+                        + $"bei fehlendem Ziel hätte Windows dort nach Anmeldedaten gefragt. Verweis entfernt: {names}.",
+                        $"[INFO] {cleaned.Count} shortcut(s) on the desktop still referred to the old computer ({oldComputer}) - "
+                        + $"with the target missing, Windows would have asked it for network credentials. Reference removed: {names}."));
+        }
+
+        // For finding the cause: does a shortcut still name the old computer somewhere else?
+        var named = new List<string>();
+        try
+        {
+            foreach (var file in Directory.EnumerateFiles(desktop, "*.lnk"))
+            {
+                try
+                {
+                    var places = ShortcutFile.PlacesNaming(File.ReadAllBytes(file), oldComputer);
+                    if (places.Count > 0) named.Add($"{DesktopFiles.DisplayName(Path.GetFileName(file))} ({string.Join(", ", places)})");
+                }
+                catch { /* not readable - not named */ }
+            }
+        }
+        catch { return; }
+        if (named.Count > 0)
+            _log(Loc.Tr($"[WARNUNG] {named.Count} Verknüpfung(en) auf dem Desktop nennen den alten PC ({oldComputer}) noch an anderer Stelle - "
+                        + $"Windows fragt dort womöglich weiter nach Anmeldedaten. Zur Fehlersuche, Teil der Datei in Klammern: {string.Join("; ", named)}.",
+                        $"[WARNING] {named.Count} shortcut(s) on the desktop still name the old computer ({oldComputer}) elsewhere - "
+                        + $"Windows may keep asking it for network credentials. For finding the cause, part of the file in brackets: {string.Join("; ", named)}."));
     }
 
     private async Task BackupIconPositions()
@@ -2539,16 +3163,31 @@ public sealed class BackupService
     /// </summary>
     public async Task RestoreDesktopIcons()
     {
+        // As far as chosen: the icons (positions, shortcuts) and the pinned programs.
+        bool icons = DesignOptions.TakesIcons(DesignChoice), pins = Takes(DesignOption.Pins), shared = DesignOptions.TakesShared(DesignChoice);
         var file = DesktopIcons.FilePath(BackupPath);
-        var layout = DesktopIcons.Load(file);
-        var taskbar = Taskbar.Load(BackupPath);
-        if (layout is null && taskbar is null)
+        var layout = icons ? DesktopIcons.Load(file) : null;
+        var taskbar = pins ? Taskbar.Load(BackupPath) : null;
+        // The shared desktops first - plain folders, whoever is signed in - so their
+        // icons exist when the positions are applied.
+        if (shared) RestoreSharedDesktops(layout?.Computer);
+        if (layout is null && taskbar is null && !(icons && Directory.Exists(DesktopFiles.BackupFolder(BackupPath))))
         {
+            if (shared && AppCatalog.HasSharedDesktops(BackupPath)) return;
             _log(Loc.Tr($"[FEHLER] In der Sicherung liegen weder Symbolpositionen noch Taskleisten-Symbole: {file}",
                         $"[ERROR] The backup contains neither icon positions nor taskbar icons: {file}"));
             return;
         }
-        if (!DesktopBelongsToProfile("Symbolpositionen nicht gesetzt", "Icon positions not applied")) return;
+        if (!DesktopBelongsToProfile(icons ? "Symbolpositionen nicht gesetzt" : "Taskleiste nicht wiederhergestellt",
+                                     icons ? "Icon positions not applied" : "Taskbar not restored")) return;
+
+        // The desktop files first (backed up without the profile) - the icons need to exist before they are put in place.
+        if (icons)
+        {
+            RestoreDesktopFiles(layout?.Computer);
+            if (_cancel.IsCancelled) return;
+            CleanDesktopShortcuts(layout?.Computer);
+        }
 
         // The taskbar first: Explorer restarts for it - only then the desktop
         // icons go to their places, otherwise the restart might rearrange them.
@@ -2570,6 +3209,7 @@ public sealed class BackupService
             using var target = new DesignTarget(w, e, !e || UserWallpaper.IsProcessUser(signedIn?.Sid), signedIn?.Name);
             await VerifyWallpaper(target, wpBefore, Loc.Tr("Hintergrund nach dem Explorer-Neustart", "Background after the Explorer restart"));
         }
+        if (!icons) return;
         if (layout is null)
         {
             _log(Loc.Tr("[INFO] Die Sicherung enthält keine Positionen von Desktop-Symbolen.", "[INFO] The backup contains no desktop icon positions."));
@@ -2621,7 +3261,20 @@ public sealed class BackupService
             static string Names(List<DesktopIcon> l) =>
                 string.Join(", ", l.Take(10).Select(f => string.IsNullOrWhiteSpace(f.DisplayName) ? f.Name : f.DisplayName))
                 + (l.Count > 10 ? ", ..." : "");
-            var (inProfile, foreign) = DesktopIcons.ByOrigin(result.Missing, Path.Combine(BackupPath, "Benutzerprofil", "Desktop"));
+            // Where the desktop's files are in the backup: with the profile - or with the icons.
+            var backedUpDesktop = Path.Combine(BackupPath, BackupFolders.Profile, "Desktop");
+            bool withIcons = !Directory.Exists(backedUpDesktop) && Directory.Exists(DesktopFiles.BackupFolder(BackupPath));
+            if (withIcons) backedUpDesktop = DesktopFiles.BackupFolder(BackupPath);
+            var (inProfile, foreign) = DesktopIcons.ByOrigin(result.Missing, backedUpDesktop);
+            // Backed up with the icons, the backup holds only the shortcuts: the folders
+            // and files of the old desktop are not in it - they belong to the profile.
+            var foldersAndFiles = new List<DesktopIcon>();
+            if (withIcons) (foldersAndFiles, foreign) = DesktopFiles.SplitFoldersAndFiles(foreign);
+            if (foldersAndFiles.Count > 0)
+                _log(Loc.Tr($"[WARNUNG] {foldersAndFiles.Count} von {result.Total} Symbolen sind Ordner oder Dateien vom alten Desktop: {Names(foldersAndFiles)}. "
+                            + "Sie werden nur mit dem Benutzerprofil gesichert und sind nicht in dieser Sicherung - sie wurden ausgelassen.",
+                            $"[WARNING] {foldersAndFiles.Count} of {result.Total} icons are folders or files of the old desktop: {Names(foldersAndFiles)}. "
+                            + "They are only backed up with the user profile and are not in this backup - they were skipped."));
             if (inProfile.Count > 0)
                 _log(Loc.Tr($"[WARNUNG] {inProfile.Count} von {result.Total} Symbolen gibt es auf diesem Desktop nicht: {Names(inProfile)}. "
                             + "Sie wurden ausgelassen - am besten zusammen mit dem Benutzerprofil und den Programmen wiederherstellen.",
@@ -2632,10 +3285,10 @@ public sealed class BackupService
             if (foreign.Count > 0)
                 _log(Loc.Tr($"[WARNUNG] {foreign.Count} von {result.Total} Symbolen fehlen hier und stammen nicht aus dem Benutzerprofil: {Names(foreign)}. "
                             + "Solche Verknüpfungen liegen meist auf dem öffentlichen Desktop (für alle Benutzer) und erscheinen, sobald ihr Programm installiert ist. "
-                            + "Danach \"Design & Desktop wiederherstellen\" (Symbole + Taskleiste) noch einmal ausführen, dann kommen auch sie an ihre Stelle.",
+                            + "Danach \"Design & Desktop wiederherstellen\" mit \"Desktop-Symbole\" noch einmal ausführen, dann kommen auch sie an ihre Stelle.",
                             $"[WARNING] {foreign.Count} of {result.Total} icons are missing here and do not come from the user profile: {Names(foreign)}. "
                             + "Such shortcuts usually live on the public desktop (for all users) and appear once their program is installed. "
-                            + "Then run \"Restore design & desktop\" (icons + taskbar) again to put them in place as well."));
+                            + "Then run \"Restore design & desktop\" with \"Desktop icons\" again to put them in place as well."));
         }
         _log(result.Placed > 0
             ? Loc.Tr($"[ERFOLG] {result.Placed} von {result.Total} Desktop-Symbolen an ihre gesicherte Stelle gesetzt.",

@@ -16,7 +16,7 @@
     <Grid Margin="16" RowDefinitions="Auto,*">
 
         <!-- ============ Header ============ -->
-        <Grid Grid.Row="0" ColumnDefinitions="*,Auto" Margin="2,0,2,14">
+        <Grid Grid.Row="0" ColumnDefinitions="*,Auto" Margin="2,0,2,8">
             <StackPanel Grid.Column="0" VerticalAlignment="Center">
                 <TextBlock Classes="appTitle" Text="{Binding WindowTitle}"/>
                 <TextBlock Classes="appSubtitle" Text="{Binding AppSubtitle}" Margin="0,2,0,0"/>
@@ -49,11 +49,11 @@
                     <Grid RowDefinitions="Auto,*" MinHeight="{Binding #LeftScroll.Bounds.Height}">
 
                 <!-- Options & folders -->
-                <Border Grid.Row="0" Classes="panel" Margin="0,0,0,12">
+                <Border Grid.Row="0" Classes="panel" Margin="0,0,0,10">
                     <StackPanel>
                         <TextBlock Classes="section" Text="{Binding SectionOptions}"/>
 
-                        <Grid ColumnDefinitions="130,*,44" Margin="0,0,0,6">
+                        <Grid ColumnDefinitions="130,*,44" Margin="0,0,0,4">
                             <TextBlock Classes="fieldLabel" Text="{Binding LabelQuickSelect}"/>
                             <ComboBox Grid.Column="1" Classes="quick"
                                       ItemsSource="{Binding UserProfiles}"
@@ -62,14 +62,14 @@
                                       IsEnabled="{Binding UiEnabled}"/>
                         </Grid>
 
-                        <Grid ColumnDefinitions="130,*,44" Margin="0,0,0,6">
+                        <Grid ColumnDefinitions="130,*,44" Margin="0,0,0,4">
                             <TextBlock Classes="fieldLabel" Text="{Binding LabelUserProfile}"/>
                             <TextBox Grid.Column="1" Classes="path" Text="{Binding SourcePath}"/>
                             <Button Grid.Column="2" Content="…" Margin="6,0,0,0" Classes="secondary"
                                     Command="{Binding SelectSourceCommand}" IsEnabled="{Binding UiEnabled}"/>
                         </Grid>
 
-                        <Grid ColumnDefinitions="130,*,44" Margin="0,0,0,10">
+                        <Grid ColumnDefinitions="130,*,44" Margin="0,0,0,8">
                             <TextBlock Classes="fieldLabel" Text="{Binding LabelBackupTarget}"/>
                             <TextBox Grid.Column="1" Classes="path" Text="{Binding BackupPath}"/>
                             <Button Grid.Column="2" Content="…" Margin="6,0,0,0" Classes="secondary"
@@ -90,7 +90,7 @@
                         </Grid>
 
                         <!-- Storage monitoring -->
-                        <Grid ColumnDefinitions="*,*" Margin="0,8,0,0">
+                        <Grid ColumnDefinitions="*,*" Margin="0,6,0,0">
                             <Button Grid.Column="0" Classes="secondary" Margin="0,0,4,0"
                                     Content="{Binding BtnCheckStorage}"
                                     Command="{Binding CheckStorageCommand}"
@@ -100,7 +100,9 @@
                                     Command="{Binding ToggleAutoStorageCommand}"
                                     IsEnabled="{Binding UiEnabled}"/>
                         </Grid>
-                        <Border Margin="0,6,0,0" Padding="8,6" CornerRadius="5"
+                        <!-- Kept low: it appears only after the paths are set, and the
+                             window must not need a scroll bar then either. -->
+                        <Border Margin="0,4,0,0" Padding="8,3" CornerRadius="5"
                                 IsVisible="{Binding StorageInfoVisible}"
                                 Background="{DynamicResource Surface0Brush}">
                             <TextBlock Text="{Binding StorageInfo}" TextWrapping="Wrap" FontSize="11"
@@ -206,24 +208,22 @@
                                     </Grid>
                                 </Border>
 
-                                <!-- Design & Desktop: one card, its three parts on the right in the same
-                                     row (right-aligned, so they do not jump when switching between
-                                     backup and restore). Checking a part checks the card as well (see
-                                     PartChanged). On restore a part can only be used if the backup
-                                     contains it. -->
-                                <Border Grid.Row="5" Grid.ColumnSpan="2" Classes="cardHost">
-                                    <Grid ColumnDefinitions="Auto,*">
-                                        <CheckBox Grid.Column="0" Classes="card" Content="{Binding TgDesignDesktop}" IsChecked="{Binding SelDesignDesktop}" IsEnabled="{Binding EnDesignDesktop}" ToolTip.Tip="{Binding TipDesignDesktop}" ToolTip.ShowOnDisabled="True"/>
-                                        <WrapPanel Grid.Column="1" HorizontalAlignment="Right" VerticalAlignment="Center" Margin="18,0,0,0">
-                                            <WrapPanel.Resources>
-                                                <x:Double x:Key="CheckBoxMinHeight">21</x:Double>
-                                            </WrapPanel.Resources>
-                                            <CheckBox Classes="subCard" Margin="0,0,14,0" Content="{Binding TgPartDesign}" IsChecked="{Binding PartDesign}" IsEnabled="{Binding EnPartDesign}" ToolTip.Tip="{Binding TipPartDesign}" ToolTip.ShowOnDisabled="True"/>
-                                            <CheckBox Classes="subCard" Margin="0,0,14,0" Content="{Binding TgPartIcons}" IsChecked="{Binding PartIcons}" IsEnabled="{Binding EnPartIcons}" ToolTip.Tip="{Binding TipPartIcons}" ToolTip.ShowOnDisabled="True"/>
-                                            <CheckBox Classes="subCard" Content="{Binding TgPartScreenshot}" IsChecked="{Binding PartScreenshot}" IsEnabled="{Binding EnPartScreenshot}" ToolTip.Tip="{Binding TipPartScreenshot}" ToolTip.ShowOnDisabled="True"/>
-                                        </WrapPanel>
+                                <!-- Design & Desktop: like the folders under C:\ - checking the box shows
+                                     the list of all its parts (desktop and taskbar, theme, settings), the
+                                     choice is only pre-selected. The button on the right shows how many and
+                                     changes the choice. As large as every other tile. -->
+                                <Border Grid.Row="5" Grid.Column="0" Classes="cardHost">
+                                    <Grid ColumnDefinitions="*,Auto">
+                                        <CheckBox Classes="card" Content="{Binding TgDesignDesktop}" IsChecked="{Binding SelDesignDesktop}" IsEnabled="{Binding EnDesignDesktop}" ToolTip.Tip="{Binding TipDesignDesktop}" ToolTip.ShowOnDisabled="True"/>
+                                        <Button Grid.Column="1" Classes="secondary" Height="20" Padding="7,0" Margin="6,0,0,0" FontSize="11"
+                                                VerticalAlignment="Center" VerticalContentAlignment="Center"
+                                                Content="{Binding DesignButtonText}" IsVisible="{Binding DesignButtonVisible}"
+                                                Command="{Binding ChangeDesignOptionsCommand}" IsEnabled="{Binding UiEnabled}"
+                                                ToolTip.Tip="{Binding TipDesignDesktop}"/>
                                     </Grid>
                                 </Border>
+                                <!-- The fonts: a tile of their own since 1.3.5 Beta 3, before part of the design. -->
+                                <Border Grid.Row="5" Grid.Column="1" Classes="cardHost"><CheckBox Classes="card" Content="{Binding TgFonts}" IsChecked="{Binding SelFonts}" IsEnabled="{Binding EnFonts}" ToolTip.Tip="{Binding TipFonts}" ToolTip.ShowOnDisabled="True"/></Border>
                             </Grid>
                     </Grid>
                 </Border>
@@ -231,19 +231,26 @@
                     </Grid>
                 </ScrollViewer>
 
-                <StackPanel Grid.Row="1" Margin="0,12,0,0">
-                    <Border IsVisible="{Binding ProgressVisible}" Margin="0,0,0,8"
-                            Padding="10,8" CornerRadius="6"
-                            Background="{DynamicResource Surface0Brush}">
-                        <StackPanel>
-                            <TextBlock Text="{Binding ProgressText}" FontSize="12"
-                                       Foreground="{DynamicResource TextBrush}" Margin="0,0,0,6"/>
-                            <ProgressBar IsIndeterminate="True" Height="6" CornerRadius="3"/>
-                        </StackPanel>
-                    </Border>
+                <!-- During a run the progress takes the place of the start button - it
+                     is locked then anyway. Above it, the progress would take height from
+                     the left column and force a scroll bar. Same size as the button.
+                     No tooltip on the text: the mouse rests where the button was, and a
+                     tooltip left open after the run would cover the button. -->
+                <Grid Grid.Row="1" Margin="0,4,0,0">
                     <Button Classes="action" Content="{Binding BtnExecute}"
-                            Command="{Binding ExecuteCommand}" IsEnabled="{Binding UiEnabled}"/>
-                </StackPanel>
+                            Command="{Binding ExecuteCommand}" IsEnabled="{Binding UiEnabled}"
+                            IsVisible="{Binding !ProgressVisible}"/>
+                    <Border Name="RunProgress" IsVisible="{Binding ProgressVisible}" Height="34" Margin="4,6,4,4"
+                            Padding="10,3" CornerRadius="5"
+                            Background="{DynamicResource Surface0Brush}">
+                        <Grid RowDefinitions="*,Auto">
+                            <TextBlock Text="{Binding ProgressText}" FontSize="11" VerticalAlignment="Center"
+                                       TextTrimming="CharacterEllipsis"
+                                       Foreground="{DynamicResource TextBrush}"/>
+                            <ProgressBar Grid.Row="1" IsIndeterminate="True" Height="4" MinHeight="4" CornerRadius="2" Margin="0,2,0,1"/>
+                        </Grid>
+                    </Border>
+                </Grid>
             </Grid>
 
             <!-- ============ Right column: log ============ -->

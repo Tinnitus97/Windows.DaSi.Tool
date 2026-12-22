@@ -13,7 +13,9 @@ public enum BackupItem
     Firefox, Edge, Chrome, Brave, Opera, Thunderbird,
     Winget, Wlan, Printer, Design, DesktopShot,
     /// <summary>Folders under C:\ (the user's own folders on the system drive).</summary>
-    Drive
+    Drive,
+    /// <summary>The fonts someone installed themselves - a tile of its own since 1.3.5 Beta 3, before part of the design.</summary>
+    Fonts,
 }
 
 /// <summary>A program whose profile is backed up.</summary>
@@ -213,8 +215,8 @@ public static class AppCatalog
         {
             if (string.IsNullOrWhiteSpace(folder) || !Directory.Exists(folder)) return false;
             if (Enum.GetValues<BackupItem>().Any(p => Contains(folder, p))) return true;
-            return Directory.EnumerateFiles(folder, "Sicherung-Protokoll_*.txt").Any()
-                || Directory.EnumerateFiles(folder, "Wiederherstellung-Protokoll_*.txt").Any();
+            return Directory.EnumerateFiles(folder, BackupFolders.BackupReportPrefix + "*.txt").Any()
+                || Directory.EnumerateFiles(folder, BackupFolders.RestoreReportPrefix + "*.txt").Any();
         }
         catch { return false; }
     }
@@ -236,6 +238,7 @@ public static class AppCatalog
             BackupItem.Design => ("kein Design (weder Hintergrund noch Design-Einstellungen)", "no design (neither wallpaper nor design settings)"),
             BackupItem.DesktopShot => ("weder Desktop-Symbole noch Screenshot", "neither desktop icons nor a screenshot"),
             BackupItem.Drive => ($"keine Ordner von {DriveFolders.Root}", $"no folders from {DriveFolders.Root}"),
+            BackupItem.Fonts => ("keine Schriftarten", "no fonts"),
             BackupItem.Opera => ("kein Opera-Profil", "no Opera profile"),
             _ => ($"kein {p}-Profil", $"no {p} profile"),
         };
@@ -246,17 +249,27 @@ public static class AppCatalog
     public static bool HasDesktopScreenshot(string backup)
         => DesktopScreenshot.FindImages(Path.Combine(backup, DesktopScreenshot.FolderName)).Count > 0;
 
-    /// <summary>Design &amp; Desktop, part Icons + taskbar: icon positions or taskbar in the backup?</summary>
-    public static bool HasDesktopIcons(string backup) => DesktopIcons.Exists(backup) || Taskbar.Exists(backup);
+    /// <summary>Design &amp; Desktop: icon positions or taskbar in the backup?</summary>
+    public static bool HasDesktopIcons(string backup) => HasIconPositions(backup) || HasPinnedPrograms(backup) || HasSharedDesktops(backup);
+
+    /// <summary>Design &amp; Desktop, option desktop icons: their positions, or the shortcuts backed up without the profile.</summary>
+    public static bool HasIconPositions(string backup) => DesktopIcons.Exists(backup) || Directory.Exists(DesktopFiles.BackupFolder(backup));
+
+    /// <summary>Design &amp; Desktop, option desktop icons + Public and Default: shortcuts of a shared desktop.</summary>
+    public static bool HasSharedDesktops(string backup)
+        => DesktopFiles.SharedNames.Any(n => DesktopFiles.Content(DesktopFiles.SharedSavedFolder(backup, n)).Shortcuts.Count > 0);
+
+    /// <summary>Design &amp; Desktop, option pinned programs.</summary>
+    public static bool HasPinnedPrograms(string backup) => Taskbar.Exists(backup);
 
     /// <summary>Is there a wallpaper image in the backup?</summary>
     public static bool HasWallpaper(string backup)
-        => HasFiles(Path.Combine(backup, "Hintergrundbild"), "*", without: ".txt");
+        => HasFiles(Path.Combine(backup, BackupFolders.LegacyWallpaper), "*", without: ".txt");
 
     /// <summary>Is the item in the backup?</summary>
     private static bool Contains(string backup, BackupItem p)
     {
-        var profile = Path.Combine(backup, "Benutzerprofil");
+        var profile = Path.Combine(backup, BackupFolders.Profile);
         return p switch
         {
             BackupItem.Profile => Directory.Exists(profile),
@@ -265,11 +278,13 @@ public static class AppCatalog
             BackupItem.Opera => Opera.Variants(Path.Combine(backup, Opera.BackupFolder)).Count > 0,
             BackupItem.Winget => File.Exists(Path.Combine(backup, "Winget", "Export.json"))
                             || File.Exists(Path.Combine(backup, "Export.json")),
-            BackupItem.Wlan => HasFiles(Path.Combine(backup, "WLAN-Profile"), "*.xml"),
-            BackupItem.Printer => File.Exists(Path.Combine(backup, "Drucker", "Drucker.printerExport")),
-            BackupItem.Design => HasWallpaper(backup) || DesignSettings.Exists(backup),
+            BackupItem.Wlan => HasFiles(Path.Combine(backup, BackupFolders.Wifi), "*.xml"),
+            BackupItem.Printer => File.Exists(Path.Combine(backup, BackupFolders.Printers, BackupFolders.PrinterExport)),
+            // The fonts are a tile of their own - a backup of only fonts holds no design.
+            BackupItem.Design => HasWallpaper(backup) || DesignSettings.HoldsDesign(backup),
             BackupItem.DesktopShot => HasDesktopScreenshot(backup) || HasDesktopIcons(backup),
             BackupItem.Drive => DriveFolders.Exists(backup),
+            BackupItem.Fonts => DesignSettings.HoldsFonts(backup),
             _ => Programs.FirstOrDefault(a => a.Item == p) is { } app && Directory.Exists(Path.Combine(backup, app.BackupFolder)),
         };
     }
