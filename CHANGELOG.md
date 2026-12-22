@@ -7,14 +7,99 @@ die Versionierung folgt [Semantic Versioning](https://semver.org/lang/de/).
 
 ---
 
-## [Unveröffentlicht]
+## [1.3.5] - 2026-12-22
+
+Die fertige Fassung der Betas 1 bis 4 – hier alles, was sich gegenüber
+[1.3.0](https://github.com/Tinnitus97/Windows.DaSi.Tool/releases/tag/1.3.0) ändert. Die
+Einzelheiten jeder Beta stehen in ihren Abschnitten weiter unten.
+
+> **Sicherungen:** Die 1.3.5 stellt Sicherungen aller älteren Versionen weiter wieder her. In einer neuen Sicherung liegt jeder Teil von *Design & Desktop* in einem eigenen Ordner – ältere Versionen finden Design, Schriftarten, angeheftete Programme und Desktop-Symbole-Alle darin nicht mehr. Eine Sicherung der 1.3.5 also mit der 1.3.5 (oder neuer) wiederherstellen.
+
+### Hinzugefügt
+
+- **Design & Desktop: jeder Teil einzeln wählbar – wie bei „Ordner unter C:\“.** Beim
+  Anhaken der Kachel erscheint eine Liste mit zehn Punkten in drei Gruppen mit je zwei
+  Spalten:
+  - *Desktop und Taskleiste:* Desktop-Symbole, Taskleiste – Desktop-Symbole-Alle,
+    Desktop-Foto
+  - *Theme:* Farben, Akzentfarbe – Hintergrund
+  - *Einstellungen:* Start, Angeheftete Programme – Mauszeiger, Ordneroptionen
+
+  Der Haken vor einer Gruppe wählt alle ihre Punkte an oder ab. Unter jedem Punkt steht
+  beim Sichern, was dazugehört, beim Wiederherstellen, was die Sicherung davon enthält
+  („dunkel“, „#0063B1“); was sie nicht enthält, ist ausgegraut. „Übernehmen“ merkt die
+  Auswahl vor, der Knopf in der Kachel zeigt die Anzahl („9 …“). Vorgewählt ist beim
+  Sichern alles außer dem Desktop-Foto und Desktop-Symbole-Alle, beim Wiederherstellen,
+  was in der Sicherung liegt. Was nicht gewählt ist, kommt nicht in die Sicherung und wird
+  nicht wiederhergestellt; das Protokoll nennt es. *Desktop-Symbole* und *Angeheftete
+  Programme* laufen getrennt: Nur die angehefteten Programme wiederherzustellen lässt die
+  Symbole in Ruhe, nur die Symbole startet den Explorer nicht neu.
+- **Ordneroptionen des Explorers:** Dateiendungen, versteckte und geschützte
+  Systemdateien, „Explorer öffnen mit“, Navigationsbereich, Kontrollkästchen,
+  Schnellzugriff, Statusleiste, Vorschau, voller Pfad in der Titelleiste und weitere –
+  nicht die Ansicht einzelner Ordner. Neu geöffnete Explorer-Fenster übernehmen sie
+  sofort, vollständig nach dem nächsten Anmelden.
+- **Mehr von der Taskleiste:** Copilot-Schaltfläche, Zähler und Blinken auf
+  Taskleisten-Symbolen, „Desktop anzeigen“ in der Ecke, Sekunden in der Uhr, „Task
+  beenden“ per Rechtsklick, alle Symbole im Infobereich und *automatisch ausblenden* (auf
+  der laufenden Taskleiste sofort).
+- **Schriftarten – eine eigene Kachel.** Gesichert werden die selbst installierten
+  Schriftarten: die „nur für mich“ installierten und die für alle Benutzer, die nicht von
+  Windows stammen (deren Dateien gehören TrustedInstaller). Zurück kommen sie für alle
+  Benutzer, schon vorhandene bleiben unangetastet. Die Schriftarten von Microsoft Office
+  bleiben draußen, sie kommen mit Office wieder.
+- **Desktop-Symbole ohne Benutzerprofil: die Verknüpfungen selbst kommen mit.** Wird das
+  Profil nicht gesichert, sichert das Tool die Verknüpfungen auf dem Desktop (`.lnk`,
+  `.url`) mit, Ordner und Dateien dort nicht – die nennt das Protokoll. Schon beim Start
+  fragt ein Fenster nach, was danach nicht funktioniert. Beim Wiederherstellen kommen
+  fehlende Verknüpfungen vor dem Anordnen zurück, vorhandene bleiben.
+- **Desktop-Symbole-Alle:** dazu die Verknüpfungen der gemeinsamen Desktops *Public*
+  (`C:\Users\Public\Desktop`, dort legen Installationsprogramme ihre Symbole meist ab) und
+  *Default* (Vorlage für neue Benutzerkonten). Von *Desktop-Symbole* und
+  *Desktop-Symbole-Alle* lässt sich immer nur einer anhaken.
 
 ### Geändert
 
-- **Avalonia 12.2.2** (Beta 4: 12.2.1) für die Oberfläche und `Avalonia.Headless` in den
-  GUI-Prüfungen – der Pull Request von Dependabot (#25). Allein auf `main` war er rot wie
-  schon #24: Er hob nur die Projektdatei des Programms an, `Avalonia.Headless` blieb auf
-  dem alten Stand.
+- **Jeder Teil in einem eigenen Ordner der Sicherung:** `Design\Hintergrund`,
+  `Design\Farben`, `Design\Akzentfarbe`, `Design\Mauszeiger`, `Design\Taskleiste`,
+  `Design\Start`, `Design\Ordneroptionen`, `Schriftarten`, `Desktop-Symbole-Alle` und
+  `Angeheftete-Programme` – vorher stand das ganze Design in `Design\Design.json`. Fehlt
+  ein neuer Ordner, liest das Tool den Teil aus dem alten Aufbau. Wer in einen alten
+  Sicherungsordner sichert, bekommt die gesicherten Teile im neuen Aufbau.
+- **Hauptfenster ohne Rollbalken**, auch mit der grünen Speicherzeile und während eines
+  Laufs: Der Fortschritt steht dann an der Stelle des Start-Knopfs.
+- **Design & Desktop ist so groß wie jede andere Kachel.** Die drei Haken der 1.3.0
+  (*Design*, *Symbole + Taskleiste*, *Screenshot*) sind in der Liste aufgegangen.
+- **Die Überschriften im Protokoll nennen die gewählten Teile**, etwa „Design
+  (Hintergrund, Farben, Akzentfarbe …)“.
+- **Die Update-Prüfung kennt Vorabversionen:** Eine Beta gilt als älter als die fertige
+  Version und bietet sie beim Start an.
+- **Avalonia 12.2.2** (vorher 12.1.6) für die Oberfläche – mit den Pull Requests #24 und
+  #25 von Dependabot.
+
+### Behoben
+
+- **Verknüpfungen fragten nach Anmeldedaten für den alten PC.** Windows hatte in
+  Verknüpfungen auf Programme unter AppData (Spotify, Discord) einen Netzwerkpfad zum alten
+  Rechner gespeichert, wenn dort `C:\Users` freigegeben war. Das Tool entfernt den Verweis
+  auf den alten PC – bei zurückgelegten Verknüpfungen und bei denen, die schon auf dem
+  Desktop liegen. Verweise auf andere Rechner wie ein NAS bleiben.
+- **WLAN-Export mit Leerzeichen im Sicherungspfad** brach mit einem Syntaxfehler von netsh
+  ab. Jetzt exportiert netsh in einen eigenen Arbeitsordner, der danach sofort gelöscht
+  wird.
+- **Englische Oberfläche:** die letzten deutschen Reste übersetzt; das Protokoll nennt jede
+  Aktion in der eingestellten Sprache.
+
+### Intern
+
+- Vorabversionen (Betas) lassen sich veröffentlichen, ohne dass eingesetzte Programme sie
+  als Update angeboten bekommen (`docs/RELEASING.md`).
+- Deutsche Namen im Quelltext nur noch, wo sie nötig sind: Die Ordner- und Dateinamen der
+  Sicherung bleiben deutsch (`Services/BackupFolders.cs`), jeder angezeigte Text kommt in
+  beiden Sprachen.
+- Neue Prüfungen, unter anderem: Sicherungen von 1.2.8, 1.3.0 und der Betas werden
+  gelesen, die Auswahlliste von Design & Desktop am echten Fenster, Sichern und
+  Wiederherstellen einzelner Teile am echten Windows.
 
 ---
 
@@ -1262,6 +1347,7 @@ PowerShell/WPF-Skripts als native C#-Anwendung mit Avalonia.
 
 ---
 
+[1.3.5]: https://github.com/Tinnitus97/Windows.DaSi.Tool/releases/tag/1.3.5
 [1.3.5-beta.4]: https://github.com/Tinnitus97/Windows.DaSi.Tool/releases/tag/1.3.5-beta.4
 [1.3.5-beta.3]: https://github.com/Tinnitus97/Windows.DaSi.Tool/releases/tag/1.3.5-beta.3
 [1.3.5-beta.2]: https://github.com/Tinnitus97/Windows.DaSi.Tool/releases/tag/1.3.5-beta.2
