@@ -18,8 +18,9 @@
 Entwickelt für IT-Administratoren und Power-User. Das Tool vereint die Robustheit
 von **Robocopy** mit einer modernen, zweisprachigen Oberfläche und sichert in einem
 Durchgang Benutzerprofile, Browserdaten, installierte Programme, WLAN-Zugänge,
-Drucker, eigene Ordner unter `C:\` und das Design (Hintergrund, Hell/Dunkel, Akzentfarbe …) — und stellt sie auf dem neuen Rechner wieder her.
-Auch die Desktop-Symbole kommen wieder an ihre Stelle.
+Drucker, eigene Ordner unter `C:\`, das Design (Hintergrund, Hell/Dunkel, Akzentfarbe, Ordneroptionen …) und die selbst
+installierten Schriftarten — und stellt sie auf dem neuen Rechner wieder her. Auch die Desktop-Symbole kommen wieder an
+ihre Stelle.
 
 <div align="center">
 <img src="docs/images/main-window.png" alt="Hauptfenster des Windows DaSi Tool nach einer Sicherung" width="850">
@@ -39,7 +40,7 @@ Auch die Desktop-Symbole kommen wieder an ihre Stelle.
 | **Drucker** | Warteschlangen, Treiber, Ports und Einstellungen über PrintBRM in einer Datei |
 | **Ordner unter C:\\** | Eigene Ordner direkt auf dem Systemlaufwerk (etwa `C:\Daten`, `C:\Scans`), beim Anhaken der Kachel aus einer Liste vorgemerkt – die Ordner von Windows (Windows, Programme, Benutzer …) sind darin ausgeblendet |
 | **Design & Desktop** – Design | Der **Hintergrund**: das Bild samt Darstellung (*Füllen*, *Anpassen* …), an derselben Stelle im gewählten Profil, auch wenn der Benutzer dort anders heißt – oder eine **Volltonfarbe**. Dazu die **Design-Einstellungen** von Windows: *Hell/Dunkel* für Windows und Apps, *Akzentfarbe* (auch „automatisch“ und auf Start, Taskleiste und Titelleisten), *Transparenz*, *Mauszeiger* (Schema und Größe), *Taskleiste* (Ausrichtung, Suche, Taskansicht, Gruppieren, Copilot, Infobereich, Sekunden in der Uhr, „Task beenden“, automatisch ausblenden), *Start* und die *Ordneroptionen* des Explorers (Dateiendungen, versteckte und geschützte Dateien, Explorer öffnen mit, Navigationsbereich, Kontrollkästchen, Schnellzugriff, Statusleiste, Vorschau …; nicht die Ansicht einzelner Ordner). Gelesen und gesetzt wird beim angemeldeten Benutzer, auch wenn das Tool per Admin-Abfrage unter einem anderen Konto läuft, damit der Hintergrund nach einem Neustart bleibt; Hell/Dunkel gilt sofort, die Akzentfarbe auf Titelleisten teils erst nach dem nächsten Anmelden. Jeder Teil liegt in einem eigenen Ordner unter `Design` der Sicherung (`Design\Hintergrund` mit dem Bild, `Design\Farben`, `Design\Akzentfarbe` …, siehe [Aufbau der Sicherung](#aufbau-der-sicherung)) |
-| **Design & Desktop** – Desktop | Die Positionen der Desktop-Symbole (wie DesktopOK, beim Wiederherstellen automatisch zurückgesetzt), die an die Taskleiste angehefteten Programme und auf Wunsch ein Foto des Desktops, ein Bild pro Monitor. Jeder Teil von *Design & Desktop* ist einzeln wählbar – beim Anhaken erscheint die Liste, wie bei *Ordner unter C:\* |
+| **Design & Desktop** – Desktop | Die Positionen der Desktop-Symbole (wie DesktopOK, beim Wiederherstellen automatisch zurückgesetzt) – ohne Profilsicherung samt ihren Verknüpfungen, auf Wunsch auch die der gemeinsamen Desktops *Public* und *Default* –, die an die Taskleiste angehefteten Programme und auf Wunsch ein Foto des Desktops, ein Bild pro Monitor. Jeder Teil von *Design & Desktop* ist einzeln wählbar – beim Anhaken erscheint die Liste, wie bei *Ordner unter C:\* |
 | **Schriftarten** | Eine eigene Kachel: die **selbst installierten Schriftarten** – die „nur für mich“ installierten und die für alle Benutzer, die nicht von Windows stammen (Windows-eigene Dateien gehören TrustedInstaller) – ohne die von Microsoft Office, die mit Office wiederkommen; zurück kommen sie für alle Benutzer, schon vorhandene bleiben unangetastet. Sie liegen im eigenen Ordner `Schriftarten` der Sicherung, aufgeführt in `Schriftarten.json` |
 
 > **WLAN-Schlüssel liegen im Klartext in der Sicherung.** Damit sie auf einem anderen
@@ -76,8 +77,9 @@ Punkte, die nichts zu tun hätten, sind **ausgegraut** und lassen sich nicht ank
 - **Wiederherstellen:** Jeder Punkt ist gesperrt, den die gewählte Sicherung nicht
   enthält. Unten im Bild: Gesichert wurden Profil samt AppData, Firefox, Edge,
   Opera, die Programmliste und die Symbolpositionen des Desktops. Alles andere ist
-  grau, auch *Ordner unter C:\*. In der Liste von *Design & Desktop* lässt sich nur
-  *Desktop-Symbole* wählen, alles andere steht dort mit „nicht in der Sicherung“. Die oben vorgemerkten Ordner unter `C:\` gelten nur fürs
+  grau, auch *Ordner unter C:\* und *Schriftarten*. In der Liste von *Design & Desktop*
+  lässt sich nur *Desktop-Symbole* wählen („1 …“), alles andere steht dort mit „nicht in
+  der Sicherung“. Die oben vorgemerkten Ordner unter `C:\` gelten nur fürs
   Sichern und sind beim Umschalten verworfen. *WLAN-Profile* sind nur frei, wenn die
   Sicherung welche enthält und dieser PC einen WLAN-Adapter hat, in den sie sich
   einspielen lassen.
@@ -226,7 +228,7 @@ verworfen.
 Nach einer Neuinstallation ist der Desktop leer, und kaum jemand weiß noch, wo seine
 Verknüpfungen lagen. Die Kachel **Design & Desktop** fasst alles zusammen, was zum
 Aussehen des Arbeitsplatzes gehört – und jeder Teil davon ist einzeln wählbar, so wie bei
-*Ordner unter C:\*: Beim Anhaken erscheint eine Liste mit elf Punkten in drei Gruppen, jede
+*Ordner unter C:\*: Beim Anhaken erscheint eine Liste mit zehn Punkten in drei Gruppen, jede
 mit einer linken und einer rechten Spalte:
 
 | Gruppe | Links | Rechts |
@@ -235,18 +237,22 @@ mit einer linken und einer rechten Spalte:
 | **Theme** | Farben, Akzentfarbe | Hintergrund |
 | **Einstellungen** | Start, Angeheftete Programme | Mauszeiger, Ordneroptionen |
 
+<div align="center">
+<img src="docs/images/design-selection.png" alt="Die Liste von Design & Desktop beim Sichern: drei Gruppen mit je zwei Spalten, neun von zehn Punkten gewählt" width="460">
+</div>
+
 Der Haken vor einer Gruppe wählt alle ihre Punkte an oder ab; ist nur ein Teil gewählt,
 zeigt er das an, und ein Klick wählt die ganze Gruppe. Unter jedem Punkt steht beim
 Sichern, was dazugehört, beim Wiederherstellen, was die Sicherung davon enthält (etwa
 „dunkel“, „#0063B1“); was sie nicht enthält, ist ausgegraut. „Übernehmen“ merkt die Auswahl
 nur vor; los geht es mit *Ausgewählte Aktionen starten*. Der Knopf in der Kachel zeigt, wie
 viele Punkte vorgemerkt sind („9 …“), und öffnet die Liste wieder; welche, steht im
-Tooltip. Die **Schriftarten** sind seit 1.3.5 Beta 3 eine eigene Kachel daneben. Beim
-Sichern ist alles außer dem Foto und *Desktop-Symbole-Alle* vorgewählt; was nicht gewählt ist, kommt auch nicht in die Sicherung. Beim
-Wiederherstellen ist vorgewählt, was in der Sicherung liegt – das Foto nur, wenn es
-weder Symbolpositionen noch angeheftete Programme gibt (dann ordnet man nach ihm). Bis
-1.3.5 Beta 1 hatte die Kachel dafür drei eigene Haken (*Design & Schriften*,
-*Desktop-Symbole + Taskleiste*, *Desktop-Foto*).
+Tooltip. Die **Schriftarten** sind eine eigene Kachel daneben. Beim Sichern ist alles
+außer dem Foto und *Desktop-Symbole-Alle* vorgewählt; was nicht gewählt ist, kommt auch
+nicht in die Sicherung. Beim Wiederherstellen ist vorgewählt, was in der Sicherung liegt –
+das Foto nur, wenn es weder Symbolpositionen noch angeheftete Programme gibt (dann ordnet
+man nach ihm). Bis 1.3.0 hatte die Kachel dafür drei eigene Haken (*Design*,
+*Symbole + Taskleiste*, *Screenshot*).
 
 **Desktop-Symbole** (wie *DesktopOK*), nur der Desktop des Benutzers: Das Tool merkt sich,
 welches Symbol wo liegt, und setzt beim Wiederherstellen jedes wieder an seine Stelle —
@@ -301,9 +307,10 @@ Symbole** samt Reihenfolge und heftet sie wieder an (der Explorer startet dafür
   besten läuft der Punkt deshalb zusammen mit Benutzerprofil und Programmen — er
   kommt in der Warteschlange ohnehin zuletzt. Verknüpfungen, die nicht aus dem
   Profil stammen (meist vom öffentlichen Desktop für alle Benutzer), nennt es
-  getrennt: Sie erscheinen erst mit ihrem Programm. Danach den Punkt einfach noch
-  einmal ausführen.
-- **Taskleiste:** Gesichert werden die angehefteten Verknüpfungen (Ordner
+  getrennt: Sie erscheinen erst mit ihrem Programm – oder gleich mit
+  *Desktop-Symbole-Alle*, das sie mitsichert. Danach den Punkt einfach noch einmal
+  ausführen.
+- **Angeheftete Programme:** Gesichert werden die angehefteten Verknüpfungen (Ordner
   `User Pinned\TaskBar` im Profil) und ihre Reihenfolge samt angehefteter Store-Apps
   (Registry-Schlüssel `Taskband`). Der Explorer liest beides nur beim Start. Beim
   Wiederherstellen startet er deshalb kurz neu, offene Explorer-Fenster schließen sich
@@ -340,7 +347,7 @@ denen unter *Einstellungen → Anzeige → Identifizieren* überein. Beim
 Nachsehen und Anordnen von Hand.
 
 Beim Wiederherstellen ist nur wählbar, was in der Sicherung liegt: Enthält sie nur
-Symbole und Taskleiste, lässt sich *Desktop-Foto* in der Liste nicht wählen und umgekehrt. Sicherungen
+Symbole und angeheftete Programme, lässt sich *Desktop-Foto* in der Liste nicht wählen und umgekehrt. Sicherungen
 früherer Versionen (getrennte Kacheln *Design* und *Desktop-Layout*) lassen sich
 weiter wiederherstellen.
 
@@ -350,8 +357,8 @@ weiter wiederherstellen.
 
 #### Aufbau der Sicherung
 
-Seit 1.3.5 Beta 4 liegt jeder Teil von *Design & Desktop* und die Schriftarten in einem
-eigenen Ordner:
+Seit 1.3.5 liegt jeder Teil von *Design & Desktop* und die Schriftarten in einem eigenen
+Ordner:
 
 | Ordner | Inhalt |
 |---|---|
@@ -369,9 +376,9 @@ einer Datei, die Schriftarten in `Design\Schriftarten`), `Desktop-Symbole\Taskle
 `Hintergrundbild`. Fehlt ein neuer Ordner, nimmt es den Teil aus dem alten Aufbau. Wer in
 einen alten Sicherungsordner sichert, bekommt die gesicherten Teile im neuen Aufbau; die
 Schriftarten einer alten `Design.json` wandern dabei nach `Schriftarten`. Ältere Versionen
-des Tools (bis 1.3.5 Beta 3) finden Design, Schriftarten, angeheftete Programme und
-*Desktop-Symbole-Alle* in einer neuen Sicherung nicht mehr – zum Wiederherstellen diese oder
-eine neuere Version nehmen.
+des Tools (1.3.0 und früher, auch die ersten drei Betas der 1.3.5) finden Design,
+Schriftarten, angeheftete Programme und *Desktop-Symbole-Alle* in einer neuen Sicherung
+nicht mehr – zum Wiederherstellen die 1.3.5 oder neuer nehmen.
 
 ### Speicherprüfung mit Ampel
 
@@ -531,6 +538,12 @@ sind kein Hindernis.
 > [Releases](https://github.com/Tinnitus97/Windows.DaSi.Tool/releases) holen. Ab 1.1.0
 > ist beides behoben.
 
+**Vorabversionen (Betas)** bekommen eingesetzte Programme nicht angeboten: Sie stehen in den
+[Releases](https://github.com/Tinnitus97/Windows.DaSi.Tool/releases) als *Pre-release* und
+werden von Hand geholt, `update.json` bleibt dabei auf der letzten fertigen Version. Eine
+Beta trägt ihre Endung in der Nummer (Titelleiste: *1.3.5 Beta 4*) und gilt als älter als die
+fertige Version – sobald die erscheint, meldet die Beta sie beim Start.
+
 Für ein internes Spiegelverzeichnis lässt sich in `Update-Url.txt` **neben der
 EXE** eine abweichende Adresse hinterlegen — eine Zeile, vollständige
 `https://…`-Adresse.
@@ -585,7 +598,7 @@ auf der Kommandozeile — steht in **[docs/RELEASING.md](docs/RELEASING.md)**.
 | | |
 | --- | --- |
 | **Sprache** | C# |
-| **UI-Framework** | [Avalonia](https://avaloniaui.net/) 12.2.1 |
+| **UI-Framework** | [Avalonia](https://avaloniaui.net/) 12.2.2 |
 | **Zielplattform** | .NET 10 (LTS), `win-x64`, self-contained, festgelegt in `global.json` |
 | **Dateioperationen** | Robocopy mit Spiegelung, Ausschlusslisten und Multithreading |
 | **Prozess-Handling** | Browser und Thunderbird werden vor dem Backup automatisch geschlossen, um Dateikonflikte zu vermeiden |
