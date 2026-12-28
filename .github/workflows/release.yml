@@ -105,6 +105,12 @@ jobs:
             Write-Host "::error::CHANGELOG.md needs a section '## [$version] - <date>' - it becomes the text of the release."
             exit 1
           }
+          # In English, "what's new" after the update comes from CHANGELOG.en.md.
+          # A beta may still be under "Unreleased", as in CHANGELOG.md.
+          if ($prerelease -ne 'true' -and -not (Select-String -Path CHANGELOG.en.md -SimpleMatch "## [$version]" -Quiet)) {
+            Write-Host "::error::CHANGELOG.en.md needs a section '## [$version] - <date>' - in English the window after the update would show the German text."
+            exit 1
+          }
 
           "version=$version"           >> $env:GITHUB_OUTPUT
           "readable=$readable"         >> $env:GITHUB_OUTPUT

@@ -150,7 +150,16 @@ internal static class Program
         return owner.OwnedWindows.LastOrDefault() ?? throw new TimeoutException("No dialog appeared.");
     }
 
-    private static string DialogText(Window d) => string.Join("\n", All<TextBlock>(d).Select(t => t.Text));
+    private static string DialogText(Window d) => string.Join("\n", All<TextBlock>(d).Select(TextOf));
+
+    /// <summary>
+    /// The text of a TextBlock - also when it is made of inlines (bold, code),
+    /// as in "what's new"; then Text itself is empty.
+    /// </summary>
+    private static string? TextOf(TextBlock t)
+        => t.Inlines is { Count: > 0 } inlines
+            ? string.Concat(inlines.OfType<Avalonia.Controls.Documents.Run>().Select(r => r.Text))
+            : t.Text;
 
     /// <summary>Waits for the dialog, checks its text and clicks the answer.</summary>
     private static async Task<string> Answer(Window owner, string answer, string? expected = null, string? checkName = null)
@@ -1123,11 +1132,37 @@ internal static class Program
             Check("... from which version to which", text.Contains("Von 1.2.8 auf 1.3.5"), text);
             Check("... every version since, with its date", text.Contains("Version 1.3.5  (22.12.2026)") && text.Contains("Version 1.3.0  (29.11.2026)")
                                                          && !text.Contains("Version 1.2.8") && !text.Contains("beta"), text);
+            var german = WhatsNew.Since("1.2.8", "1.3.5", english: false);
+            Check("... and their content from CHANGELOG.md",
+                german.Count == 2 && german.All(v => v.Lines.All(l => text.Contains(string.Concat(l.Runs.Select(r => r.Text))))),
+                string.Concat(german[0].Lines[1].Runs.Select(r => r.Text)));
             Check("OK closes it", await WaitFor(() => showing.IsCompleted) && w.OwnedWindows.Count == 0);
             Check("the log names the update", vm.LogText.Contains("Aktualisiert von Version 1.2.8 auf 1.3.5"), vm.LogText);
 
             var again = vm.ShowWhatsNewAfterUpdate();
             Check("at the next start: nothing more", await WaitFor(() => again.IsCompleted) && w.OwnedWindows.Count == 0);
+
+            // The same update with the interface in English: the window in
+            // English, the date international, the text from CHANGELOG.en.md -
+            // German where a version is not there.
+            var language = Localizer.I.Lang;
+            try
+            {
+                Localizer.I.Lang = AppLang.En;
+                WhatsNew.RememberPrevious("1.2.8");
+                var english = vm.ShowWhatsNewAfterUpdate();
+                var textEn = await Answer(w, "OK", "Windows DaSi Tool has been updated", "English: the window is in English");
+                var expected = WhatsNew.Since("1.2.8", "1.3.5", english: true);
+                var firstSection = string.Concat(expected[0].Lines[0].Runs.Select(r => r.Text));
+                Check("English: from which version to which", textEn.Contains("From 1.2.8 to 1.3.5. This is new:"), textEn);
+                Check("English: every version with an international date",
+                    textEn.Contains("Version 1.3.5  (2026-12-22)") && textEn.Contains("Version 1.3.0  (2026-11-29)"), textEn);
+                Check("English: the text comes from CHANGELOG.en.md, otherwise German",
+                    expected.Count == 2 && textEn.Contains(firstSection), firstSection);
+                Check("English: OK closes it", await WaitFor(() => english.IsCompleted) && w.OwnedWindows.Count == 0);
+                Check("English: the log names the update in English", vm.LogText.Contains("Updated from version 1.2.8 to 1.3.5"), vm.LogText);
+            }
+            finally { Localizer.I.Lang = language; }
         }
         finally
         {
