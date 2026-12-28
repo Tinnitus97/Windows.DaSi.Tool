@@ -310,7 +310,8 @@ internal static partial class Program
         Localizer.I.Lang = AppLang.De;
         Check("download: wrong checksum reported in English", !wrongEn.Success && wrongEn.Error!.StartsWith("Checksum does not match"), wrongEn.Error);
         var without = UpdateService.DownloadAsync(server.BaseUrl + "neu.exe", "", target, CancellationToken.None).GetAwaiter().GetResult();
-        Check("download: without a checksum it is only downloaded", without.Success && File.Exists(target));
+        Check("download: without a checksum nothing is downloaded", !without.Success && !File.Exists(target)
+              && without.Error!.Contains("sha256"), without.Error);
         var absent = UpdateService.DownloadAsync(server.BaseUrl + "fehlt.exe", sha, target, CancellationToken.None).GetAwaiter().GetResult();
         Check("download: 404 -> rejected, nothing left behind", !absent.Success && !File.Exists(target));
         thrown = false;

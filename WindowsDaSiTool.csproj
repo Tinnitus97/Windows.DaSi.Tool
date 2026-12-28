@@ -76,6 +76,9 @@
   <!-- Shown once after an update (Services/WhatsNew.cs). -->
   <ItemGroup>
     <EmbeddedResource Include="CHANGELOG.md" LogicalName="CHANGELOG.md" />
+    <!-- WithCulture="false": otherwise MSBuild would take the ".en" for a
+         language and move the file into a satellite DLL next to the EXE. -->
+    <EmbeddedResource Include="CHANGELOG.en.md" LogicalName="CHANGELOG.en.md" WithCulture="false" />
   </ItemGroup>
 
   <!-- Trimmed and precompiled - see there why not Native AOT. -->

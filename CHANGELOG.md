@@ -5,6 +5,11 @@ Alle nennenswerten Änderungen an diesem Projekt werden hier dokumentiert.
 Das Format orientiert sich an [Keep a Changelog](https://keepachangelog.com/de/1.1.0/),
 die Versionierung folgt [Semantic Versioning](https://semver.org/lang/de/).
 
+Diese Datei steckt in der EXE: Beim ersten Start nach einem Update zeigt das
+Tool, was neu ist – auf Englisch aus `CHANGELOG.en.md`. Jede neue Version
+braucht dort ihren Abschnitt mit gleich vielen Punkten, sonst schlagen die
+Prüfungen fehl. Was nur den Bau betrifft, gehört unter `### Intern`.
+
 ---
 
 ## [Unveröffentlicht]
@@ -22,6 +27,14 @@ die Versionierung folgt [Semantic Versioning](https://semver.org/lang/de/).
 - **Was ist neu?** Beim ersten Start nach einem Update zeigt das Tool einmal,
   was sich geändert hat – bei übersprungenen Versionen alles seither. An
   anderen PCs und bei späteren Starts kommt der Hinweis nicht.
+- Ist das Tool auf Englisch eingestellt, erscheinen die Neuerungen auf
+  Englisch.
+
+### Sicherheit
+
+- **Programm-Update nur mit Prüfsumme.** Fehlte in der `update.json` die
+  SHA256-Summe, wurde die neue EXE ungeprüft eingespielt – und im Protokoll
+  stand trotzdem „Prüfsumme stimmt“. Jetzt wird ohne Summe nichts geladen.
 
 ### Intern
 
@@ -45,6 +58,14 @@ die Versionierung folgt [Semantic Versioning](https://semver.org/lang/de/).
   Das Update von 1.3.5 (noch ohne Merker) wird an der Spur im Arbeitsordner
   erkannt: Nur die Fehlernotiz ist übrig, Tauschskript und neue EXE sind weg.
   Ein gescheiterter Download oder Tausch zählt nicht.
+- Die englischen Neuerungen stehen in `CHANGELOG.en.md` (eingebettet mit
+  `WithCulture="false"`, sonst landete es wegen des `.en` in einer
+  Satelliten-DLL). Die Prüfungen verlangen jede Version ab der ersten
+  englischen in beiden Dateien mit gleich vielen Punkten, `release.yml` beide
+  Abschnitte.
+- `tests/Starttest.ps1` startet die EXE auch mit einer fremden
+  `libSkiaSharp.dll` daneben: Sie darf nicht geladen werden. Das besteht schon
+  so; die Prüfung hält es fest.
 
 ---
 

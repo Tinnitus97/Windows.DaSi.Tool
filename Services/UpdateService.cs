@@ -253,11 +253,21 @@ public static class UpdateService
     /// Downloads a file and compares its SHA256 checksum with the one from
     /// update.json. If it does not match, the file is deleted again: a
     /// half-transferred or tampered file must not take the place of the running
-    /// program.
+    /// program. Without a checksum nothing is downloaded at all.
     /// </summary>
     public static async Task<DownloadResult> DownloadAsync(
         string url, string expectedSha256, string targetFile, CancellationToken ct)
     {
+        // The new EXE replaces the running one. Until now a missing "sha256"
+        // let it through unchecked - and the log still said "checksum
+        // matches". release.yml always writes the checksum; if it is missing,
+        // update.json was built by hand or is damaged.
+        if (string.IsNullOrWhiteSpace(expectedSha256))
+            return new DownloadResult(false, targetFile,
+                Loc.Tr("In der update.json fehlt die Prüfsumme (sha256) – ohne sie wird nichts eingespielt.",
+                       "The checksum (sha256) is missing from update.json – nothing is installed without it."),
+                0);
+
         try
         {
             Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(targetFile))!);
@@ -276,17 +286,14 @@ public static class UpdateService
 
             var size = new FileInfo(targetFile).Length;
 
-            if (!string.IsNullOrWhiteSpace(expectedSha256))
+            var actual = ComputeSha256(targetFile);
+            if (!string.Equals(actual, expectedSha256, StringComparison.OrdinalIgnoreCase))
             {
-                var actual = ComputeSha256(targetFile);
-                if (!string.Equals(actual, expectedSha256, StringComparison.OrdinalIgnoreCase))
-                {
-                    TryDelete(targetFile);
-                    return new DownloadResult(false, targetFile,
-                        Loc.Tr($"Prüfsumme stimmt nicht (erwartet {Short(expectedSha256)}, erhalten {Short(actual)})",
-                               $"Checksum does not match (expected {Short(expectedSha256)}, got {Short(actual)})"),
-                        size);
-                }
+                TryDelete(targetFile);
+                return new DownloadResult(false, targetFile,
+                    Loc.Tr($"Prüfsumme stimmt nicht (erwartet {Short(expectedSha256)}, erhalten {Short(actual)})",
+                           $"Checksum does not match (expected {Short(expectedSha256)}, got {Short(actual)})"),
+                    size);
             }
 
             return new DownloadResult(true, targetFile, null, size);

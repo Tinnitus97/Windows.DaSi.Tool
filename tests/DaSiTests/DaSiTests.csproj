@@ -30,6 +30,7 @@
   <ItemGroup>
     <!-- The text of "what's new" (Services/WhatsNew.cs). -->
     <EmbeddedResource Include="../../CHANGELOG.md" LogicalName="CHANGELOG.md" />
+    <EmbeddedResource Include="../../CHANGELOG.en.md" LogicalName="CHANGELOG.en.md" WithCulture="false" />
   </ItemGroup>
 
   <!-- On Windows additionally UI Automation (from WPF): the taskbar trial

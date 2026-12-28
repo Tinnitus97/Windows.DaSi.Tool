@@ -41,6 +41,12 @@ public static class WhatsNew
     /// <summary>Name of the embedded resource.</summary>
     public const string Resource = "CHANGELOG.md";
 
+    /// <summary>
+    /// The same in English - for the user interface in English. It starts with
+    /// the version that brought the window; it never shows anything older.
+    /// </summary>
+    public const string EnglishResource = "CHANGELOG.en.md";
+
     /// <summary>Changelog sections that are not shown.</summary>
     private static readonly string[] Hidden = { "Intern", "Internal", "Dokumentation", "Documentation" };
 
@@ -158,22 +164,50 @@ public static class WhatsNew
     // ------------------------------------------------------------ Reading
 
     /// <summary>
-    /// What is new since <paramref name="previous"/>, newest first. Without a
-    /// known previous version only the notes of the current one.
+    /// What is new since <paramref name="previous"/>, newest first - in the
+    /// language of the user interface. Without a known previous version only
+    /// the notes of the current one.
     /// </summary>
     public static IReadOnlyList<VersionNotes> Since(string? previous, string current)
+        => Since(previous, current, Localizer.I.Lang == AppLang.En);
+
+    /// <summary>
+    /// As above, with the language given. The versions are picked from the
+    /// German changelog. In English each of them comes from CHANGELOG.en.md
+    /// where it is there; older ones only exist in German and appear that way.
+    /// </summary>
+    public static IReadOnlyList<VersionNotes> Since(string? previous, string current, bool english)
     {
         try
         {
-            using var stream = typeof(WhatsNew).Assembly.GetManifestResourceStream(Resource);
-            if (stream is null) return Array.Empty<VersionNotes>();
-            using var reader = new StreamReader(stream);
-            return Select(Parse(reader.ReadToEnd()), previous, current);
+            var german = Select(Parse(Text(Resource)), previous, current);
+            return english ? Translated(german, Parse(Text(EnglishResource))) : german;
         }
         catch
         {
             return Array.Empty<VersionNotes>();
         }
+    }
+
+    /// <summary>
+    /// Each version in English that <paramref name="english"/> has with visible
+    /// points; the others stay German.
+    /// </summary>
+    public static IReadOnlyList<VersionNotes> Translated(IReadOnlyList<VersionNotes> german, IEnumerable<VersionNotes> english)
+    {
+        var en = new Dictionary<string, VersionNotes>();
+        foreach (var v in english)
+            if (v.Lines.Count > 0) en.TryAdd(v.Version, v);
+        return german.Select(v => en.TryGetValue(v.Version, out var e) ? e : v).ToList();
+    }
+
+    /// <summary>The text of an embedded file - empty if it is missing.</summary>
+    private static string Text(string resource)
+    {
+        using var stream = typeof(WhatsNew).Assembly.GetManifestResourceStream(resource);
+        if (stream is null) return "";
+        using var reader = new StreamReader(stream);
+        return reader.ReadToEnd();
     }
 
     public static IReadOnlyList<VersionNotes> Select(IEnumerable<VersionNotes> all, string? previous, string current)
