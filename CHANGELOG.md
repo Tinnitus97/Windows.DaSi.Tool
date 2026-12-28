@@ -30,6 +30,12 @@ Prüfungen fehl. Was nur den Bau betrifft, gehört unter `### Intern`.
 - Ist das Tool auf Englisch eingestellt, erscheinen die Neuerungen auf
   Englisch.
 
+### Sicherheit
+
+- **Programm-Update nur mit Prüfsumme.** Fehlte in der `update.json` die
+  SHA256-Summe, wurde die neue EXE ungeprüft eingespielt – und im Protokoll
+  stand trotzdem „Prüfsumme stimmt“. Jetzt wird ohne Summe nichts geladen.
+
 ### Intern
 
 - `Bauart.targets`: `-p:Bauart=selfcontained` (gekürzt und vorübersetzt).
@@ -57,6 +63,9 @@ Prüfungen fehl. Was nur den Bau betrifft, gehört unter `### Intern`.
   Satelliten-DLL). Die Prüfungen verlangen jede Version ab der ersten
   englischen in beiden Dateien mit gleich vielen Punkten, `release.yml` beide
   Abschnitte.
+- `tests/Starttest.ps1` startet die EXE auch mit einer fremden
+  `libSkiaSharp.dll` daneben: Sie darf nicht geladen werden. Das besteht schon
+  so; die Prüfung hält es fest.
 
 ---
 

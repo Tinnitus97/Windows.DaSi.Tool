@@ -28,6 +28,12 @@ concerns the build goes under `### Internal` and is not shown.
   were skipped. The note does not appear on other PCs or on later starts.
 - If the tool is set to English, the notes appear in English.
 
+### Security
+
+- **Program update only with a checksum.** If the SHA256 checksum was missing
+  from `update.json`, the new EXE was installed unchecked - and the log still
+  said "checksum matches". Now nothing is downloaded without a checksum.
+
 ### Internal
 
 - `Bauart.targets`: `-p:Bauart=selfcontained` (trimmed and precompiled).
@@ -51,5 +57,8 @@ concerns the build goes under `### Internal` and is not shown.
   `WithCulture="false"`, otherwise the `.en` would put it into a satellite
   DLL). The tests require every version from the first English one on in both
   files with the same number of points, `release.yml` both sections.
+- `tests/Starttest.ps1` also starts the EXE with a foreign `libSkiaSharp.dll`
+  next to it: it must not be loaded. This already passes; the check keeps it
+  that way.
 
 ---
