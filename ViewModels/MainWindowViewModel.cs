@@ -2006,7 +2006,7 @@ public partial class MainWindowViewModel : ObservableObject
             UiEnabled = false;
             Log(Tr($"Lade Version {entry.Version}...", $"Downloading version {entry.Version}..."));
 
-            var target = Path.Combine(UpdateService.WorkFolder, "WindowsDaSiTool.exe");
+            var target = Path.Combine(UpdateService.WorkFolder, UpdateService.DownloadName);
             var outcome = await UpdateService.DownloadAsync(
                 entry.Url, entry.Sha256, target, System.Threading.CancellationToken.None);
 
@@ -2052,10 +2052,8 @@ public partial class MainWindowViewModel : ObservableObject
     {
         try
         {
-            var folder = UpdateService.WorkFolder;
             if (!WhatsNew.JustUpdated(VersionString, out var previous,
-                    () => WhatsNew.FreshFolder(folder)
-                          && !File.Exists(Path.Combine(folder, UpdateService.FailureNoteFileName))))
+                    () => WhatsNew.SwappedWithoutMarker(UpdateService.WorkFolder)))
                 return;
 
             Log(previous is null

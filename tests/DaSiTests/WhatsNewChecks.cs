@@ -50,13 +50,27 @@ internal static partial class Program
         try
         {
             Directory.CreateDirectory(dir);
-            Check("no update, nothing", !WhatsNew.JustUpdated("1.3.6", out _, () => WhatsNew.FreshFolder(work), work, shown));
+            Check("no update, nothing", !WhatsNew.JustUpdated("1.3.6", out _, () => WhatsNew.SwappedWithoutMarker(work), work, shown));
+
+            // What a version up to 1.3.5 leaves behind - and what looks similar.
+            var note = Path.Combine(work, UpdateService.FailureNoteFileName);
+            var script = Path.Combine(work, UpdateService.SwapScriptName);
+            var download = Path.Combine(work, UpdateService.DownloadName);
+            Directory.CreateDirectory(work);
+            Check("failed download (fresh, but empty folder): no update", !WhatsNew.SwappedWithoutMarker(work));
+            File.WriteAllText(note, "x");
+            File.WriteAllText(script, "x");
+            File.WriteAllText(download, "x");
+            Check("failed swap (script and EXE still there): no update", !WhatsNew.SwappedWithoutMarker(work));
+            File.Delete(script);
+            Check("EXE not moved away: no update", !WhatsNew.SwappedWithoutMarker(work));
+            File.Delete(download);
+            Check("only the note left: swapped", WhatsNew.SwappedWithoutMarker(work));
 
             // Update from a version that writes no marker yet (up to 1.3.5).
-            Directory.CreateDirectory(work);
             Check("update from 1.3.5 is recognised",
-                WhatsNew.JustUpdated("1.3.6", out var p1, () => WhatsNew.FreshFolder(work), work, shown) && p1 is null);
-            Check("not at the second start", !WhatsNew.JustUpdated("1.3.6", out _, () => WhatsNew.FreshFolder(work), work, shown));
+                WhatsNew.JustUpdated("1.3.6", out var p1, () => WhatsNew.SwappedWithoutMarker(work), work, shown) && p1 is null);
+            Check("not at the second start", !WhatsNew.JustUpdated("1.3.6", out _, () => WhatsNew.SwappedWithoutMarker(work), work, shown));
 
             WhatsNew.RememberPrevious("1.3.6", work);
             Check("cancelled update: the old version shows nothing", !WhatsNew.JustUpdated("1.3.6", out _, null, work, shown));
@@ -64,10 +78,10 @@ internal static partial class Program
             Check("next update names the previous version",
                 WhatsNew.JustUpdated("1.4.0", out var p2, null, work, shown) && p2 == "1.3.6");
             Check("that too only once", !WhatsNew.JustUpdated("1.4.0", out _, null, work, shown)
-                                        && !WhatsNew.JustUpdated("1.4.0", out _, () => WhatsNew.FreshFolder(work), work, shown));
+                                        && !WhatsNew.JustUpdated("1.4.0", out _, () => WhatsNew.SwappedWithoutMarker(work), work, shown));
 
             Directory.SetLastWriteTimeUtc(work, DateTime.UtcNow.AddDays(-3));
-            Check("an old leftover of a failed download is no update", !WhatsNew.FreshFolder(work));
+            Check("an old leftover of an update is no update", !WhatsNew.FreshFolder(work) && !WhatsNew.SwappedWithoutMarker(work));
         }
         finally
         {

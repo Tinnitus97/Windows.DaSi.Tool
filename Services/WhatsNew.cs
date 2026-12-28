@@ -115,9 +115,24 @@ public static class WhatsNew
         }
     }
 
-    /// <summary>For <c>withoutMarker</c>: does the folder exist and was it written to minutes ago?</summary>
+    /// <summary>Does the folder exist and was it written to minutes ago?</summary>
     public static bool FreshFolder(string folder)
         => Directory.Exists(folder) && DateTime.UtcNow - Directory.GetLastWriteTimeUtc(folder) <= Fresh;
+
+    /// <summary>
+    /// For <c>withoutMarker</c>: did a version up to 1.3.5 swap itself out
+    /// minutes ago? It leaves no marker, but a trace in its working folder:
+    /// the swap script always writes the failure note next to itself, and
+    /// after a successful move only the note is left - the new EXE has been
+    /// moved away, and the script has deleted itself. A failed swap leaves
+    /// script and EXE behind; a download that failed (wrong checksum) writes
+    /// no note at all. A fresh folder alone is therefore not enough.
+    /// </summary>
+    public static bool SwappedWithoutMarker(string folder)
+        => FreshFolder(folder)
+           && File.Exists(Path.Combine(folder, UpdateService.FailureNoteFileName))
+           && !File.Exists(Path.Combine(folder, UpdateService.SwapScriptName))
+           && !File.Exists(Path.Combine(folder, UpdateService.DownloadName));
 
     private static void Note(string file, string version)
     {

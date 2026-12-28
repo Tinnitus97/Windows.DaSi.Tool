@@ -35,6 +35,9 @@ die Versionierung folgt [Semantic Versioning](https://semver.org/lang/de/).
   `build.ps1`) und `release.yml` rufen ihn auf.
 - `Services/WhatsNew.cs`, `Views/WhatsNewDialog.cs`: die Neuerungen aus dem
   eingebetteten `CHANGELOG.md`.
+  Das Update von 1.3.5 (noch ohne Merker) wird an der Spur im Arbeitsordner
+  erkannt: Nur die Fehlernotiz ist übrig, Tauschskript und neue EXE sind weg.
+  Ein gescheiterter Download oder Tausch zählt nicht.
 
 ---
 
