@@ -7,6 +7,37 @@ die Versionierung folgt [Semantic Versioning](https://semver.org/lang/de/).
 
 ---
 
+## [Unveröffentlicht]
+
+### Geändert
+
+- **Startet schneller, und die EXE ist kleiner.** Das Windows DaSi Tool wird
+  jetzt gekürzt und vorübersetzt ausgeliefert: Ungenutzter Code fällt weg, der
+  Rest ist vorab in Maschinencode übersetzt. Am COMPULAN Skript-Launcher, der
+  genauso gebaut ist, gemessen: 0,8 statt 1,8 s bis zum Fenster. Es bleibt bei
+  einer EXE ohne Installation.
+
+### Hinzugefügt
+
+- **Was ist neu?** Beim ersten Start nach einem Update zeigt das Tool einmal,
+  was sich geändert hat – bei übersprungenen Versionen alles seither. An
+  anderen PCs und bei späteren Starts kommt der Hinweis nicht.
+
+### Intern
+
+- `Bauart.targets`: `-p:Bauart=selfcontained` (gekürzt und vorübersetzt).
+  Native AOT wie beim Launcher geht nicht – die Shell-COM-Schnittstellen
+  (`[ComImport]`) unterstützt es nicht.
+- JSON über erzeugten Code (`Services/DaSiJson.cs`) statt über Reflection,
+  mit denselben Einstellungen wie bisher; Sicherungen bleiben in beide
+  Richtungen lesbar.
+- `tests/Starttest.ps1` startet die fertige EXE; `build.yml` (über
+  `build.ps1`) und `release.yml` rufen ihn auf.
+- `Services/WhatsNew.cs`, `Views/WhatsNewDialog.cs`: die Neuerungen aus dem
+  eingebetteten `CHANGELOG.md`.
+
+---
+
 ## [1.3.5] - 2026-12-22
 
 Die fertige Fassung der Betas 1 bis 4 – hier alles, was sich gegenüber

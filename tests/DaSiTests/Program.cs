@@ -114,6 +114,8 @@ internal static partial class Program
             return _failed == 0 ? 0 : 1;
         }
 
+        WhatsNewChecks();
+
         Console.WriteLine("== Evaluating update.json ==");
         var json = """
             {

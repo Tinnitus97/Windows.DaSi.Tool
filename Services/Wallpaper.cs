@@ -176,10 +176,9 @@ public static class Wallpaper
         return i < 0 ? windowsPath : windowsPath[(i + 1)..];
     }
 
-    private static readonly JsonSerializerOptions Json = new() { WriteIndented = true };
 
     public static void Save(string folder, WallpaperSetting e)
-        => File.WriteAllText(Path.Combine(folder, WallpaperSetting.FileName), JsonSerializer.Serialize(e, Json));
+        => File.WriteAllText(Path.Combine(folder, WallpaperSetting.FileName), JsonSerializer.Serialize(e, DaSiJson.Indented.WallpaperSetting));
 
     /// <summary>Reads Hintergrund.json - null if it does not exist (older backup) or is broken.</summary>
     public static WallpaperSetting? Load(string folder)
@@ -187,7 +186,7 @@ public static class Wallpaper
         try
         {
             var file = Path.Combine(folder, WallpaperSetting.FileName);
-            return File.Exists(file) ? JsonSerializer.Deserialize<WallpaperSetting>(File.ReadAllText(file)) : null;
+            return File.Exists(file) ? JsonSerializer.Deserialize(File.ReadAllText(file), DaSiJson.Default.WallpaperSetting) : null;
         }
         catch { return null; }
     }

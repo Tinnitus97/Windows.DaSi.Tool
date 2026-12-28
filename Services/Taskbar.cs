@@ -77,12 +77,11 @@ public static class Taskbar
     public static string Names(IEnumerable<string> shortcuts)
         => string.Join(", ", shortcuts.Select(Path.GetFileNameWithoutExtension));
 
-    private static readonly JsonSerializerOptions Json = new() { WriteIndented = true };
 
     public static void Save(string backup, TaskbarBackup s)
     {
         Directory.CreateDirectory(BackupFolder(backup));
-        File.WriteAllText(FilePath(backup), JsonSerializer.Serialize(s, Json));
+        File.WriteAllText(FilePath(backup), JsonSerializer.Serialize(s, DaSiJson.Indented.TaskbarBackup));
     }
 
     /// <summary>null if there is no (readable) file or it is empty.</summary>
@@ -92,7 +91,7 @@ public static class Taskbar
         {
             var d = Path.Combine(SavedFolder(backup), FileName);
             if (!File.Exists(d)) return null;
-            var s = JsonSerializer.Deserialize<TaskbarBackup>(File.ReadAllText(d));
+            var s = JsonSerializer.Deserialize(File.ReadAllText(d), DaSiJson.Default.TaskbarBackup);
             return s is not null && (s.Taskband.Count > 0 || s.Shortcuts.Count > 0) ? s : null;
         }
         catch { return null; }

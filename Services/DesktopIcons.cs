@@ -1,12 +1,12 @@
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
+using System.Diagnostics.CodeAnalysis;
 using System.IO;
 using System.Linq;
 using System.Runtime.ExceptionServices;
 using System.Runtime.InteropServices;
 using System.Runtime.Versioning;
-using System.Text.Encodings.Web;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using System.Threading;
@@ -190,18 +190,13 @@ public static class DesktopIcons
 
     // ------------------------------------------------------------ File
 
-    private static readonly JsonSerializerOptions Json = new()
-    {
-        WriteIndented = true,
-        // Keep umlauts readable ("Präsentation.pptx" instead of "Präsentation.pptx").
-        Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
-    };
-
+    // Written with DaSiJson.Readable: indented, umlauts readable
+    // ("Präsentation.pptx" instead of "Pr\u00E4sentation.pptx").
     public static string Save(string folder, DesktopLayout layout)
     {
         Directory.CreateDirectory(folder);
         var file = Path.Combine(folder, FileName);
-        File.WriteAllText(file, JsonSerializer.Serialize(layout, Json));
+        File.WriteAllText(file, JsonSerializer.Serialize(layout, DaSiJson.Readable.DesktopLayout));
         return file;
     }
 
@@ -211,7 +206,7 @@ public static class DesktopIcons
         try
         {
             if (!File.Exists(file)) return null;
-            var layout = JsonSerializer.Deserialize<DesktopLayout>(File.ReadAllText(file), Json);
+            var layout = JsonSerializer.Deserialize(File.ReadAllText(file), DaSiJson.Readable.DesktopLayout);
             return layout is { Icons: not null } ? layout : null;
         }
         catch { return null; }
@@ -422,6 +417,9 @@ public sealed class ExplorerDesktop : IDesktopView
     private readonly IntPtr _window;
     private readonly List<IntPtr> _pidls = new();
 
+    // The type comes from the COM registration, not from .NET: CoCreateInstance
+    // creates the object, and trimming cannot remove anything from it.
+    [UnconditionalSuppressMessage("Trimming", "IL2072", Justification = "COM class from CLSID - created by COM, not by .NET.")]
     public ExplorerDesktop()
     {
         object? shellWindows = null;

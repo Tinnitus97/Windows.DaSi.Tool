@@ -98,17 +98,20 @@ jobs:
           dotnet build $csproj.FullName -c Release
 
       # Only for trying out an interim state - the shipped EXE is built in
-      # release.yml.
+      # release.yml. Through build.ps1, so the script for building by hand
+      # cannot break unnoticed. Trimmed and precompiled - see Bauart.targets.
       - name: Trial publish
-        shell: pwsh
+        shell: powershell
         run: |
-          $csproj = Get-ChildItem -Recurse -Filter 'WindowsDaSiTool.csproj' | Select-Object -First 1
-          dotnet publish $csproj.FullName -c Release -r win-x64 -o publish `
-            --self-contained true `
-            -p:PublishSingleFile=true `
-            -p:IncludeNativeLibrariesForSelfExtract=true `
-            -p:EnableCompressionInSingleFile=true `
-            -p:DebugType=none -p:DebugSymbols=false
+          ./build.ps1
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      # The EXE is trimmed: some things only show at the start - compiling
+      # without errors is no longer proof enough. A new Avalonia version from
+      # Dependabot in particular shall get stuck here.
+      - name: Does the EXE start?
+        shell: powershell
+        run: ./tests/Starttest.ps1
 
       - uses: actions/upload-artifact@v7
         with:

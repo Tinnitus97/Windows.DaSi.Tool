@@ -341,7 +341,6 @@ public static class DesignSettings
     public static string Groups(IEnumerable<DesignEntry> values, Func<string, string, string> tr)
         => string.Join(", ", values.Select(w => w.Group).Distinct().Select(g => DesignGroups.Label(g, tr)));
 
-    private static readonly JsonSerializerOptions Json = new() { WriteIndented = true };
 
     // ---- The layout since 1.3.5 Beta 4: every part in a folder of its own ----
 
@@ -354,7 +353,7 @@ public static class DesignSettings
     public static void SavePart(string backup, string part, DesignPart p)
     {
         Directory.CreateDirectory(PartFolder(backup, part));
-        File.WriteAllText(PartFile(backup, part), JsonSerializer.Serialize(p, Json));
+        File.WriteAllText(PartFile(backup, part), JsonSerializer.Serialize(p, DaSiJson.Indented.DesignPart));
     }
 
     /// <summary>Design\&lt;part&gt;\&lt;part&gt;.json - null if there is no (readable) one.</summary>
@@ -375,7 +374,7 @@ public static class DesignSettings
     public static void SaveFonts(string backup, DesignPart p)
     {
         Directory.CreateDirectory(FontsFolder(backup));
-        File.WriteAllText(FontsFile(backup), JsonSerializer.Serialize(p, Json));
+        File.WriteAllText(FontsFile(backup), JsonSerializer.Serialize(p, DaSiJson.Indented.DesignPart));
     }
 
     /// <summary>Where the backed-up font files lie: their own folder - or, in an older backup, Design\Schriftarten.</summary>
@@ -383,7 +382,7 @@ public static class DesignSettings
 
     private static DesignPart? ReadPart(string file)
     {
-        try { return File.Exists(file) ? JsonSerializer.Deserialize<DesignPart>(File.ReadAllText(file)) : null; }
+        try { return File.Exists(file) ? JsonSerializer.Deserialize(File.ReadAllText(file), DaSiJson.Default.DesignPart) : null; }
         catch { return null; }
     }
 
@@ -487,7 +486,7 @@ public static class DesignSettings
     internal static void Save(string backup, DesignBackup s)
     {
         Directory.CreateDirectory(Path.Combine(backup, FolderName));
-        File.WriteAllText(FilePath(backup), JsonSerializer.Serialize(s, Json));
+        File.WriteAllText(FilePath(backup), JsonSerializer.Serialize(s, DaSiJson.Indented.DesignBackup));
     }
 
     /// <summary>
@@ -502,7 +501,7 @@ public static class DesignSettings
             {
                 var d = Path.Combine(backup, FolderName, name);
                 if (!File.Exists(d)) continue;
-                var s = JsonSerializer.Deserialize<DesignBackup>(File.ReadAllText(d));
+                var s = JsonSerializer.Deserialize(File.ReadAllText(d), DaSiJson.Default.DesignBackup);
                 if (s is not null && (s.Values.Count > 0 || s.Wallpaper is not null || s.Fonts is { Count: > 0 })) return s;
             }
             catch { /* next one */ }

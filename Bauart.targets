@@ -1,0 +1,51 @@
+<Project>
+
+  <!--
+    HOW THE EXE IS BUILT. WindowsDaSiTool.csproj imports this file; build.ps1,
+    build.yml and release.yml only choose the kind of build:
+
+      -p:Bauart=selfcontained  one EXE with .NET packed in, trimmed and
+                               precompiled (ReadyToRun). The published EXE.
+      (none)                   the ordinary build for developing, as before.
+
+    Taken over from the COMPULAN Skript-Launcher, built the same way (.NET 10,
+    Avalonia, one EXE). Measured there in December 2026 on a GitHub Windows
+    runner, start until the window is fully drawn on a "new PC":
+
+      before (.NET packed in)       47.4 MB   1.8 s
+      trimmed only                  21.5 MB   2.2 s
+      trimmed and precompiled       30.8 MB   0.8 s
+      Native AOT                    24.6 MB   0.4 s
+
+    WHY NOT NATIVE AOT, LIKE THE LAUNCHER: Shortcuts, desktop icons, the
+    wallpaper and the taskbar are read and written through the Windows shell's
+    COM interfaces ([ComImport]). Native AOT does not support that kind of COM
+    at all - every one of these calls would fail. Trimmed and precompiled keeps
+    COM working and still gets most of the gain.
+
+    TRIMMING ONLY WOULD BE A MISTAKE: trimming also throws away the precompiled
+    part of .NET. The EXE gets small, but slower than before. That is why
+    PublishReadyToRun always belongs to it.
+  -->
+
+  <PropertyGroup>
+    <!-- For EVERY kind of build, also while developing: what breaks with
+         trimming shall show up right away and not only in the published EXE.
+         JSON therefore only through generated code (Services/DaSiJson.cs),
+         never through reflection. COM stays on (see above). -->
+    <JsonSerializerIsReflectionEnabledByDefault>false</JsonSerializerIsReflectionEnabledByDefault>
+    <BuiltInComInteropSupport>true</BuiltInComInteropSupport>
+    <EnableTrimAnalyzer>true</EnableTrimAnalyzer>
+  </PropertyGroup>
+
+  <PropertyGroup Condition="'$(Bauart)' == 'selfcontained'">
+    <SelfContained>true</SelfContained>
+    <PublishSingleFile>true</PublishSingleFile>
+    <IncludeNativeLibrariesForSelfExtract>true</IncludeNativeLibrariesForSelfExtract>
+    <EnableCompressionInSingleFile>true</EnableCompressionInSingleFile>
+    <PublishTrimmed>true</PublishTrimmed>
+    <TrimMode>full</TrimMode>
+    <PublishReadyToRun>true</PublishReadyToRun>
+  </PropertyGroup>
+
+</Project>

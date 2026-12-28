@@ -572,10 +572,10 @@ public sealed class BackupService
 
     /// <summary>Writes the list the way every version so far wrote it - older and newer versions read the same file.</summary>
     internal static string SerializeExternalMail(ExternalMailBackup list)
-        => System.Text.Json.JsonSerializer.Serialize(list, new System.Text.Json.JsonSerializerOptions { WriteIndented = true });
+        => System.Text.Json.JsonSerializer.Serialize(list, DaSiJson.Indented.ExternalMailBackup);
 
     internal static ExternalMailBackup? DeserializeExternalMail(string json)
-        => System.Text.Json.JsonSerializer.Deserialize<ExternalMailBackup>(json);
+        => System.Text.Json.JsonSerializer.Deserialize(json, DaSiJson.Default.ExternalMailBackup);
 
     internal sealed class ExternalMailbox
     {
