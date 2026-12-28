@@ -1,4 +1,5 @@
 using System;
+using System.Diagnostics.CodeAnalysis;
 using System.Collections.Generic;
 using System.Runtime.InteropServices;
 using System.Runtime.Versioning;
@@ -527,6 +528,9 @@ public static class UserWallpaper
             };
         }
 
+        // The type comes from the COM registration, not from .NET: CoCreateInstance
+        // creates the object, and trimming cannot remove anything from it.
+        [UnconditionalSuppressMessage("Trimming", "IL2072", Justification = "COM class from CLSID - created by COM, not by .NET.")]
         private static T OnSta<T>(Func<IDesktopWallpaper, T> work)
         {
             T outcome = default!;

@@ -326,6 +326,6 @@ internal static partial class Program
         Check("read list: only empty IDs -> Empty", status == "Empty");
 
         Environment.SetEnvironmentVariable("DASI_WINGET_FAKE", null);
-        _ = JsonSerializer.Serialize(new WingetExport());   // A model without content can be serialized
+        _ = JsonSerializer.Serialize(new WingetExport(), DaSiJson.Default.WingetExport);   // A model without content can be serialized
     }
 }

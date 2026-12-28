@@ -221,6 +221,7 @@ internal static class Program
         await Answer(w, "Ja", "herunterladen");
         await Answer(w, "OK", "Prüfsumme stimmt nicht", "wrong checksum: download is rejected");
         Check("after the failure the program stays usable", await WaitFor(() => vm.UiEnabled) && w.IsVisible);
+        await WhatsNewAfterUpdate(w, vm);
 
         await LanguageAndTheme(w, vm);
         await PathsAndStorage(w, vm, root);
@@ -1097,6 +1098,46 @@ internal static class Program
         Render();
         w2.Close();
         Check("without a running action: closes without a question", await WaitFor(() => !w2.IsVisible) && w2.OwnedWindows.Count == 0);
+    }
+
+    /// <summary>
+    /// The first start after an update: what is new appears once - with both
+    /// versions, in the log as well - and at the next start no more.
+    /// </summary>
+    private static async Task WhatsNewAfterUpdate(MainWindow w, MainWindowViewModel vm)
+    {
+        Console.WriteLine("\n== What's new after the update ==");
+        var shownBefore = File.Exists(WhatsNew.ShownFile) ? File.ReadAllText(WhatsNew.ShownFile) : null;
+        try
+        {
+            // Just before, the download with the wrong checksum wrote to the
+            // working folder - that alone is no update.
+            var normal = vm.ShowWhatsNewAfterUpdate();
+            Check("a normal start shows nothing", await WaitFor(() => normal.IsCompleted) && w.OwnedWindows.Count == 0);
+
+            // As the old version does right before the swap.
+            // From 1.2.8: two versions, each under its number and date.
+            WhatsNew.RememberPrevious("1.2.8");
+            var showing = vm.ShowWhatsNewAfterUpdate();
+            var text = await Answer(w, "OK", "Windows DaSi Tool wurde aktualisiert", "after the update: what is new appears");
+            Check("... from which version to which", text.Contains("Von 1.2.8 auf 1.3.5"), text);
+            Check("... every version since, with its date", text.Contains("Version 1.3.5  (22.12.2026)") && text.Contains("Version 1.3.0  (29.11.2026)")
+                                                         && !text.Contains("Version 1.2.8") && !text.Contains("beta"), text);
+            Check("OK closes it", await WaitFor(() => showing.IsCompleted) && w.OwnedWindows.Count == 0);
+            Check("the log names the update", vm.LogText.Contains("Aktualisiert von Version 1.2.8 auf 1.3.5"), vm.LogText);
+
+            var again = vm.ShowWhatsNewAfterUpdate();
+            Check("at the next start: nothing more", await WaitFor(() => again.IsCompleted) && w.OwnedWindows.Count == 0);
+        }
+        finally
+        {
+            try
+            {
+                if (shownBefore is null) File.Delete(WhatsNew.ShownFile);
+                else File.WriteAllText(WhatsNew.ShownFile, shownBefore);
+            }
+            catch { }
+        }
     }
 
     /// <summary>

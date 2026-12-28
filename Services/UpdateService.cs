@@ -324,6 +324,12 @@ public static class UpdateService
     /// <summary>Name of the explanation that appears when the swap fails.</summary>
     public const string FailureNoteFileName = "update-fehler.txt";
 
+    /// <summary>The swap script in <see cref="WorkFolder"/>; it deletes itself after a successful swap.</summary>
+    public const string SwapScriptName = "swap.cmd";
+
+    /// <summary>The downloaded new version in <see cref="WorkFolder"/>; the swap script moves it away.</summary>
+    public const string DownloadName = "WindowsDaSiTool.exe";
+
     /// <summary>
     /// Writes the script that replaces the running EXE.
     ///
@@ -359,7 +365,7 @@ public static class UpdateService
     public static string WriteUpdateScript(string newExe, string currentExe)
     {
         Directory.CreateDirectory(WorkFolder);
-        var script = Path.Combine(WorkFolder, "swap.cmd");
+        var script = Path.Combine(WorkFolder, SwapScriptName);
 
         var text = $"""
             @echo off

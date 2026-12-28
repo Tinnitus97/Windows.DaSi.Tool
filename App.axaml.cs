@@ -22,6 +22,9 @@ public partial class App : Application
             {
                 DataContext = vm
             };
+
+            // Only once the window stands: the dialog belongs to it.
+            desktop.MainWindow.Opened += async (_, _) => await vm.ShowWhatsNewAfterUpdate();
         }
 
         base.OnFrameworkInitializationCompleted();

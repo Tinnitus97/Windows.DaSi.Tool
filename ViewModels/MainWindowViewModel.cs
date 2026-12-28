@@ -2006,7 +2006,7 @@ public partial class MainWindowViewModel : ObservableObject
             UiEnabled = false;
             Log(Tr($"Lade Version {entry.Version}...", $"Downloading version {entry.Version}..."));
 
-            var target = Path.Combine(UpdateService.WorkFolder, "WindowsDaSiTool.exe");
+            var target = Path.Combine(UpdateService.WorkFolder, UpdateService.DownloadName);
             var outcome = await UpdateService.DownloadAsync(
                 entry.Url, entry.Sha256, target, System.Threading.CancellationToken.None);
 
@@ -2023,6 +2023,10 @@ public partial class MainWindowViewModel : ObservableObject
             Log(Tr($"Geladen ({outcome.Bytes / 1024 / 1024} MB), Prüfsumme stimmt. Wird ersetzt...",
                    $"Downloaded ({outcome.Bytes / 1024 / 1024} MB), checksum matches. Replacing..."));
 
+            // By this the new version recognises at its first start that it
+            // was just installed - and shows once what is new.
+            WhatsNew.RememberPrevious(VersionString);
+
             var script = UpdateService.WriteUpdateScript(target, current);
             UpdateService.StartUpdateScript(script, target, current);
 
@@ -2035,6 +2039,36 @@ public partial class MainWindowViewModel : ObservableObject
         finally
         {
             UiEnabled = true;
+        }
+    }
+
+    /// <summary>
+    /// Shows once at the first start after an update what is new. Versions up
+    /// to 1.3.5 leave no marker yet: their update is recognised by the working
+    /// folder they wrote to seconds ago - unless the swap failed and left its
+    /// note there.
+    /// </summary>
+    public async Task ShowWhatsNewAfterUpdate()
+    {
+        try
+        {
+            if (!WhatsNew.JustUpdated(VersionString, out var previous,
+                    () => WhatsNew.SwappedWithoutMarker(UpdateService.WorkFolder)))
+                return;
+
+            Log(previous is null
+                ? Tr($"Aktualisiert auf Version {ShownVersion}.", $"Updated to version {ShownVersion}.")
+                : Tr($"Aktualisiert von Version {UpdateService.Readable(previous)} auf {ShownVersion}.",
+                     $"Updated from version {UpdateService.Readable(previous)} to {ShownVersion}."));
+
+            var notes = WhatsNew.Since(previous, VersionString);
+            if (notes.Count > 0 && GetMainWindow() is { } window)
+                await WhatsNewDialog.Show(window, ShownVersion, previous is null ? null : UpdateService.Readable(previous), notes);
+        }
+        catch (Exception ex)
+        {
+            // An extra - it must never hold up the program.
+            Program.WriteCrashLog("ShowWhatsNewAfterUpdate", ex);
         }
     }
 

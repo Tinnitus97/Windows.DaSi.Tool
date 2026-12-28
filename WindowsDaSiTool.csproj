@@ -73,4 +73,12 @@
     <Compile Remove="tools/**" />
   </ItemGroup>
 
+  <!-- Shown once after an update (Services/WhatsNew.cs). -->
+  <ItemGroup>
+    <EmbeddedResource Include="CHANGELOG.md" LogicalName="CHANGELOG.md" />
+  </ItemGroup>
+
+  <!-- Trimmed and precompiled - see there why not Native AOT. -->
+  <Import Project="Bauart.targets" />
+
 </Project>

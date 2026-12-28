@@ -7,7 +7,7 @@
 
  USAGE (normal PowerShell, NO admin rights needed):
 
-   .\build.ps1                          # default: self-contained single-file EXE
+   .\build.ps1                          # default: one EXE, trimmed and precompiled
    .\build.ps1 -Mode framework          # small EXE, needs the .NET 10 runtime
    .\build.ps1 -Mode selfcontained      # explicitly self-contained (= default)
    .\build.ps1 -Clean                   # delete bin/ and obj/ first
@@ -19,8 +19,9 @@
 #>
 [CmdletBinding()]
 param(
-    # Publish variant:
-    #   selfcontained = standalone EXE including .NET (larger, runs everywhere)
+    # Publish variant (what exactly it means is in Bauart.targets):
+    #   selfcontained = standalone EXE including .NET, trimmed and precompiled
+    #                   (smaller and faster to start than before, runs everywhere)
     #   framework     = small EXE, needs the .NET 10 Desktop Runtime installed
     [ValidateSet('selfcontained', 'framework')]
     [string]$Mode = 'selfcontained',
@@ -141,23 +142,24 @@ try {
     # -----------------------------------------------------------------
     # 5. Publish
     # -----------------------------------------------------------------
-    $selfContained = ($Mode -eq 'selfcontained')
-
     $publishArgs = @(
         'publish', $projectFile.FullName,
         '-c', $Configuration,
         '-r', $Runtime,
         '-o', $OutputDir,
-        "--self-contained", $selfContained.ToString().ToLower(),
-        "-p:PublishSingleFile=true",
-        "-p:IncludeNativeLibrariesForSelfExtract=true",
         "-p:DebugType=none",
         "-p:DebugSymbols=false"
     )
-    # Compressing the embedded runtime only pays off in self-contained mode
-    # (makes the EXE much smaller; the first start takes slightly longer).
-    if ($selfContained) {
-        $publishArgs += "-p:EnableCompressionInSingleFile=true"
+    if ($Mode -eq 'selfcontained') {
+        # Everything else is in Bauart.targets - in ONE place for this script
+        # and the workflows.
+        $publishArgs += "-p:Bauart=selfcontained"
+    } else {
+        $publishArgs += @(
+            "--self-contained", "false",
+            "-p:PublishSingleFile=true",
+            "-p:IncludeNativeLibrariesForSelfExtract=true"
+        )
     }
 
     Write-Step "Compiling ($Mode, $Runtime, $Configuration)..."

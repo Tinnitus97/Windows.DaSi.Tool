@@ -22,7 +22,15 @@
     <AssemblyName>DaSiTests</AssemblyName>
     <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
     <InvariantGlobalization>true</InvariantGlobalization>
+    <!-- As in the published EXE (Bauart.targets): no JSON via reflection. What
+         passes here also works there. -->
+    <JsonSerializerIsReflectionEnabledByDefault>false</JsonSerializerIsReflectionEnabledByDefault>
   </PropertyGroup>
+
+  <ItemGroup>
+    <!-- The text of "what's new" (Services/WhatsNew.cs). -->
+    <EmbeddedResource Include="../../CHANGELOG.md" LogicalName="CHANGELOG.md" />
+  </ItemGroup>
 
   <!-- On Windows additionally UI Automation (from WPF): the taskbar trial
        uses it to read the visible buttons of the taskbar. Only there - on
@@ -38,6 +46,7 @@
   <ItemGroup>
     <Compile Include="Program.cs" />
     <Compile Include="ServiceChecks.cs" />
+    <Compile Include="WhatsNewChecks.cs" />
     <Compile Include="WingetChecks.cs" />
     <Compile Include="BackupChecks.cs" />
     <Compile Include="MozillaChecks.cs" />
@@ -84,6 +93,8 @@
     <Compile Include="../../Services/PrintBrmReport.cs" />
     <Compile Include="../../Services/WingetService.cs" />
     <Compile Include="../../Services/WingetModels.cs" />
+    <Compile Include="../../Services/DaSiJson.cs" />
+    <Compile Include="../../Services/WhatsNew.cs" />
     <Compile Include="../../Services/ProcessRunner.cs" />
     <Compile Include="../../Services/SystemHelpers.cs" />
     <Compile Include="../../Services/PerformanceMode.cs" />

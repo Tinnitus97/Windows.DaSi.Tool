@@ -599,7 +599,7 @@ auf der Kommandozeile — steht in **[docs/RELEASING.md](docs/RELEASING.md)**.
 | --- | --- |
 | **Sprache** | C# |
 | **UI-Framework** | [Avalonia](https://avaloniaui.net/) 12.2.2 |
-| **Zielplattform** | .NET 10 (LTS), `win-x64`, self-contained, festgelegt in `global.json` |
+| **Zielplattform** | .NET 10 (LTS), `win-x64`, self-contained, gekürzt und vorübersetzt, festgelegt in `global.json` |
 | **Dateioperationen** | Robocopy mit Spiegelung, Ausschlusslisten und Multithreading |
 | **Prozess-Handling** | Browser und Thunderbird werden vor dem Backup automatisch geschlossen, um Dateikonflikte zu vermeiden |
 | **Fehlerbehandlung** | Unerwartete Fehler landen in `%USERPROFILE%\Desktop\WindowsDaSiTool_Absturz.log` |
@@ -629,9 +629,20 @@ Die fertige EXE liegt anschließend im Ordner `publish`.
 
 | Parameter | Wirkung |
 | --- | --- |
-| `.\build.ps1` | Self-contained Build (Standard) — läuft ohne installiertes .NET |
+| `.\build.ps1` | Self-contained Build (Standard), gekürzt und vorübersetzt (`Bauart.targets`) — läuft ohne installiertes .NET, kleiner und schneller beim Start |
 | `.\build.ps1 -Mode framework` | Deutlich kleinere EXE, setzt .NET 10 Desktop Runtime voraus |
 | `.\build.ps1 -Sign` | Signiert die EXE, um SmartScreen-Warnungen zu reduzieren |
+
+**Gekürzt und vorübersetzt** (Trimming und ReadyToRun): Ungenutzter Code fällt weg, der Rest ist
+vorab in Maschinencode übersetzt. Am COMPULAN Skript-Launcher, der genauso aufgebaut ist, gemessen:
+0,8 statt 1,8 s bis zum Fenster und rund ein Drittel kleiner. Native AOT wie dort geht hier nicht:
+Verknüpfungen, Desktop-Symbole, Hintergrund und Taskleiste laufen über die COM-Schnittstellen der
+Windows-Shell, und die unterstützt Native AOT nicht. JSON läuft deshalb über erzeugten Code
+(`Services/DaSiJson.cs`) statt über Reflection. Gekürzt wird nur .NET und Avalonia; der eigene Code
+und die COM-Schnittstellen bleiben ganz (`TrimRoots.xml`), sonst verrutscht deren Tabelle von Methoden.
+`tests\ComInterfaces.ps1` vergleicht jede COM-Schnittstelle gekürzt und ungekürzt, `tests\Starttest.ps1`
+startet die fertige EXE einmal und prüft, ob das Fenster erscheint; `build.yml` ruft beide auf,
+`release.yml` den Starttest.
 
 > **Fehler `MSB4236 … "Microsoft.NET.SDK.WorkloadAutoImportPropsLocator" wurde nicht gefunden`?**
 > Dann kann die .NET-Installation des Rechners ihre Workloads nicht auflösen.

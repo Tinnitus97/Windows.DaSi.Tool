@@ -507,7 +507,7 @@ public sealed class WingetService
         WingetExport? json;
         try
         {
-            json = JsonSerializer.Deserialize<WingetExport>(await File.ReadAllTextAsync(newFile));
+            json = JsonSerializer.Deserialize(await File.ReadAllTextAsync(newFile), DaSiJson.Default.WingetExport);
         }
         catch (Exception ex)
         {
@@ -584,19 +584,13 @@ public sealed class WingetService
         }
 
         json.CreationDate = DateTime.UtcNow.ToString("yyyy-MM-ddTHH:mm:ss.fffZ");
-        // Human-readable: without the encoder, "Notepad++" would be in the file as
+        // Human-readable (DaSiJson.Winget): without the encoder, "Notepad++" would be in the file as
         // "Notepad++". Both would be valid - but whoever looks through
         // the list before a reinstall should be able to read it.
-        var opts = new JsonSerializerOptions
-        {
-            WriteIndented = true,
-            DefaultIgnoreCondition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull,
-            Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping
-        };
         // Write the finished list completely to the temporary file first, then
         // move it over the old one in one step. If writing already fails (disk
         // full), the old Export.json stays untouched.
-        await File.WriteAllTextAsync(newFile, JsonSerializer.Serialize(json, opts));
+        await File.WriteAllTextAsync(newFile, JsonSerializer.Serialize(json, DaSiJson.Winget.WingetExport));
         File.Move(newFile, exportFile, overwrite: true);
         SafeDelete(unresolvedFile);   // belongs to the old state
         _log(Loc.Tr($"[ERFOLG] {keptTotal} Programme exportiert nach: {exportFile} ({skipped.Count} Zusatzpakete herausgefiltert)", $"[SUCCESS] {keptTotal} programs exported to: {exportFile} ({skipped.Count} companion packages filtered out)"));
@@ -618,7 +612,7 @@ public sealed class WingetService
 
         try
         {
-            var json = JsonSerializer.Deserialize<WingetExport>(File.ReadAllText(file));
+            var json = JsonSerializer.Deserialize(File.ReadAllText(file), DaSiJson.Default.WingetExport);
             var pkgs = json?.Sources.SelectMany(s => s.Packages)
                           .Where(p => !string.IsNullOrWhiteSpace(p.PackageIdentifier))
                           .ToList() ?? new List<WingetPackage>();
