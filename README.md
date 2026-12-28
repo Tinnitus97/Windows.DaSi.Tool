@@ -638,8 +638,11 @@ vorab in Maschinencode übersetzt. Am COMPULAN Skript-Launcher, der genauso aufg
 0,8 statt 1,8 s bis zum Fenster und rund ein Drittel kleiner. Native AOT wie dort geht hier nicht:
 Verknüpfungen, Desktop-Symbole, Hintergrund und Taskleiste laufen über die COM-Schnittstellen der
 Windows-Shell, und die unterstützt Native AOT nicht. JSON läuft deshalb über erzeugten Code
-(`Services/DaSiJson.cs`) statt über Reflection. `tests\Starttest.ps1` startet die fertige EXE einmal
-und prüft, ob das Fenster erscheint; `build.yml` und `release.yml` rufen ihn auf.
+(`Services/DaSiJson.cs`) statt über Reflection. Gekürzt wird nur .NET und Avalonia; der eigene Code
+und die COM-Schnittstellen bleiben ganz (`TrimRoots.xml`), sonst verrutscht deren Tabelle von Methoden.
+`tests\ComInterfaces.ps1` vergleicht jede COM-Schnittstelle gekürzt und ungekürzt, `tests\Starttest.ps1`
+startet die fertige EXE einmal und prüft, ob das Fenster erscheint; `build.yml` ruft beide auf,
+`release.yml` den Starttest.
 
 > **Fehler `MSB4236 … "Microsoft.NET.SDK.WorkloadAutoImportPropsLocator" wurde nicht gefunden`?**
 > Dann kann die .NET-Installation des Rechners ihre Workloads nicht auflösen.

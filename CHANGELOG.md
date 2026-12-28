@@ -28,6 +28,13 @@ die Versionierung folgt [Semantic Versioning](https://semver.org/lang/de/).
 - `Bauart.targets`: `-p:Bauart=selfcontained` (gekürzt und vorübersetzt).
   Native AOT wie beim Launcher geht nicht – die Shell-COM-Schnittstellen
   (`[ComImport]`) unterstützt es nicht.
+- Gekürzt wird nur .NET und Avalonia (`TrimMode=partial`); der eigene Code und
+  die COM-Schnittstellen von .NET (`TrimRoots.xml`) bleiben ganz. Sonst
+  entfielen ungenutzte Methoden aus den COM-Schnittstellen, deren Tabelle
+  verrutschte, und Verknüpfungen, Desktop-Symbole, Hintergrundbild und
+  Taskleiste riefen die falsche Methode von Windows auf.
+  `tests/ComInterfaces.ps1` vergleicht in `build.yml` jede COM-Schnittstelle
+  gekürzt und ungekürzt.
 - JSON über erzeugten Code (`Services/DaSiJson.cs`) statt über Reflection,
   mit denselben Einstellungen wie bisher; Sicherungen bleiben in beide
   Richtungen lesbar.

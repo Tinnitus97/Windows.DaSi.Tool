@@ -23,6 +23,21 @@
     at all - every one of these calls would fail. Trimmed and precompiled keeps
     COM working and still gets most of the gain.
 
+    SO THAT COM SURVIVES TRIMMING: COM calls an interface through its table of
+    methods, and which method sits in which slot follows from their order in
+    .NET. Trimming removes unused methods - from [ComImport] interfaces too.
+    Everything after them moves up, and a call lands in the wrong method of
+    Windows. Trimmed with TrimMode=full, 12 of the 19 COM interfaces had lost
+    methods: IShellLinkW 6 of 18, IFolderView2 7 of 23, IDesktopWallpaper
+    5 of 16 ... (found with tests/ComInterfaces.ps1, December 2026). Hence:
+      - TrimMode=partial: only what marks itself as trimmable is trimmed -
+        .NET and Avalonia. The tool's own code, with its interfaces, stays
+        complete.
+      - The COM interfaces of .NET (IPersistFile, IEnumVARIANT ...) stay
+        complete as well: TrimRoots.xml.
+    tests/ComInterfaces.ps1 compares every [ComImport] interface trimmed and
+    untrimmed; build.yml runs it.
+
     TRIMMING ONLY WOULD BE A MISTAKE: trimming also throws away the precompiled
     part of .NET. The EXE gets small, but slower than before. That is why
     PublishReadyToRun always belongs to it.
@@ -44,8 +59,13 @@
     <IncludeNativeLibrariesForSelfExtract>true</IncludeNativeLibrariesForSelfExtract>
     <EnableCompressionInSingleFile>true</EnableCompressionInSingleFile>
     <PublishTrimmed>true</PublishTrimmed>
-    <TrimMode>full</TrimMode>
+    <TrimMode>partial</TrimMode>
     <PublishReadyToRun>true</PublishReadyToRun>
   </PropertyGroup>
+
+  <ItemGroup Condition="'$(Bauart)' == 'selfcontained'">
+    <!-- The COM interfaces of .NET complete - see TrimRoots.xml. -->
+    <TrimmerRootDescriptor Include="$(MSBuildThisFileDirectory)TrimRoots.xml" />
+  </ItemGroup>
 
 </Project>

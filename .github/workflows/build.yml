@@ -113,6 +113,23 @@ jobs:
         shell: powershell
         run: ./tests/Starttest.ps1
 
+      # The start test shows a window. This compares ALL COM interfaces: if a
+      # [ComImport] interface has fewer methods trimmed than untrimmed, its
+      # table has shifted (see TrimRoots.xml) - and shortcuts, desktop icons,
+      # wallpaper or taskbar call the wrong method of Windows. Neither
+      # compiling nor starting shows that.
+      - name: Do the COM interfaces survive trimming?
+        shell: pwsh
+        run: |
+          $t = $env:RUNNER_TEMP
+          dotnet publish WindowsDaSiTool.csproj -c Release -r win-x64 -o "$t/trimmed" `
+            -p:Bauart=selfcontained -p:PublishSingleFile=false -p:PublishReadyToRun=false -p:DebugType=none
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          dotnet publish WindowsDaSiTool.csproj -c Release -r win-x64 -o "$t/untrimmed" `
+            --self-contained -p:PublishSingleFile=false -p:DebugType=none
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          ./tests/ComInterfaces.ps1 -Trimmed "$t/trimmed" -Untrimmed "$t/untrimmed"
+
       - uses: actions/upload-artifact@v7
         with:
           name: WindowsDaSiTool-TestBuild
