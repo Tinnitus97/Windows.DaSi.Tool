@@ -7,9 +7,10 @@
 
  USAGE (normal PowerShell, NO admin rights needed):
 
-   .\build.ps1                          # default: one EXE, trimmed and precompiled
+   .\build.ps1                          # default: Native AOT, otherwise fallback
+   .\build.ps1 -Mode aot                # Native AOT or a failed build, no fallback
+   .\build.ps1 -Mode selfcontained      # without C++ tools: EXE with .NET inside
    .\build.ps1 -Mode framework          # small EXE, needs the .NET 10 runtime
-   .\build.ps1 -Mode selfcontained      # explicitly self-contained (= default)
    .\build.ps1 -Clean                   # delete bin/ and obj/ first
    .\build.ps1 -Sign -PfxPath cert.pfx  # sign after the build (PFX)
    .\build.ps1 -Sign                    # sign with a certificate from the store
@@ -20,11 +21,15 @@
 [CmdletBinding()]
 param(
     # Publish variant (what exactly it means is in Bauart.targets):
+    #   auto          = aot if the C++ tools of Visual Studio are there,
+    #                   otherwise selfcontained
+    #   aot           = Native AOT: smallest, fastest to start. Needs
+    #                   "Desktop development with C++" to build.
     #   selfcontained = standalone EXE including .NET, trimmed and precompiled
-    #                   (smaller and faster to start than before, runs everywhere)
     #   framework     = small EXE, needs the .NET 10 Desktop Runtime installed
-    [ValidateSet('selfcontained', 'framework')]
-    [string]$Mode = 'selfcontained',
+    # All but framework run on every target computer without installing anything.
+    [ValidateSet('auto', 'aot', 'selfcontained', 'framework')]
+    [string]$Mode = 'auto',
 
     [string]$Runtime = 'win-x64',
     [string]$Configuration = 'Release',
@@ -113,6 +118,44 @@ if ($Clean) {
 }
 
 # ---------------------------------------------------------------------
+# 3c. Native AOT: are the C++ tools there?
+#     Native AOT links with the linker of Visual Studio. It is looked for
+#     the same way the AOT compiler does it (findvcvarsall.bat): via vswhere.
+#     From here on $Mode is aot, selfcontained or framework.
+# ---------------------------------------------------------------------
+function Find-CppTools {
+    $vswhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio\Installer\vswhere.exe'
+    if (-not (Test-Path $vswhere)) { return $null }
+    & $vswhere -latest -prerelease -products * `
+        -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 `
+        -property installationPath | Select-Object -First 1
+}
+
+function Show-CppHint {
+    Write-Host '    How to get them (once, several GB):' -ForegroundColor Yellow
+    Write-Host '      Visual Studio Installer -> Modify -> "Desktop development with C++"' -ForegroundColor Yellow
+    Write-Host '    or without Visual Studio:' -ForegroundColor Yellow
+    Write-Host '      winget install Microsoft.VisualStudio.2022.BuildTools --override "--wait --passive --add Microsoft.VisualStudio.Workload.VCTools --includeRecommended"' -ForegroundColor Yellow
+}
+
+if ($Mode -eq 'auto' -or $Mode -eq 'aot') {
+    $cpp = Find-CppTools
+    if ($cpp) {
+        Write-Ok "C++ tools found: $cpp"
+        $Mode = 'aot'
+    } elseif ($Mode -eq 'aot') {
+        Write-Warn 'Native AOT needs the C++ tools of Visual Studio - they were not found.'
+        Show-CppHint
+        Fail 'No Native AOT without C++ tools. Without installing anything: .\build.ps1 -Mode selfcontained'
+    } else {
+        Write-Warn 'C++ tools of Visual Studio not found - building without Native AOT.'
+        Write-Warn 'The EXE works the same, but is larger and starts more slowly.'
+        Show-CppHint
+        $Mode = 'selfcontained'
+    }
+}
+
+# ---------------------------------------------------------------------
 # 4. Restore
 #    Some .NET installations cannot resolve their workloads and fail right
 #    here:
@@ -150,10 +193,10 @@ try {
         "-p:DebugType=none",
         "-p:DebugSymbols=false"
     )
-    if ($Mode -eq 'selfcontained') {
+    if ($Mode -ne 'framework') {
         # Everything else is in Bauart.targets - in ONE place for this script
         # and the workflows.
-        $publishArgs += "-p:Bauart=selfcontained"
+        $publishArgs += "-p:Bauart=$Mode"
     } else {
         $publishArgs += @(
             "--self-contained", "false",
@@ -236,10 +279,10 @@ if ($Sign) {
 Write-Host ""
 Write-Ok "Done."
 Write-Host "Output: $exePath" -ForegroundColor Green
-if ($Mode -eq 'framework') {
-    Write-Warn "Framework-dependent: the target computer needs the .NET 10 Desktop Runtime."
-} else {
-    Write-Host "Self-contained: runs without an installed .NET as well." -ForegroundColor DarkGray
+switch ($Mode) {
+    'framework'     { Write-Warn "Framework-dependent: the target computer needs the .NET 10 Desktop Runtime." }
+    'aot'           { Write-Host "Native AOT: runs without an installed .NET and starts fastest." -ForegroundColor DarkGray }
+    default         { Write-Host "Self-contained: runs without an installed .NET as well." -ForegroundColor DarkGray }
 }
 if (-not $Sign) {
     Write-Host "Tip: sign with -Sign (and -PfxPath if needed) to reduce SmartScreen/scanner warnings." -ForegroundColor DarkGray

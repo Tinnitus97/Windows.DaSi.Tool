@@ -33,6 +33,12 @@ internal static class Program
 
         try
         {
+            // Before the first Avalonia call: the graphics DLLs from the EXE.
+            NativeDlls.Provide(
+                typeof(SkiaSharp.SKObject).Assembly,                      // libSkiaSharp
+                typeof(HarfBuzzSharp.Blob).Assembly,                      // libHarfBuzzSharp
+                typeof(Avalonia.HarfBuzzApplicationExtensions).Assembly,  // libHarfBuzzSharp
+                typeof(Avalonia.Win32PlatformOptions).Assembly);          // av_libGLESv2
             BuildAvaloniaApp().StartWithClassicDesktopLifetime(args);
         }
         catch (Exception ex)

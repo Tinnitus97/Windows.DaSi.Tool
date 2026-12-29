@@ -1,7 +1,7 @@
 using System;
-using System.Diagnostics.CodeAnalysis;
 using System.Collections.Generic;
 using System.Runtime.InteropServices;
+using System.Runtime.InteropServices.Marshalling;
 using System.Runtime.Versioning;
 using System.Security.Principal;
 using System.Threading;
@@ -57,7 +57,7 @@ public sealed record ThemeFileResult(string? FilePath, bool Changed, string? Rea
 /// again when switching or signing in - that one is aligned as well.
 /// </summary>
 [SupportedOSPlatform("windows")]
-public static class UserWallpaper
+public static partial class UserWallpaper
 {
     public const string DesktopKey = @"Control Panel\Desktop";
     public const string ColorsKey = @"Control Panel\Colors";
@@ -528,27 +528,21 @@ public static class UserWallpaper
             };
         }
 
-        // The type comes from the COM registration, not from .NET: CoCreateInstance
-        // creates the object, and trimming cannot remove anything from it.
-        [UnconditionalSuppressMessage("Trimming", "IL2072", Justification = "COM class from CLSID - created by COM, not by .NET.")]
         private static T OnSta<T>(Func<IDesktopWallpaper, T> work)
         {
             T outcome = default!;
             Exception? error = null;
             var staThread = new Thread(() =>
             {
-                object? obj = null;
+                IDesktopWallpaper? wallpaper = null;
                 try
                 {
-                    var valueType = Type.GetTypeFromCLSID(new Guid("C2CF3110-460E-4fc1-B9D0-8A1C0C9CC4BD"), throwOnError: true)!;
-                    obj = Activator.CreateInstance(valueType);
-                    outcome = work((IDesktopWallpaper)obj!);
+                    wallpaper = ComObjects.Create<IDesktopWallpaper>(new Guid("C2CF3110-460E-4fc1-B9D0-8A1C0C9CC4BD"),   // CLSID_DesktopWallpaper
+                                                                     new Guid("B92B56A9-8B55-4E14-9A89-0199BBB6F93B"));  // IID_IDesktopWallpaper
+                    outcome = work(wallpaper);
                 }
                 catch (Exception ex) { error = ex; }
-                finally
-                {
-                    if (obj is not null && Marshal.IsComObject(obj)) Marshal.ReleaseComObject(obj);
-                }
+                finally { ComObjects.Release(wallpaper); }
             });
             staThread.SetApartmentState(ApartmentState.STA);
             staThread.IsBackground = true;
@@ -560,16 +554,22 @@ public static class UserWallpaper
     }
 
     [StructLayout(LayoutKind.Sequential)]
-    private struct RECT { public int Left, Top, Right, Bottom; }
+    internal struct RECT { public int Left, Top, Right, Bottom; }
 
-    [ComImport, Guid("B92B56A9-8B55-4E14-9A89-0199BBB6F93B"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
-    private interface IDesktopWallpaper
+    /// <summary>
+    /// IDesktopWallpaper (ShObjIdl_core.h), the methods in its order - that
+    /// order IS the table COM calls through. Strings Windows returns are freed
+    /// by the generated code (CoTaskMemFree).
+    /// </summary>
+    [GeneratedComInterface(StringMarshalling = StringMarshalling.Utf16)]
+    [Guid("B92B56A9-8B55-4E14-9A89-0199BBB6F93B")]
+    internal partial interface IDesktopWallpaper
     {
-        void SetWallpaper([MarshalAs(UnmanagedType.LPWStr)] string? monitorId, [MarshalAs(UnmanagedType.LPWStr)] string wallpaper);
-        [return: MarshalAs(UnmanagedType.LPWStr)] string GetWallpaper([MarshalAs(UnmanagedType.LPWStr)] string? monitorId);
-        [return: MarshalAs(UnmanagedType.LPWStr)] string GetMonitorDevicePathAt(uint index);
+        void SetWallpaper(string? monitorId, string wallpaper);
+        string GetWallpaper(string? monitorId);
+        string GetMonitorDevicePathAt(uint index);
         uint GetMonitorDevicePathCount();
-        void GetMonitorRECT([MarshalAs(UnmanagedType.LPWStr)] string monitorId, out RECT rect);
+        void GetMonitorRECT(string monitorId, out RECT rect);
         void SetBackgroundColor(uint color);
         uint GetBackgroundColor();
         void SetPosition(int position);
@@ -578,7 +578,7 @@ public static class UserWallpaper
         IntPtr GetSlideshow();
         void SetSlideshowOptions(int options, uint tick);
         void GetSlideshowOptions(out int options, out uint tick);
-        void AdvanceSlideshow([MarshalAs(UnmanagedType.LPWStr)] string? monitorId, int direction);
+        void AdvanceSlideshow(string? monitorId, int direction);
         int GetStatus();
         void Enable([MarshalAs(UnmanagedType.Bool)] bool enable);
     }

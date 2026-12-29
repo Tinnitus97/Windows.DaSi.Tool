@@ -1,9 +1,10 @@
 <#
  Starts the finished EXE and checks what only shows on the EXE itself.
 
- WHY: the published EXE is trimmed (Bauart.targets) - unused code is left out.
- If something needed is missing, everything compiles without error - and only
- at the start the window stays away. Nobody would notice until the EXE is
+ WHY: the published EXE is built with Native AOT (Bauart.targets) - unused
+ code is left out, and the graphics DLLs come out of the EXE. If something
+ needed is missing, everything compiles without error - and only at the start
+ the window stays away. Nobody would notice until the EXE is
  handed out.
 
  Runs under Windows PowerShell 5.1 and PowerShell 7. The program is ended
@@ -12,7 +13,7 @@
 param(
     [string]$Exe = (Join-Path (Get-Location) 'publish\WindowsDaSiTool.exe'),
     [ValidateSet('aot', 'selfcontained')]
-    [string]$Bauart = 'selfcontained'
+    [string]$Bauart = 'aot'
 )
 $ErrorActionPreference = 'Stop'
 $script:fehler = 0
@@ -51,7 +52,7 @@ function Teste($exe, $titel, $rechte, $absturz, $ordner) {
         $geladen = @($p.Modules | Where-Object { $_.ModuleName -match '^(libSkiaSharp|libHarfBuzzSharp|av_libglesv2)\.dll$' })
         Pruefe 'graphics DLLs are loaded' ($geladen.Count -eq 3) ($geladen.ModuleName -join ', ')
         if ($Bauart -eq 'aot') {
-            $falsch = @($geladen | Where-Object { $_.FileName -notmatch "\\$ordner\\nativ\\[0-9a-f]{16}\\" })
+            $falsch = @($geladen | Where-Object { $_.FileName -notmatch "\\$ordner\\native\\[0-9a-f]{16}\\" })
             Pruefe '... namely the ones from the EXE' ($geladen.Count -and -not $falsch) ($falsch.FileName -join ', ')
         }
         $p | Stop-Process -Force
@@ -103,7 +104,7 @@ $berichte = @(
     (Join-Path ([Environment]::GetFolderPath('Desktop')) 'WindowsDaSiTool_Absturz.log'),
     (Join-Path ([IO.Path]::GetTempPath()) 'WindowsDaSiTool_Absturz.log')
 )
-Teste $Exe 'Windows DaSi Tool' 'requireAdministrator' $berichte ''
+Teste $Exe 'Windows DaSi Tool' 'requireAdministrator' $berichte 'WindowsDaSiTool'
 TesteFremdeDll $Exe 'Windows DaSi Tool' $berichte
 
 Write-Host ''

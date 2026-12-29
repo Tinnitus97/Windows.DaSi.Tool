@@ -1,11 +1,11 @@
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
-using System.Diagnostics.CodeAnalysis;
 using System.IO;
 using System.Linq;
 using System.Runtime.ExceptionServices;
 using System.Runtime.InteropServices;
+using System.Runtime.InteropServices.Marshalling;
 using System.Runtime.Versioning;
 using System.Text.Json;
 using System.Text.Json.Serialization;
@@ -401,7 +401,7 @@ public static class DesktopIcons
 /// GetItemPosition and SelectAndPositionItems.
 /// </summary>
 [SupportedOSPlatform("windows")]
-public sealed class ExplorerDesktop : IDesktopView
+public sealed partial class ExplorerDesktop : IDesktopView
 {
     /// <summary>
     /// Opens Explorer's desktop. While Explorer is (re)starting - after sign-in
@@ -417,41 +417,49 @@ public sealed class ExplorerDesktop : IDesktopView
     private readonly IntPtr _window;
     private readonly List<IntPtr> _pidls = new();
 
-    // The type comes from the COM registration, not from .NET: CoCreateInstance
-    // creates the object, and trimming cannot remove anything from it.
-    [UnconditionalSuppressMessage("Trimming", "IL2072", Justification = "COM class from CLSID - created by COM, not by .NET.")]
     public ExplorerDesktop()
     {
-        object? shellWindows = null;
+        IShellWindows? shellWindows = null;
+        IComServiceProvider? provider = null;
+        IShellBrowser? browser = null;
+        IFolderView2? view = null;
         try
         {
-            var valueType = Type.GetTypeFromCLSID(new Guid("9BA05972-F6A8-11CF-A442-00A0C90A8F39"))
-                      ?? throw new InvalidOperationException(Loc.Tr("ShellWindows ist nicht registriert.", "ShellWindows is not registered."));
-            shellWindows = Activator.CreateInstance(valueType)
-                           ?? throw new InvalidOperationException(Loc.Tr("ShellWindows ließ sich nicht anlegen.", "ShellWindows could not be created."));
-            object location = 0;          // CSIDL_DESKTOP
-            object? root = null;   // VT_EMPTY
-            int hr = ((IShellWindows)shellWindows).FindWindowSW(ref location, ref root, SWC_DESKTOP, out _, SWFO_NEEDDISPATCH, out var dispatch);
-            if (hr != 0 || dispatch is null)
+            shellWindows = ComObjects.Create<IShellWindows>(new Guid("9BA05972-F6A8-11CF-A442-00A0C90A8F39"),   // CLSID_ShellWindows
+                                                            new Guid("85CB6900-4D95-11CF-960C-0080C7F4EE85"));  // IID_IShellWindows
+            var location = ComObjects.Variant.Int32(0);   // CSIDL_DESKTOP
+            var root = default(ComObjects.Variant);       // VT_EMPTY
+            int hr = shellWindows.FindWindowSW(ref location, ref root, SWC_DESKTOP, out _, SWFO_NEEDDISPATCH, out var dispatch);
+            if (hr != 0 || dispatch == 0)
+            {
+                if (dispatch != 0) Marshal.Release(dispatch);
                 throw new NoDesktopException(Loc.Tr($"Kein Explorer-Desktop gefunden (0x{hr:X8}) - läuft der Explorer?", $"No Explorer desktop found (0x{hr:X8}) - is Explorer running?"));
+            }
+            provider = ComObjects.Wrap<IComServiceProvider>(dispatch);
 
             var sid = SID_STopLevelBrowser;
-            var iidBrowser = typeof(IShellBrowser).GUID;
+            var iidBrowser = IID_IShellBrowser;
             // Registered, but without a view yet: "not there yet" as well.
-            int hrService = ((IComServiceProvider)dispatch).QueryService(ref sid, ref iidBrowser, out var browser);
-            if (hrService < 0) throw new NoDesktopException(Loc.Tr($"Der Explorer-Desktop ist noch nicht bereit (QueryService 0x{hrService:X8}).", $"The Explorer desktop is not ready yet (QueryService 0x{hrService:X8})."));
-            int hrView = ((IShellBrowser)browser).QueryActiveShellView(out var view);
-            if (hrView < 0 || view is null) throw new NoDesktopException(Loc.Tr($"Der Explorer-Desktop ist noch nicht bereit (QueryActiveShellView 0x{hrView:X8}).", $"The Explorer desktop is not ready yet (QueryActiveShellView 0x{hrView:X8})."));
+            int hrService = provider.QueryService(ref sid, ref iidBrowser, out var browserPointer);
+            if (hrService < 0 || browserPointer == 0) throw new NoDesktopException(Loc.Tr($"Der Explorer-Desktop ist noch nicht bereit (QueryService 0x{hrService:X8}).", $"The Explorer desktop is not ready yet (QueryService 0x{hrService:X8})."));
+            browser = ComObjects.Wrap<IShellBrowser>(browserPointer);
+            int hrView = browser.QueryActiveShellView(out var viewPointer);
+            if (hrView < 0 || viewPointer == 0) throw new NoDesktopException(Loc.Tr($"Der Explorer-Desktop ist noch nicht bereit (QueryActiveShellView 0x{hrView:X8}).", $"The Explorer desktop is not ready yet (QueryActiveShellView 0x{hrView:X8})."));
 
-            _view = (IFolderView2)view;
+            view = ComObjects.Wrap<IFolderView2>(viewPointer);
             ThrowIfFailed(((IShellView)view).GetWindow(out _window), "GetWindow");
-            var iidFolder = typeof(IShellFolder).GUID;
-            ThrowIfFailed(_view.GetFolder(ref iidFolder, out var folder), "GetFolder");
-            _folder = (IShellFolder)folder;
+            var iidFolder = IID_IShellFolder;
+            ThrowIfFailed(view.GetFolder(ref iidFolder, out var folderPointer), "GetFolder");
+            _folder = ComObjects.Wrap<IShellFolder>(folderPointer);
+            _view = view;
+            view = null;   // belongs to this object now - released in Dispose
         }
         finally
         {
-            if (shellWindows is not null) Marshal.ReleaseComObject(shellWindows);
+            ComObjects.Release(view);
+            ComObjects.Release(browser);
+            ComObjects.Release(provider);
+            ComObjects.Release(shellWindows);
         }
     }
 
@@ -505,8 +513,8 @@ public sealed class ExplorerDesktop : IDesktopView
     {
         var pidl = _pidls[index];
         if (pidl == IntPtr.Zero) throw new InvalidOperationException(Loc.Tr("Symbol ohne Kennung.", "Icon without an identifier."));
-        ThrowIfFailed(_view.SelectAndPositionItems(1, new[] { pidl }, new[] { new POINT { X = x, Y = y } }, SVSI_POSITIONITEM),
-               "SelectAndPositionItems");
+        var point = new POINT { X = x, Y = y };
+        ThrowIfFailed(_view.SelectAndPositionItems(1, in pidl, in point, SVSI_POSITIONITEM), "SelectAndPositionItems");
     }
 
     private string Name(IntPtr pidl, uint kind)
@@ -532,8 +540,8 @@ public sealed class ExplorerDesktop : IDesktopView
     public void Dispose()
     {
         FreePidls();
-        try { Marshal.ReleaseComObject(_folder); } catch { }
-        try { Marshal.ReleaseComObject(_view); } catch { }
+        ComObjects.Release(_folder);
+        ComObjects.Release(_view);
     }
 
     private static void ThrowIfFailed(int hr, string what)
@@ -560,7 +568,7 @@ public sealed class ExplorerDesktop : IDesktopView
     private const uint SHGDN_FORPARSING = 0x8000;
     private static readonly Guid SID_STopLevelBrowser = new("4C96BE40-915C-11CF-99D3-00AA004AE837");
 
-    [StructLayout(LayoutKind.Sequential)] private struct POINT { public int X, Y; }
+    [StructLayout(LayoutKind.Sequential)] internal struct POINT { public int X, Y; }
     [StructLayout(LayoutKind.Sequential)] private struct RECT { public int Left, Top, Right, Bottom; }
 
     [DllImport("user32.dll")] private static extern bool GetClientRect(IntPtr hWnd, out RECT rect);
@@ -568,45 +576,58 @@ public sealed class ExplorerDesktop : IDesktopView
     [DllImport("user32.dll")] private static extern IntPtr SetThreadDpiAwarenessContext(IntPtr context);
     [DllImport("shlwapi.dll")] private static extern int StrRetToStrW(IntPtr pstr, IntPtr pidl, out IntPtr ppsz);
 
-    // Placeholders (_n) keep the order of the methods; only the spelled-out
-    // ones are called.
+    private static readonly Guid IID_IShellBrowser = new("000214E2-0000-0000-C000-000000000046");
+    private static readonly Guid IID_IShellFolder = new("000214E6-0000-0000-C000-000000000046");
+
+    // The interfaces with their methods in the order of the Windows headers -
+    // that order IS the table COM calls through. Placeholders (_n) keep the
+    // slots; only the spelled-out methods are called. Objects come back as
+    // pointers and are wrapped by ComObjects.Wrap (see there why).
 
     /// <summary>IShellWindows - a dual interface: the four IDispatch methods follow IUnknown.</summary>
-    [ComImport, Guid("85CB6900-4D95-11CF-960C-0080C7F4EE85"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
-    private interface IShellWindows
+    [GeneratedComInterface]
+    [Guid("85CB6900-4D95-11CF-960C-0080C7F4EE85")]
+    internal partial interface IShellWindows
     {
         void _d1(); void _d2(); void _d3(); void _d4();
         void _get_Count(); void _Item(); void _NewEnum(); void _Register();
         void _RegisterPending(); void _Revoke(); void _OnNavigate(); void _OnActivated();
         [PreserveSig]
-        int FindWindowSW(ref object pvarLoc, ref object? pvarLocRoot, int swClass, out int phwnd, int swfwOptions,
-                         [MarshalAs(UnmanagedType.IDispatch)] out object? ppdispOut);
+        int FindWindowSW(ref ComObjects.Variant pvarLoc, ref ComObjects.Variant pvarLocRoot, int swClass, out int phwnd,
+                         int swfwOptions, out nint ppdispOut);
     }
 
-    [ComImport, Guid("6D5140C1-7436-11CE-8034-00AA006009FA"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
-    private interface IComServiceProvider
+    /// <summary>IServiceProvider of COM (not the one of .NET).</summary>
+    [GeneratedComInterface]
+    [Guid("6D5140C1-7436-11CE-8034-00AA006009FA")]
+    internal partial interface IComServiceProvider
     {
         [PreserveSig]
-        int QueryService(ref Guid guidService, ref Guid riid, [MarshalAs(UnmanagedType.Interface)] out object ppvObject);
+        int QueryService(ref Guid guidService, ref Guid riid, out nint ppvObject);
     }
 
-    [ComImport, Guid("000214E2-0000-0000-C000-000000000046"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
-    private interface IShellBrowser
+    /// <summary>IShellBrowser, with the two methods of IOleWindow before it.</summary>
+    [GeneratedComInterface]
+    [Guid("000214E2-0000-0000-C000-000000000046")]
+    internal partial interface IShellBrowser
     {
         void _GetWindow(); void _ContextSensitiveHelp(); void _InsertMenusSB(); void _SetMenuSB();
         void _RemoveMenusSB(); void _SetStatusTextSB(); void _EnableModelessSB(); void _TranslateAcceleratorSB();
         void _BrowseObject(); void _GetViewStateStream(); void _GetControlWindow(); void _SendControlMsg();
-        [PreserveSig] int QueryActiveShellView([MarshalAs(UnmanagedType.Interface)] out object ppshv);
+        [PreserveSig] int QueryActiveShellView(out nint ppshv);
     }
 
-    [ComImport, Guid("000214E3-0000-0000-C000-000000000046"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
-    private interface IShellView
+    /// <summary>IShellView - only GetWindow of IOleWindow, its first method.</summary>
+    [GeneratedComInterface]
+    [Guid("000214E3-0000-0000-C000-000000000046")]
+    internal partial interface IShellView
     {
         [PreserveSig] int GetWindow(out IntPtr phwnd);
     }
 
-    [ComImport, Guid("000214E6-0000-0000-C000-000000000046"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
-    private interface IShellFolder
+    [GeneratedComInterface]
+    [Guid("000214E6-0000-0000-C000-000000000046")]
+    internal partial interface IShellFolder
     {
         void _ParseDisplayName(); void _EnumObjects(); void _BindToObject(); void _BindToStorage();
         void _CompareIDs(); void _CreateViewObject(); void _GetAttributesOf(); void _GetUIObjectOf();
@@ -614,16 +635,17 @@ public sealed class ExplorerDesktop : IDesktopView
     }
 
     /// <summary>IFolderView2 - with all methods of IFolderView before it.</summary>
-    [ComImport, Guid("1AF3A467-214F-4298-908E-06B03E0B39F9"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
-    private interface IFolderView2
+    [GeneratedComInterface]
+    [Guid("1AF3A467-214F-4298-908E-06B03E0B39F9")]
+    internal partial interface IFolderView2
     {
         // IFolderView
         [PreserveSig] int GetCurrentViewMode(out uint pViewMode);
         [PreserveSig] int SetCurrentViewMode(uint viewMode);
-        [PreserveSig] int GetFolder(ref Guid riid, [MarshalAs(UnmanagedType.Interface)] out object ppv);
+        [PreserveSig] int GetFolder(ref Guid riid, out nint ppv);
         [PreserveSig] int Item(int iItemIndex, out IntPtr ppidl);
         [PreserveSig] int ItemCount(uint uFlags, out int pcItems);
-        [PreserveSig] int Items(uint uFlags, ref Guid riid, [MarshalAs(UnmanagedType.Interface)] out object ppv);
+        [PreserveSig] int Items(uint uFlags, ref Guid riid, out nint ppv);
         [PreserveSig] int GetSelectionMarkedItem(out int piItem);
         [PreserveSig] int GetFocusedItem(out int piItem);
         [PreserveSig] int GetItemPosition(IntPtr pidl, out POINT ppt);
@@ -631,8 +653,8 @@ public sealed class ExplorerDesktop : IDesktopView
         [PreserveSig] int GetDefaultSpacing(out POINT ppt);
         [PreserveSig] int GetAutoArrange();
         [PreserveSig] int SelectItem(int iItem, uint dwFlags);
-        [PreserveSig] int SelectAndPositionItems(uint cidl, [In, MarshalAs(UnmanagedType.LPArray)] IntPtr[] apidl,
-                                                 [In, MarshalAs(UnmanagedType.LPArray)] POINT[] apt, uint dwFlags);
+        // Arrays of one: a reference to the single element is the array.
+        [PreserveSig] int SelectAndPositionItems(uint cidl, in IntPtr apidl, in POINT apt, uint dwFlags);
         // IFolderView2
         void _SetGroupBy(); void _GetGroupBy(); void _SetViewProperty(); void _GetViewProperty();
         void _SetTileViewProperties(); void _SetExtendedTileViewProperties(); void _SetText();
