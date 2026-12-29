@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Runtime.InteropServices;
+using System.Runtime.InteropServices.Marshalling;
 using System.Runtime.Versioning;
 
 namespace WindowsDaSiTool.Services;
@@ -16,7 +17,7 @@ namespace WindowsDaSiTool.Services;
 /// says whether Windows shows them.
 /// </summary>
 [SupportedOSPlatform("windows")]
-public static class TaskbarView
+public static partial class TaskbarView
 {
     /// <summary>
     /// The app IDs of the program buttons on the taskbar. null if the taskbar
@@ -26,46 +27,57 @@ public static class TaskbarView
     {
         var tray = FindWindowW("Shell_TrayWnd", null);
         if (tray == IntPtr.Zero) return null;
+        IUIAutomation? uia = null;
+        IUIAutomationElement? taskbar = null;
+        IUIAutomationElementArray? found = null;
+        nint all = 0;
         try
         {
-            var uia = (IUIAutomation)new CUIAutomation();
-            try
+            uia = ComObjects.Create<IUIAutomation>(new Guid("FF48DBA4-60EF-4201-AA87-54103EEF594E"),   // CLSID_CUIAutomation
+                                                   new Guid("30CBE57D-D9D0-452A-AB13-7AC5AC4825EE"));  // IID_IUIAutomation
+            taskbar = ComObjects.Wrap<IUIAutomationElement>(uia.ElementFromHandle(tray));
+            all = uia.CreateTrueCondition();
+            found = ComObjects.Wrap<IUIAutomationElementArray>(taskbar.FindAll(4 /* TreeScope_Descendants */, all));
+            var count = found.get_Length();
+            var result = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            for (int i = 0; i < count; i++)
             {
-                uia.ElementFromHandle(tray, out var taskbar);
-                uia.CreateTrueCondition(out var all);
-                taskbar.FindAll(4 /* TreeScope_Descendants */, all, out var found);
-                found.get_Length(out var count);
-                var result = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-                for (int i = 0; i < count; i++)
+                var el = ComObjects.Wrap<IUIAutomationElement>(found.GetElement(i));
+                try
                 {
-                    found.GetElement(i, out var el);
-                    el.get_CurrentAutomationId(out var id);
+                    var id = el.get_CurrentAutomationId();
                     if (id is not null && id.StartsWith("Appid: ", StringComparison.OrdinalIgnoreCase))
                         result.Add(id["Appid: ".Length..].Trim());
                 }
-                return result.Count > 0 ? result : null;
+                finally { ComObjects.Release(el); }
             }
-            finally { Marshal.ReleaseComObject(uia); }
+            return result.Count > 0 ? result : null;
         }
         catch { return null; }
+        finally
+        {
+            ComObjects.Release(found);
+            if (all != 0) Marshal.Release(all);
+            ComObjects.Release(taskbar);
+            ComObjects.Release(uia);
+        }
     }
 
-    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
-    private static extern IntPtr FindWindowW(string? lpClassName, string? lpWindowName);
+    [LibraryImport("user32.dll", StringMarshalling = StringMarshalling.Utf16)]
+    private static partial IntPtr FindWindowW(string? lpClassName, string? lpWindowName);
 
     // UI Automation (UIAutomationClient.h). The methods are in the interface's
-    // order - unused ones are only placeholders.
+    // order - that order IS the table COM calls through. Unused ones are only
+    // placeholders that keep everything after them in its slot.
 
-    [ComImport, Guid("FF48DBA4-60EF-4201-AA87-54103EEF594E")]
-    private class CUIAutomation { }
-
-    [ComImport, InterfaceType(ComInterfaceType.InterfaceIsIUnknown), Guid("30CBE57D-D9D0-452A-AB13-7AC5AC4825EE")]
-    private interface IUIAutomation
+    [GeneratedComInterface]
+    [Guid("30CBE57D-D9D0-452A-AB13-7AC5AC4825EE")]
+    internal partial interface IUIAutomation
     {
         void CompareElements();
         void CompareRuntimeIds();
         void GetRootElement();
-        void ElementFromHandle(IntPtr hwnd, out IUIAutomationElement element);
+        nint ElementFromHandle(nint hwnd);   // IUIAutomationElement
         void ElementFromPoint();
         void GetFocusedElement();
         void GetRootElementBuildCache();
@@ -80,16 +92,17 @@ public static class TaskbarView
         void get_ControlViewCondition();
         void get_ContentViewCondition();
         void CreateCacheRequest();
-        void CreateTrueCondition([MarshalAs(UnmanagedType.IUnknown)] out object condition);
+        nint CreateTrueCondition();   // IUIAutomationCondition, only passed on
     }
 
-    [ComImport, InterfaceType(ComInterfaceType.InterfaceIsIUnknown), Guid("D22108AA-8AC5-49A5-837B-37BBB3D7591E")]
-    private interface IUIAutomationElement
+    [GeneratedComInterface(StringMarshalling = StringMarshalling.Custom, StringMarshallingCustomType = typeof(BStrStringMarshaller))]
+    [Guid("D22108AA-8AC5-49A5-837B-37BBB3D7591E")]
+    internal partial interface IUIAutomationElement
     {
         void SetFocus();
         void GetRuntimeId();
         void FindFirst();
-        void FindAll(int scope, [MarshalAs(UnmanagedType.IUnknown)] object condition, out IUIAutomationElementArray found);
+        nint FindAll(int scope, nint condition);   // IUIAutomationElementArray
         void FindFirstBuildCache();
         void FindAllBuildCache();
         void BuildUpdatedCache();
@@ -112,13 +125,14 @@ public static class TaskbarView
         void get_CurrentHasKeyboardFocus();
         void get_CurrentIsKeyboardFocusable();
         void get_CurrentIsEnabled();
-        void get_CurrentAutomationId([MarshalAs(UnmanagedType.BStr)] out string id);
+        string? get_CurrentAutomationId();
     }
 
-    [ComImport, InterfaceType(ComInterfaceType.InterfaceIsIUnknown), Guid("14314595-B4BC-4055-95F2-58F2E42C9855")]
-    private interface IUIAutomationElementArray
+    [GeneratedComInterface]
+    [Guid("14314595-B4BC-4055-95F2-58F2E42C9855")]
+    internal partial interface IUIAutomationElementArray
     {
-        void get_Length(out int length);
-        void GetElement(int index, out IUIAutomationElement element);
+        int get_Length();
+        nint GetElement(int index);   // IUIAutomationElement
     }
 }

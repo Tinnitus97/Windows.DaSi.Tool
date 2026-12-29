@@ -25,6 +25,11 @@
     <!-- As in the published EXE (Bauart.targets): no JSON via reflection. What
          passes here also works there. -->
     <JsonSerializerIsReflectionEnabledByDefault>false</JsonSerializerIsReflectionEnabledByDefault>
+    <!-- The generated COM and DllImport code of the services works with
+         pointers (Bauart.targets). Built-in COM stays on HERE: the taskbar
+         trial uses UI Automation from WPF, which needs it - the program
+         itself has it switched off. -->
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
   </PropertyGroup>
 
   <ItemGroup>
@@ -52,6 +57,7 @@
     <Compile Include="BackupChecks.cs" />
     <Compile Include="MozillaChecks.cs" />
     <Compile Include="ShortcutChecks.cs" />
+    <Compile Include="NativeDllsChecks.cs" />
     <Compile Include="ThunderbirdReal.cs" />
     <Compile Include="FirefoxMigrationReal.cs" />
     <Compile Include="DriveFolderChecks.cs" />
@@ -84,6 +90,8 @@
     <Compile Include="../../Services/DesignOptions.cs" />
     <Compile Include="../../Services/Taskbar.cs" />
     <Compile Include="../../Services/Shortcut.cs" />
+    <Compile Include="../../Services/ComObjects.cs" />
+    <Compile Include="../../Services/NativeDlls.cs" />
     <Compile Include="../../Services/TaskbarView.cs" />
     <Compile Include="../../Services/ExplorerRestart.cs" />
     <Compile Include="../../Services/UserWallpaper.cs" />

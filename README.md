@@ -629,20 +629,26 @@ Die fertige EXE liegt anschließend im Ordner `publish`.
 
 | Parameter | Wirkung |
 | --- | --- |
-| `.\build.ps1` | Self-contained Build (Standard), gekürzt und vorübersetzt (`Bauart.targets`) — läuft ohne installiertes .NET, kleiner und schneller beim Start |
+| `.\build.ps1` | Native AOT, wenn die C++-Werkzeuge von Visual Studio da sind, sonst gekürzt und vorübersetzt (`Bauart.targets`) — beides läuft ohne installiertes .NET |
+| `.\build.ps1 -Mode aot` | Native AOT oder Abbruch, ohne stillen Rückfall |
+| `.\build.ps1 -Mode selfcontained` | Ohne C++-Werkzeuge: EXE mit eingepacktem .NET, gekürzt und vorübersetzt |
 | `.\build.ps1 -Mode framework` | Deutlich kleinere EXE, setzt .NET 10 Desktop Runtime voraus |
 | `.\build.ps1 -Sign` | Signiert die EXE, um SmartScreen-Warnungen zu reduzieren |
 
-**Gekürzt und vorübersetzt** (Trimming und ReadyToRun): Ungenutzter Code fällt weg, der Rest ist
-vorab in Maschinencode übersetzt. Am COMPULAN Skript-Launcher, der genauso aufgebaut ist, gemessen:
-0,8 statt 1,8 s bis zum Fenster und rund ein Drittel kleiner. Native AOT wie dort geht hier nicht:
-Verknüpfungen, Desktop-Symbole, Hintergrund und Taskleiste laufen über die COM-Schnittstellen der
-Windows-Shell, und die unterstützt Native AOT nicht. JSON läuft deshalb über erzeugten Code
-(`Services/DaSiJson.cs`) statt über Reflection. Gekürzt wird nur .NET und Avalonia; der eigene Code
-und die COM-Schnittstellen bleiben ganz (`TrimRoots.xml`), sonst verrutscht deren Tabelle von Methoden.
-`tests\ComInterfaces.ps1` vergleicht jede COM-Schnittstelle gekürzt und ungekürzt, `tests\Starttest.ps1`
-startet die fertige EXE einmal und prüft, ob das Fenster erscheint; `build.yml` ruft beide auf,
-`release.yml` den Starttest.
+**Native AOT** übersetzt alles vorab in Maschinencode: kleinste EXE, schnellster Start. Am
+COMPULAN Skript-Launcher, der genauso aufgebaut ist, gemessen: 0,4 s bis zum fertigen Fenster
+(gekürzt und vorübersetzt 0,8 s, vorher 1,8 s). Zum **Bauen** braucht es die C++-Werkzeuge von
+Visual Studio („Desktopentwicklung mit C++“), zum Ausführen nichts. Ohne sie baut `build.ps1`
+gekürzt und vorübersetzt und sagt, wie sie dazukommen.
+
+Damit das geht, laufen Verknüpfungen, Desktop-Symbole, Hintergrund und Taskleiste über vom
+Compiler erzeugte COM-Schnittstellen (`[GeneratedComInterface]`, `Services/ComObjects.cs`), und
+JSON läuft über erzeugten Code (`Services/DaSiJson.cs`) statt über Reflection. Das in .NET
+eingebaute COM ist in jeder Bauart abgeschaltet – ein `[ComImport]` fiele sofort auf, nicht erst in
+der fertigen EXE. Skia, HarfBuzz und ANGLE (die Grafik von Avalonia) stecken gepackt in der EXE;
+`Services/NativeDlls.cs` legt sie beim Start mit Prüfsumme in den Temp-Ordner. `tests\Starttest.ps1`
+startet die fertige EXE einmal und prüft, ob das Fenster erscheint und keine Grafik-DLL von
+woanders geladen wurde; `build.yml` und `release.yml` rufen ihn auf.
 
 > **Fehler `MSB4236 … "Microsoft.NET.SDK.WorkloadAutoImportPropsLocator" wurde nicht gefunden`?**
 > Dann kann die .NET-Installation des Rechners ihre Workloads nicht auflösen.

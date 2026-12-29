@@ -12,6 +12,30 @@ Prüfungen fehl. Was nur den Bau betrifft, gehört unter `### Intern`.
 
 ---
 
+## [Unveröffentlicht]
+
+### Geändert
+
+- **Startet noch schneller, und die EXE ist kleiner.** Das Windows DaSi Tool
+  wird jetzt wie der COMPULAN Skript-Launcher mit Native AOT gebaut: Alles ist
+  vorab in Maschinencode übersetzt, beim Start muss nichts mehr übersetzt
+  werden. Dort gemessen: 0,4 statt 0,8 s bis zum fertigen Fenster. Es bleibt
+  bei einer EXE ohne Installation.
+
+### Intern
+
+- Verknüpfungen, Desktop-Symbole, Hintergrundbild und Taskleiste sprechen die
+  Windows-Shell jetzt über vom Compiler erzeugte COM-Schnittstellen an
+  (`[GeneratedComInterface]`, `Services/ComObjects.cs`) statt über das in .NET
+  eingebaute COM (`[ComImport]`). Erst damit geht Native AOT. Das eingebaute
+  COM ist abgeschaltet; `TrimRoots.xml` und `tests/ComInterfaces.ps1` entfallen,
+  die Oberflächenprüfung meldet jedes neue `[ComImport]`.
+- `Bauart.targets`: `-p:Bauart=aot`, `build.ps1` baut damit, sobald die
+  C++-Werkzeuge von Visual Studio da sind (sonst wie bisher gekürzt und
+  vorübersetzt, jetzt vollständig gekürzt). Skia, HarfBuzz und ANGLE stecken
+  gepackt in der EXE; `Services/NativeDlls.cs` legt sie beim Start mit
+  Prüfsumme in den Temp-Ordner und lädt nur genau diese.
+
 ## [1.3.6] - 2026-12-29
 
 ### Geändert

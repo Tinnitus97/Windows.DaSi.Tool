@@ -12,7 +12,6 @@
     <TargetFramework>net10.0-windows</TargetFramework>
     <Nullable>enable</Nullable>
     <LangVersion>latest</LangVersion>
-    <BuiltInComInteropSupport>true</BuiltInComInteropSupport>
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <AvaloniaUseCompiledBindingsByDefault>true</AvaloniaUseCompiledBindingsByDefault>
 
@@ -81,7 +80,7 @@
     <EmbeddedResource Include="CHANGELOG.en.md" LogicalName="CHANGELOG.en.md" WithCulture="false" />
   </ItemGroup>
 
-  <!-- Trimmed and precompiled - see there why not Native AOT. -->
+  <!-- How the EXE is built: Native AOT, or trimmed and precompiled as the fallback. -->
   <Import Project="Bauart.targets" />
 
 </Project>

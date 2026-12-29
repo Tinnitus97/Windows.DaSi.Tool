@@ -1,9 +1,8 @@
 using System;
 using System.IO;
 using System.Runtime.InteropServices;
-using System.Runtime.InteropServices.ComTypes;
+using System.Runtime.InteropServices.Marshalling;
 using System.Runtime.Versioning;
-using System.Text;
 
 namespace WindowsDaSiTool.Services;
 
@@ -13,30 +12,23 @@ namespace WindowsDaSiTool.Services;
 /// (AppUserModelID) the taskbar files the program under.
 /// </summary>
 [SupportedOSPlatform("windows")]
-public static class Shortcut
+public static partial class Shortcut
 {
     /// <summary>What the shortcut contains. Target is empty for shortcuts to shell objects (File Explorer).</summary>
     public sealed record Content(string Target, string WorkingDirectory, string IconPath, int IconIndex, string? AppId);
 
     public static Content? Read(string lnk)
     {
+        IShellLinkW? link = null;
         try
         {
-            var link = (IShellLinkW)new CShellLink();
-            try
-            {
-                ((IPersistFile)link).Load(lnk, 0 /* STGM_READ */);
-                var target = new StringBuilder(1024);
-                link.GetPath(target, target.Capacity, IntPtr.Zero, 0);
-                var folder = new StringBuilder(1024);
-                link.GetWorkingDirectory(folder, folder.Capacity);
-                var icon = new StringBuilder(1024);
-                link.GetIconLocation(icon, icon.Capacity, out var index);
-                return new Content(target.ToString(), folder.ToString(), icon.ToString(), index, ReadAppId((IPropertyStore)link));
-            }
-            finally { Marshal.ReleaseComObject(link); }
+            link = NewLink();
+            ((IPersistFile)link).Load(lnk, 0 /* STGM_READ */);
+            var (icon, index) = IconLocation(link);
+            return new Content(TargetOf(link), WorkingDirectory(link), icon, index, ReadAppId((IPropertyStore)link));
         }
         catch { return null; }
+        finally { ComObjects.Release(link); }
     }
 
     /// <summary>
@@ -47,39 +39,70 @@ public static class Shortcut
     /// </summary>
     public static bool SetTarget(string lnk, string newTarget)
     {
+        IShellLinkW? link = null;
         try
         {
-            var link = (IShellLinkW)new CShellLink();
-            try
-            {
-                ((IPersistFile)link).Load(lnk, 2 /* STGM_READWRITE */);
-                var previousTarget = new StringBuilder(1024);
-                link.GetPath(previousTarget, previousTarget.Capacity, IntPtr.Zero, 0);
-                var oldFolder = Path.GetDirectoryName(previousTarget.ToString()) ?? "";
-                var newDir = Path.GetDirectoryName(newTarget) ?? "";
+            link = NewLink();
+            ((IPersistFile)link).Load(lnk, 2 /* STGM_READWRITE */);
+            var oldFolder = Path.GetDirectoryName(TargetOf(link)) ?? "";
+            var newDir = Path.GetDirectoryName(newTarget) ?? "";
 
-                link.SetPath(newTarget);
-                var folder = new StringBuilder(1024);
-                link.GetWorkingDirectory(folder, folder.Capacity);
-                if (folder.Length == 0 || ProfileExcludes.SameFolder(folder.ToString(), oldFolder))
-                    link.SetWorkingDirectory(newDir);
-                var icon = new StringBuilder(1024);
-                link.GetIconLocation(icon, icon.Capacity, out var index);
-                if (icon.Length > 0 && !File.Exists(Environment.ExpandEnvironmentVariables(icon.ToString())))
-                    link.SetIconLocation(Path.Combine(newDir, Path.GetFileName(icon.ToString())) is var s && File.Exists(s) ? s : newTarget, index);
+            link.SetPath(newTarget);
+            var folder = WorkingDirectory(link);
+            if (folder.Length == 0 || ProfileExcludes.SameFolder(folder, oldFolder))
+                link.SetWorkingDirectory(newDir);
+            var (icon, index) = IconLocation(link);
+            if (icon.Length > 0 && !File.Exists(Environment.ExpandEnvironmentVariables(icon)))
+                link.SetIconLocation(Path.Combine(newDir, Path.GetFileName(icon)) is var s && File.Exists(s) ? s : newTarget, index);
 
-                var store = (IPropertyStore)link;
-                if (ReadAppId(store) is { } id && oldFolder.Length > 0
-                    && id.Equals(MozillaProfile.InstallHash(oldFolder), StringComparison.OrdinalIgnoreCase))
-                    SetAppId(store, MozillaProfile.InstallHash(MozillaProfile.RealPath(newDir)));
+            var store = (IPropertyStore)link;
+            if (ReadAppId(store) is { } id && oldFolder.Length > 0
+                && id.Equals(MozillaProfile.InstallHash(oldFolder), StringComparison.OrdinalIgnoreCase))
+                SetAppId(store, MozillaProfile.InstallHash(MozillaProfile.RealPath(newDir)));
 
-                ((IPersistFile)link).Save(lnk, true);
-                return true;
-            }
-            finally { Marshal.ReleaseComObject(link); }
+            ((IPersistFile)link).Save(lnk, true);
+            return true;
         }
         catch { return false; }
+        finally { ComObjects.Release(link); }
     }
+
+    // ------------------------------------------------------------ Reading text out of the link
+
+    private const int BufferLength = 1024;
+
+    private static unsafe string TargetOf(IShellLinkW link)
+    {
+        var buffer = new char[BufferLength];
+        fixed (char* p = buffer) link.GetPath(p, buffer.Length, 0, 0);
+        return Text(buffer);
+    }
+
+    private static unsafe string WorkingDirectory(IShellLinkW link)
+    {
+        var buffer = new char[BufferLength];
+        fixed (char* p = buffer) link.GetWorkingDirectory(p, buffer.Length);
+        return Text(buffer);
+    }
+
+    private static unsafe (string Path, int Index) IconLocation(IShellLinkW link)
+    {
+        var buffer = new char[BufferLength];
+        int index;
+        fixed (char* p = buffer) link.GetIconLocation(p, buffer.Length, out index);
+        return (Text(buffer), index);
+    }
+
+    /// <summary>The text up to the terminating zero Windows wrote.</summary>
+    private static string Text(char[] buffer)
+    {
+        var end = Array.IndexOf(buffer, '\0');
+        return new string(buffer, 0, end < 0 ? buffer.Length : end);
+    }
+
+    private static IShellLinkW NewLink()
+        => ComObjects.Create<IShellLinkW>(new Guid("00021401-0000-0000-C000-000000000046"),   // CLSID_ShellLink
+                                          new Guid("000214F9-0000-0000-C000-000000000046"));  // IID_IShellLinkW
 
     // ------------------------------------------------------------ App ID (System.AppUserModel.ID)
 
@@ -112,7 +135,7 @@ public static class Shortcut
     /// <summary>Tests only: create a shortcut.</summary>
     internal static void Create(string lnk, string target, string? appId = null)
     {
-        var link = (IShellLinkW)new CShellLink();
+        var link = NewLink();
         try
         {
             link.SetPath(target);
@@ -121,14 +144,15 @@ public static class Shortcut
             if (appId is not null) SetAppId((IPropertyStore)link, appId);
             ((IPersistFile)link).Save(lnk, true);
         }
-        finally { Marshal.ReleaseComObject(link); }
+        finally { ComObjects.Release(link); }
     }
 
-    [DllImport("ole32.dll")]
-    private static extern int PropVariantClear(ref PROPVARIANT pvar);
+    [LibraryImport("ole32.dll")]
+    [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
+    private static partial int PropVariantClear(ref PROPVARIANT pvar);
 
     [StructLayout(LayoutKind.Sequential, Pack = 4)]
-    private struct PROPERTYKEY { public Guid fmtid; public uint pid; }
+    internal struct PROPERTYKEY { public Guid fmtid; public uint pid; }
 
     /// <summary>
     /// PROPVARIANT: type, three reserved words, then the value. 24 bytes on 64
@@ -136,46 +160,61 @@ public static class Shortcut
     /// Windows wrote past the end.
     /// </summary>
     [StructLayout(LayoutKind.Explicit, Size = 24)]
-    private struct PROPVARIANT
+    internal struct PROPVARIANT
     {
         [FieldOffset(0)] public ushort vt;
         [FieldOffset(8)] public IntPtr p;
         [FieldOffset(16)] public long rest;
     }
 
-    [ComImport, Guid("00021401-0000-0000-C000-000000000046")]
-    private class CShellLink { }
+    // The interfaces with their methods in the order of the Windows headers -
+    // that order IS the table COM calls through. Methods that are not called
+    // are placeholders without parameters, only so that everything after them
+    // stays in its slot. Do not reorder, do not leave any out.
 
-    [ComImport, InterfaceType(ComInterfaceType.InterfaceIsIUnknown), Guid("886D8EEB-8CF2-4446-8D02-CDBA1DBDCF99")]
-    private interface IPropertyStore
+    [GeneratedComInterface(StringMarshalling = StringMarshalling.Utf16)]
+    [Guid("886D8EEB-8CF2-4446-8D02-CDBA1DBDCF99")]
+    internal partial interface IPropertyStore
     {
-        void GetCount(out uint cProps);
-        void GetAt(uint iProp, out PROPERTYKEY pkey);
+        void GetCount();
+        void GetAt();
         void GetValue(ref PROPERTYKEY key, out PROPVARIANT pv);
         void SetValue(ref PROPERTYKEY key, ref PROPVARIANT pv);
         void Commit();
     }
 
-    [ComImport, InterfaceType(ComInterfaceType.InterfaceIsIUnknown), Guid("000214F9-0000-0000-C000-000000000046")]
-    private interface IShellLinkW
+    /// <summary>IPersistFile, with GetClassID of IPersist before it.</summary>
+    [GeneratedComInterface(StringMarshalling = StringMarshalling.Utf16)]
+    [Guid("0000010B-0000-0000-C000-000000000046")]
+    internal partial interface IPersistFile
     {
-        void GetPath([Out, MarshalAs(UnmanagedType.LPWStr)] StringBuilder pszFile, int cch, IntPtr pfd, uint fFlags);
-        void GetIDList(out IntPtr ppidl);
-        void SetIDList(IntPtr pidl);
-        void GetDescription([Out, MarshalAs(UnmanagedType.LPWStr)] StringBuilder pszName, int cch);
-        void SetDescription([MarshalAs(UnmanagedType.LPWStr)] string pszName);
-        void GetWorkingDirectory([Out, MarshalAs(UnmanagedType.LPWStr)] StringBuilder pszDir, int cch);
-        void SetWorkingDirectory([MarshalAs(UnmanagedType.LPWStr)] string pszDir);
-        void GetArguments([Out, MarshalAs(UnmanagedType.LPWStr)] StringBuilder pszArgs, int cch);
-        void SetArguments([MarshalAs(UnmanagedType.LPWStr)] string pszArgs);
-        void GetHotkey(out short pwHotkey);
-        void SetHotkey(short wHotkey);
-        void GetShowCmd(out int piShowCmd);
-        void SetShowCmd(int iShowCmd);
-        void GetIconLocation([Out, MarshalAs(UnmanagedType.LPWStr)] StringBuilder pszIconPath, int cch, out int piIcon);
-        void SetIconLocation([MarshalAs(UnmanagedType.LPWStr)] string pszIconPath, int iIcon);
-        void SetRelativePath([MarshalAs(UnmanagedType.LPWStr)] string pszPathRel, int dwReserved);
-        void Resolve(IntPtr hwnd, uint fFlags);
-        void SetPath([MarshalAs(UnmanagedType.LPWStr)] string pszFile);
+        void GetClassID();
+        void IsDirty();
+        void Load(string fileName, uint mode);
+        void Save(string? fileName, [MarshalAs(UnmanagedType.Bool)] bool remember);
+    }
+
+    [GeneratedComInterface(StringMarshalling = StringMarshalling.Utf16)]
+    [Guid("000214F9-0000-0000-C000-000000000046")]
+    internal unsafe partial interface IShellLinkW
+    {
+        void GetPath(char* pszFile, int cch, nint pfd, uint fFlags);
+        void GetIDList();
+        void SetIDList();
+        void GetDescription();
+        void SetDescription();
+        void GetWorkingDirectory(char* pszDir, int cch);
+        void SetWorkingDirectory(string pszDir);
+        void GetArguments();
+        void SetArguments();
+        void GetHotkey();
+        void SetHotkey();
+        void GetShowCmd();
+        void SetShowCmd();
+        void GetIconLocation(char* pszIconPath, int cch, out int piIcon);
+        void SetIconLocation(string pszIconPath, int iIcon);
+        void SetRelativePath();
+        void Resolve();
+        void SetPath(string pszFile);
     }
 }

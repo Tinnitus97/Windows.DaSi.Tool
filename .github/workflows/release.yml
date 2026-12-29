@@ -118,23 +118,23 @@ jobs:
           "tag=$tag"                   >> $env:GITHUB_OUTPUT
           "csproj=$($csproj.FullName)" >> $env:GITHUB_OUTPUT
 
-      # Trimmed and precompiled: smaller and faster to start. What that means
-      # exactly is in Bauart.targets.
+      # Native AOT: smaller and fastest to start. What that means exactly is
+      # in Bauart.targets.
       - name: Compile
         shell: pwsh
         run: |
           dotnet publish '${{ steps.version.outputs.csproj }}' `
             -c Release -r win-x64 -o publish `
-            -p:Bauart=selfcontained `
+            -p:Bauart=aot `
             -p:DebugType=none -p:DebugSymbols=false
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           if (-not (Test-Path 'publish/WindowsDaSiTool.exe')) { throw 'The EXE was not created.' }
 
-      # Trimmed, some things only show at the start. Only what also shows a
+      # Native AOT: some things only show at the start. Only what also shows a
       # window is shipped.
       - name: Does the EXE start?
         shell: powershell
-        run: ./tests/Starttest.ps1
+        run: ./tests/Starttest.ps1 -Bauart aot
 
       - name: Compute the checksum
         id: hash

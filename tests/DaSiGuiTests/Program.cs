@@ -78,6 +78,7 @@ internal static class Program
             });
             Dispatcher.UIThread.MainLoop(cts.Token);
             ProgramStartCheck();
+            NoBuiltInComCheck();
         }
         finally
         {
@@ -1182,6 +1183,18 @@ internal static class Program
     /// Start the program itself - the way a user does - and close it again.
     /// Windows only (a desktop is available there).
     /// </summary>
+    /// <summary>
+    /// Native AOT has no built-in COM (Bauart.targets): a [ComImport]
+    /// interface or class in the program would compile and only fail when
+    /// called - in the published EXE.
+    /// </summary>
+    private static void NoBuiltInComCheck()
+    {
+        Console.WriteLine("\n== COM only through generated interfaces ==");
+        var imported = typeof(WindowsDaSiTool.App).Assembly.GetTypes().Where(t => t.IsImport).Select(t => t.FullName).ToList();
+        Check("no [ComImport] in the program - Native AOT would fail on it", imported.Count == 0, string.Join(", ", imported));
+    }
+
     private static void ProgramStartCheck()
     {
         if (!OperatingSystem.IsWindows()) return;

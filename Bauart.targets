@@ -4,8 +4,12 @@
     HOW THE EXE IS BUILT. WindowsDaSiTool.csproj imports this file; build.ps1,
     build.yml and release.yml only choose the kind of build:
 
-      -p:Bauart=selfcontained  one EXE with .NET packed in, trimmed and
-                               precompiled (ReadyToRun). The published EXE.
+      -p:Bauart=aot            Native AOT: everything compiled to machine code
+                               beforehand. Small and fastest to start. Needs
+                               the C++ tools of Visual Studio to BUILD, nothing
+                               to run. The published EXE.
+      -p:Bauart=selfcontained  fallback without C++ tools: one EXE with .NET
+                               packed in, trimmed and precompiled (ReadyToRun).
       (none)                   the ordinary build for developing, as before.
 
     Taken over from the COMPULAN Skript-Launcher, built the same way (.NET 10,
@@ -17,26 +21,14 @@
       trimmed and precompiled       30.8 MB   0.8 s
       Native AOT                    24.6 MB   0.4 s
 
-    WHY NOT NATIVE AOT, LIKE THE LAUNCHER: Shortcuts, desktop icons, the
-    wallpaper and the taskbar are read and written through the Windows shell's
-    COM interfaces ([ComImport]). Native AOT does not support that kind of COM
-    at all - every one of these calls would fail. Trimmed and precompiled keeps
-    COM working and still gets most of the gain.
-
-    SO THAT COM SURVIVES TRIMMING: COM calls an interface through its table of
-    methods, and which method sits in which slot follows from their order in
-    .NET. Trimming removes unused methods - from [ComImport] interfaces too.
-    Everything after them moves up, and a call lands in the wrong method of
-    Windows. Trimmed with TrimMode=full, 12 of the 19 COM interfaces had lost
-    methods: IShellLinkW 6 of 18, IFolderView2 7 of 23, IDesktopWallpaper
-    5 of 16 ... (found with tests/ComInterfaces.ps1, December 2026). Hence:
-      - TrimMode=partial: only what marks itself as trimmable is trimmed -
-        .NET and Avalonia. The tool's own code, with its interfaces, stays
-        complete.
-      - The COM interfaces of .NET (IPersistFile, IEnumVARIANT ...) stay
-        complete as well: TrimRoots.xml.
-    tests/ComInterfaces.ps1 compares every [ComImport] interface trimmed and
-    untrimmed; build.yml runs it.
+    WHY NATIVE AOT IS POSSIBLE NOW: shortcuts, desktop icons, the wallpaper
+    and the taskbar go through the Windows shell's COM interfaces. Those used
+    to be [ComImport] interfaces - COM built into the .NET runtime, which
+    Native AOT does not have at all, and whose methods trimming could remove
+    (12 of 19 interfaces lost methods with TrimMode=full). Now the compiler
+    generates the calling code ([GeneratedComInterface], Services/ComObjects.cs):
+    the slot of every method is fixed when the EXE is built, and nothing
+    is looked up at run time.
 
     TRIMMING ONLY WOULD BE A MISTAKE: trimming also throws away the precompiled
     part of .NET. The EXE gets small, but slower than before. That is why
@@ -44,13 +36,33 @@
   -->
 
   <PropertyGroup>
-    <!-- For EVERY kind of build, also while developing: what breaks with
-         trimming shall show up right away and not only in the published EXE.
+    <!-- For EVERY kind of build, also while developing: what does not work
+         with AOT shall show up right away and not only in the published EXE.
          JSON therefore only through generated code (Services/DaSiJson.cs),
-         never through reflection. COM stays on (see above). -->
+         never through reflection. COM only through generated interfaces -
+         the built-in kind is switched off, so a [ComImport] would fail in
+         every build, not only in the AOT one. -->
     <JsonSerializerIsReflectionEnabledByDefault>false</JsonSerializerIsReflectionEnabledByDefault>
-    <BuiltInComInteropSupport>true</BuiltInComInteropSupport>
+    <BuiltInComInteropSupport>false</BuiltInComInteropSupport>
     <EnableTrimAnalyzer>true</EnableTrimAnalyzer>
+    <EnableAotAnalyzer>true</EnableAotAnalyzer>
+    <!-- The generated COM and DllImport code works with pointers. -->
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+  </PropertyGroup>
+
+  <PropertyGroup Condition="'$(Bauart)' == 'aot'">
+    <PublishAot>true</PublishAot>
+    <!-- Optimized for size instead of speed: 3.5 MB smaller at the Launcher,
+         no measurable difference at the start. -->
+    <OptimizationPreference>Size</OptimizationPreference>
+    <!-- Every warning of the AOT compiler stops the build. It means: here
+         something may silently get lost with Native AOT. -->
+    <IlcTreatWarningsAsErrors>true</IlcTreatWarningsAsErrors>
+    <CopyOutputSymbolsToPublishDirectory>false</CopyOutputSymbolsToPublishDirectory>
+    <!-- No switch in the source. Only so that the compiler runs again when
+         the kind of build changes in the same obj\ - otherwise the embedded
+         DLLs would stay in the wrong EXE. -->
+    <DefineConstants>$(DefineConstants);NATIVE_DLLS_EMBEDDED</DefineConstants>
   </PropertyGroup>
 
   <PropertyGroup Condition="'$(Bauart)' == 'selfcontained'">
@@ -59,13 +71,101 @@
     <IncludeNativeLibrariesForSelfExtract>true</IncludeNativeLibrariesForSelfExtract>
     <EnableCompressionInSingleFile>true</EnableCompressionInSingleFile>
     <PublishTrimmed>true</PublishTrimmed>
-    <TrimMode>partial</TrimMode>
+    <TrimMode>full</TrimMode>
     <PublishReadyToRun>true</PublishReadyToRun>
   </PropertyGroup>
 
-  <ItemGroup Condition="'$(Bauart)' == 'selfcontained'">
-    <!-- The COM interfaces of .NET complete - see TrimRoots.xml. -->
-    <TrimmerRootDescriptor Include="$(MSBuildThisFileDirectory)TrimRoots.xml" />
-  </ItemGroup>
+  <!--
+    ONE FILE DESPITE AOT. AOT only packs .NET code into the EXE. Skia,
+    HarfBuzz and ANGLE (Avalonia's graphics) are finished DLLs and would lie
+    next to it - but the tool is handed out and updates itself as ONE EXE.
+    That is why they are packed here and embedded as resources.
+    Services/NativeDlls.cs puts them into the temp folder at the start. The
+    single file of .NET does the same.
+
+    Which DLLs those are is deliberately written nowhere: taken is what the
+    NuGet packages bring for Windows. If Avalonia renames one or adds one,
+    this keeps working by itself.
+  -->
+  <UsingTask TaskName="PackNativeDlls" TaskFactory="RoslynCodeTaskFactory"
+             AssemblyFile="$(MSBuildToolsPath)\Microsoft.Build.Tasks.Core.dll">
+    <ParameterGroup>
+      <Dlls ParameterType="Microsoft.Build.Framework.ITaskItem[]" Required="true" />
+      <Folder ParameterType="System.String" Required="true" />
+      <Packed ParameterType="Microsoft.Build.Framework.ITaskItem[]" Output="true" />
+    </ParameterGroup>
+    <Task>
+      <Using Namespace="System" />
+      <Using Namespace="System.Collections.Generic" />
+      <Using Namespace="System.IO" />
+      <Using Namespace="System.IO.Compression" />
+      <Using Namespace="System.Security.Cryptography" />
+      <Using Namespace="System.Threading.Tasks" />
+      <Code Type="Fragment" Language="cs"><![CDATA[
+        // Brotli packs 1.7 MB smaller than GZip here. MSBuild compiles this
+        // code against netstandard2.0, which does not know Brotli - hence
+        // fetched at run time. Under "dotnet publish" it is always there.
+        var brotli = Type.GetType("System.IO.Compression.BrotliStream, System.IO.Compression.Brotli");
+        if (brotli == null)
+        {
+            Log.LogError("Please build Native AOT with 'dotnet publish', not from within Visual Studio.");
+            return false;
+        }
+
+        Directory.CreateDirectory(Folder);
+        var result = new ITaskItem[Dlls.Length];
+        Parallel.For(0, Dlls.Length, i =>
+        {
+            var source = Dlls[i].GetMetadata("FullPath");
+            var name = Path.GetFileName(source);
+            var content = File.ReadAllBytes(source);
+            string sha;
+            using (var hasher = SHA256.Create())
+                sha = BitConverter.ToString(hasher.ComputeHash(content)).Replace("-", "").ToLowerInvariant();
+
+            // The name carries the checksum: the same DLL is packed only once.
+            var target = Path.Combine(Folder, name + "." + sha.Substring(0, 16) + ".br");
+            if (!File.Exists(target))
+            {
+                var interim = target + "." + Guid.NewGuid().ToString("N");
+                using (var output = File.Create(interim))
+                using (var packer = (Stream)Activator.CreateInstance(brotli, output, (CompressionLevel)3 /* SmallestSize */))
+                    packer.Write(content, 0, content.Length);
+                try { File.Move(interim, target); }
+                catch (IOException) { File.Delete(interim); /* a second build was faster */ }
+            }
+
+            var item = new Microsoft.Build.Utilities.TaskItem(target);
+            item.SetMetadata("LogicalName", "native/" + sha + "/" + name);
+            item.SetMetadata("WithCulture", "false");   // ".br" is also the code for Breton
+            result[i] = item;
+        });
+        Packed = result;
+        foreach (var item in result)
+            Log.LogMessage(MessageImportance.High, "  Embedded: " + item.GetMetadata("LogicalName").Substring(72)
+                + " (" + (new FileInfo(item.ItemSpec).Length / 1048576.0).ToString("0.0") + " MB packed)");
+      ]]></Code>
+    </Task>
+  </UsingTask>
+
+  <Target Name="EmbedNativeDlls" Condition="'$(Bauart)' == 'aot'"
+          DependsOnTargets="ResolvePackageAssets" BeforeTargets="AssignTargetPaths">
+    <ItemGroup>
+      <_NativeDll Include="@(NativeCopyLocalItems)" Condition="'%(Extension)' == '.dll'" />
+    </ItemGroup>
+    <Error Condition="'@(_NativeDll)' == ''"
+           Text="No native DLLs found - without Skia Avalonia draws nothing. Is '-r win-x64' missing?" />
+    <PackNativeDlls Dlls="@(_NativeDll)" Folder="$(MSBuildThisFileDirectory)obj/native">
+      <Output TaskParameter="Packed" ItemName="EmbeddedResource" />
+    </PackNativeDlls>
+  </Target>
+
+  <!-- They are inside the EXE now - next to it they have no business any more. -->
+  <Target Name="NoNativeDllsNextToIt" Condition="'$(Bauart)' == 'aot'"
+          AfterTargets="ComputeResolvedFilesToPublishList">
+    <ItemGroup>
+      <ResolvedFileToPublish Remove="@(NativeCopyLocalItems)" />
+    </ItemGroup>
+  </Target>
 
 </Project>
