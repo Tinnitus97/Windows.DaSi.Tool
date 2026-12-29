@@ -187,14 +187,31 @@ public static class NativeDlls
     private static IntPtr Load(string path)
     {
         const uint onlySystem32 = 0x00000800; // LOAD_LIBRARY_SEARCH_SYSTEM32
-        var module = LoadLibraryExW(path, IntPtr.Zero, onlySystem32);
+        // As NativeLibrary.Load does: for a broken file Windows would otherwise
+        // show its own "Bad Image" window and wait for OK before the message
+        // below appears. Afterwards the previous mode applies again.
+        SetThreadErrorMode(NoErrorWindows, out var previous);
+        IntPtr module;
+        int error;
+        try
+        {
+            module = LoadLibraryExW(path, IntPtr.Zero, onlySystem32);
+            error = Marshal.GetLastPInvokeError();
+        }
+        finally { SetThreadErrorMode(previous, out _); }
         if (module == IntPtr.Zero)
             throw new DllNotFoundException(
-                Loc.Tr($"{Path.GetFileName(path)} ließ sich nicht laden (Windows-Fehler {Marshal.GetLastPInvokeError()}).",
-                       $"{Path.GetFileName(path)} could not be loaded (Windows error {Marshal.GetLastPInvokeError()})."));
+                Loc.Tr($"{Path.GetFileName(path)} ließ sich nicht laden (Windows-Fehler {error}).",
+                       $"{Path.GetFileName(path)} could not be loaded (Windows error {error})."));
         return module;
     }
 
+    /// <summary>SEM_FAILCRITICALERRORS | SEM_NOOPENFILEERRORBOX - the way .NET itself loads.</summary>
+    internal const uint NoErrorWindows = 0x0001 | 0x8000;
+
     [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true, ExactSpelling = true)]
     private static extern IntPtr LoadLibraryExW(string path, IntPtr reserved, uint flags);
+
+    [DllImport("kernel32.dll", ExactSpelling = true)]
+    private static extern int SetThreadErrorMode(uint newMode, out uint oldMode);
 }

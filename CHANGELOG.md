@@ -24,6 +24,9 @@ Prüfungen fehl. Was nur den Bau betrifft, gehört unter `### Intern`.
 
 ### Intern
 
+- Grafik-DLLs werden wie bei .NET selbst ohne Fehlerfenster von Windows
+  geladen. Ließe sich eine nicht laden, wartete sonst erst ein Fenster
+  „Ungültiges Bild“ auf OK; jetzt kommt gleich die eigene Meldung.
 - Verknüpfungen, Desktop-Symbole, Hintergrundbild und Taskleiste sprechen die
   Windows-Shell jetzt über vom Compiler erzeugte COM-Schnittstellen an
   (`[GeneratedComInterface]`, `Services/ComObjects.cs`) statt über das in .NET

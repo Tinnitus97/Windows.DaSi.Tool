@@ -2,6 +2,7 @@ using System;
 using System.IO;
 using System.IO.Compression;
 using System.Reflection;
+using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using WindowsDaSiTool.Services;
 
@@ -66,7 +67,10 @@ internal static partial class Program
             && File.Exists(Path.Combine(usable, "WindowsDaSiTool", "native", dllSha[..16], "dasi-probe.dll")));
 
         // Something that is not a DLL: unpacked, but Windows does not load it.
+        // Without error windows switched off, Windows waited here with "Bad
+        // Image" for OK - invisible in CI, a window on a desktop.
         var (junk, junkSha) = Pack(content);
+        var modeBefore = GetThreadErrorMode();
         string? message = null;
         try
         {
@@ -76,7 +80,15 @@ internal static partial class Program
         catch (InvalidOperationException ex) when (ex.InnerException is DllNotFoundException) { message = ex.Message; }
         Check("native: a DLL Windows cannot load stops the start with a reason",
             message is not null && message.Contains("dasi-junk.dll"), message);
+        // 193 = ERROR_BAD_EXE_FORMAT: the error of loading, not of restoring the mode afterwards.
+        Check("native: ... with the Windows error of loading (193)", message?.Contains("193") == true, message);
+        Check("native: ... and without a Windows window - afterwards the previous error mode applies",
+            GetThreadErrorMode() == modeBefore && (NativeDlls.NoErrorWindows & 0x0001) != 0,
+            $"before 0x{modeBefore:X}, after 0x{GetThreadErrorMode():X}");
     }
+
+    [DllImport("kernel32.dll")]
+    private static extern uint GetThreadErrorMode();
 
     /// <summary>Brotli-compressed, as Bauart.targets packs it, with the SHA-256 of the content.</summary>
     private static (byte[] Packed, string Sha256) Pack(byte[] content)
