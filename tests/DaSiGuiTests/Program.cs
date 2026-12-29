@@ -1117,6 +1117,9 @@ internal static class Program
     {
         Console.WriteLine("\n== What's new after the update ==");
         var shownBefore = File.Exists(WhatsNew.ShownFile) ? File.ReadAllText(WhatsNew.ShownFile) : null;
+        // Our own number from the project file - so the check stays right for
+        // the next version without anyone touching it.
+        var current = typeof(MainWindowViewModel).Assembly.GetName().Version!.ToString(3);
         try
         {
             // Just before, the download with the wrong checksum wrote to the
@@ -1125,19 +1128,19 @@ internal static class Program
             Check("a normal start shows nothing", await WaitFor(() => normal.IsCompleted) && w.OwnedWindows.Count == 0);
 
             // As the old version does right before the swap.
-            // From 1.2.8: two versions, each under its number and date.
+            // From 1.2.8: every version since, each under its number and date.
             WhatsNew.RememberPrevious("1.2.8");
             var showing = vm.ShowWhatsNewAfterUpdate();
             var text = await Answer(w, "OK", "Windows DaSi Tool wurde aktualisiert", "after the update: what is new appears");
-            Check("... from which version to which", text.Contains("Von 1.2.8 auf 1.3.5"), text);
+            Check("... from which version to which", text.Contains($"Von 1.2.8 auf {current}"), text);
             Check("... every version since, with its date", text.Contains("Version 1.3.5  (22.12.2026)") && text.Contains("Version 1.3.0  (29.11.2026)")
                                                          && !text.Contains("Version 1.2.8") && !text.Contains("beta"), text);
-            var german = WhatsNew.Since("1.2.8", "1.3.5", english: false);
+            var german = WhatsNew.Since("1.2.8", current, english: false);
             Check("... and their content from CHANGELOG.md",
-                german.Count == 2 && german.All(v => v.Lines.All(l => text.Contains(string.Concat(l.Runs.Select(r => r.Text))))),
+                german.Count >= 2 && german.All(v => v.Lines.All(l => text.Contains(string.Concat(l.Runs.Select(r => r.Text))))),
                 string.Concat(german[0].Lines[1].Runs.Select(r => r.Text)));
             Check("OK closes it", await WaitFor(() => showing.IsCompleted) && w.OwnedWindows.Count == 0);
-            Check("the log names the update", vm.LogText.Contains("Aktualisiert von Version 1.2.8 auf 1.3.5"), vm.LogText);
+            Check("the log names the update", vm.LogText.Contains($"Aktualisiert von Version 1.2.8 auf {current}"), vm.LogText);
 
             var again = vm.ShowWhatsNewAfterUpdate();
             Check("at the next start: nothing more", await WaitFor(() => again.IsCompleted) && w.OwnedWindows.Count == 0);
@@ -1152,15 +1155,15 @@ internal static class Program
                 WhatsNew.RememberPrevious("1.2.8");
                 var english = vm.ShowWhatsNewAfterUpdate();
                 var textEn = await Answer(w, "OK", "Windows DaSi Tool has been updated", "English: the window is in English");
-                var expected = WhatsNew.Since("1.2.8", "1.3.5", english: true);
+                var expected = WhatsNew.Since("1.2.8", current, english: true);
                 var firstSection = string.Concat(expected[0].Lines[0].Runs.Select(r => r.Text));
-                Check("English: from which version to which", textEn.Contains("From 1.2.8 to 1.3.5. This is new:"), textEn);
+                Check("English: from which version to which", textEn.Contains($"From 1.2.8 to {current}. This is new:"), textEn);
                 Check("English: every version with an international date",
                     textEn.Contains("Version 1.3.5  (2026-12-22)") && textEn.Contains("Version 1.3.0  (2026-11-29)"), textEn);
                 Check("English: the text comes from CHANGELOG.en.md, otherwise German",
-                    expected.Count == 2 && textEn.Contains(firstSection), firstSection);
+                    expected.Count >= 2 && textEn.Contains(firstSection), firstSection);
                 Check("English: OK closes it", await WaitFor(() => english.IsCompleted) && w.OwnedWindows.Count == 0);
-                Check("English: the log names the update in English", vm.LogText.Contains("Updated from version 1.2.8 to 1.3.5"), vm.LogText);
+                Check("English: the log names the update in English", vm.LogText.Contains($"Updated from version 1.2.8 to {current}"), vm.LogText);
             }
             finally { Localizer.I.Lang = language; }
         }
