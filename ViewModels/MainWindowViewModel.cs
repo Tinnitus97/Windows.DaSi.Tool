@@ -506,14 +506,14 @@ public partial class MainWindowViewModel : ObservableObject
     // Like checking any other item, this one only pre-selects: checking the
     // box shows the list, "Übernehmen" (Apply) remembers the folders, and the
     // backup or restore only runs with "Ausgewählte Aktionen starten" (Start
-    // selected actions). The button in the item shows the count and changes
-    // the choice.
+    // selected actions). The button in the item ("Anpassen …", as in CLInstall)
+    // changes the choice; the tooltip names the folders.
     private List<DriveFolders.Entry> _driveFoldersChosen = new();
     private bool _drivePicking;
 
     /// <summary>The pre-selected folders.</summary>
     public IReadOnlyList<DriveFolders.Entry> ChosenDriveFolders => _driveFoldersChosen;
-    public string DriveButtonText => Tr($"{_driveFoldersChosen.Count} Ordner …", $"{_driveFoldersChosen.Count} {(_driveFoldersChosen.Count == 1 ? "folder" : "folders")} …");
+    public string DriveButtonText => Tr("Anpassen …", "Customize …");
     public bool DriveButtonVisible => SelDrive && _driveFoldersChosen.Count > 0;
 
     partial void OnSelDriveChanged(bool value)
@@ -591,11 +591,10 @@ public partial class MainWindowViewModel : ObservableObject
     /// <summary>The pre-selected options - empty as long as none are chosen.</summary>
     public IReadOnlyList<DesignOption> ChosenDesignOptions => _designChosen ?? new List<DesignOption>();
     /// <summary>
-    /// Just the count: the tile is as wide as every other one, and "Design &amp;
-    /// Desktop wiederherstellen" with "2 Optionen …" next to it would wrap. The
+    /// "Anpassen …" like the button at the user profile and in CLInstall; the
     /// tooltip names what is pre-selected.
     /// </summary>
-    public string DesignButtonText => $"{ChosenDesignOptions.Count} …";
+    public string DesignButtonText => Tr("Anpassen …", "Customize …");
     public bool DesignButtonVisible => SelDesignDesktop && ChosenDesignOptions.Count > 0;
 
     /// <summary>What the run does with the item - derived from the choice: the design action, ...</summary>

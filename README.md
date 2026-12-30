@@ -211,8 +211,8 @@ Oft liegen Daten nicht im Benutzerprofil, sondern direkt unter `C:\` – `C:\Dat
 `C:\Scans`, der Export einer Branchensoftware. Hakt man **Ordner unter C:\ sichern**
 an, öffnet sich eine Auswahlliste wie die Winget-Auswahl. **Übernehmen** merkt die
 Ordner nur vor – gesichert wird wie bei jeder anderen Kachel erst mit
-*Ausgewählte Aktionen starten*. Rechts in der Kachel zeigt ein Knopf, wie viele Ordner
-vorgemerkt sind (*2 Ordner …*); ein Klick darauf öffnet die Liste wieder zum Ändern.
+*Ausgewählte Aktionen starten*. Rechts in der Kachel öffnet **Anpassen …** die Liste wieder
+zum Ändern; welche Ordner vorgemerkt sind, steht im Tooltip.
 Wechselt man die Richtung (Sichern/Wiederherstellen) oder die Sicherung, ist die Wahl
 verworfen.
 
@@ -259,9 +259,8 @@ zu wie in CLInstall, **Alle einklappen** oben rechts alle auf einmal; die Übers
 weiter mit („Desktop und Taskleiste (2 von 3)“). Unter jedem Punkt steht beim
 Sichern, was dazugehört, beim Wiederherstellen, was die Sicherung davon enthält (etwa
 „dunkel“, „#0063B1“); was sie nicht enthält, ist ausgegraut. „Übernehmen“ merkt die Auswahl
-nur vor; los geht es mit *Ausgewählte Aktionen starten*. Der Knopf in der Kachel zeigt, wie
-viele Punkte vorgemerkt sind („9 …“), und öffnet die Liste wieder; welche, steht im
-Tooltip. Die **Schriftarten** sind eine eigene Kachel daneben. Beim Sichern ist alles
+nur vor; los geht es mit *Ausgewählte Aktionen starten*. **Anpassen …** in der Kachel öffnet
+die Liste wieder; was vorgemerkt ist, steht im Tooltip. Die **Schriftarten** sind eine eigene Kachel daneben. Beim Sichern ist alles
 außer dem Foto und *Desktop-Symbole-Alle* vorgewählt; was nicht gewählt ist, kommt auch
 nicht in die Sicherung. Beim Wiederherstellen ist vorgewählt, was in der Sicherung liegt –
 das Foto nur, wenn es weder Symbolpositionen noch angeheftete Programme gibt (dann ordnet

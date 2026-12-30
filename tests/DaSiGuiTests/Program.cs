@@ -460,9 +460,7 @@ internal static class Program
         Check("every label back in German after English - the translation works both ways", notBack.Count == 0, string.Join(" | ", notBack));
         var same = props.Where(p => de[p.Name] == en[p.Name] && !string.IsNullOrEmpty(de[p.Name])
                                       && p.Name is not ("WindowTitle" or "SourcePath" or "BackupPath" or "LogText" or "ThemeIcon" or "UpdateBannerText"
-                                                        or "ProgressText" or "StorageInfo"
-                                                        // only a count ("2 …"), the same in every language
-                                                        or "DesignButtonText"))
+                                                        or "ProgressText" or "StorageInfo"))
                           .Select(p => p.Name).ToList();
         Check("every label is translated", same.Count == 0, string.Join(", ", same));
 
@@ -583,7 +581,7 @@ internal static class Program
         Click(Element<CheckBox>(w, "Design & Desktop wiederherstellen"));
         Check("tile ticked: default - only the picture (nothing more is backed up)",
             await WaitFor(() => vm.DesignButtonVisible) && vm.SelDesignDesktop && vm.PartScreenshot && !vm.PartIcons && !vm.PartDesign
-            && vm.ChosenDesignOptions.SequenceEqual(new[] { DesignOption.Screenshot }) && vm.DesignButtonText == "1 …", vm.DesignButtonText);
+            && vm.ChosenDesignOptions.SequenceEqual(new[] { DesignOption.Screenshot }) && vm.DesignButtonText == "Anpassen …", vm.DesignButtonText);
         Check("only a picture backed up: only it can be chosen in the list, the rest says why",
             _designList.Count == 11 && _designList.Single(e => e.Available).Option == DesignOption.Screenshot
             && _designList.First(e => e.Option == DesignOption.Icons).Detail == "nicht in der Sicherung"
@@ -610,17 +608,17 @@ internal static class Program
         Check("the three former boxes are gone", !All<CheckBox>(w).Any(cb => Text(cb.Content) is "Design & Schriften" or "Desktop-Foto" or "Desktop-Symbole + Taskleiste"));
         Click(Element<CheckBox>(w, "Design & Desktop sichern"));
         Check("backup: everything but the picture pre-selected", await WaitFor(() => vm.DesignButtonVisible) && vm.PartDesign && vm.PartIcons && !vm.PartScreenshot
-            && vm.ChosenDesignOptions.Count == 9 && vm.DesignButtonText == "9 …", vm.DesignButtonText);
+            && vm.ChosenDesignOptions.Count == 9 && vm.DesignButtonText == "Anpassen …", vm.DesignButtonText);
         Check("backup: all eleven in the list - the fonts are a tile of their own", _designList.Count == 11 && _designList.All(e => e.Available)
             && !_designList.Any(e => e.Option == DesignOption.Fonts));
         Click(Element<RadioButton>(w, "Wiederherstellen"));
         Check("direction changed: choice discarded", !vm.SelDesignDesktop && vm.ChosenDesignOptions.Count == 0);
         Click(Element<RadioButton>(w, "Sichern"));
         await ChooseDesign(vm, DesignOption.Pins);
-        Check("only the pinned programs: the desktop action without the design", vm.PartIcons && !vm.PartDesign && !vm.PartScreenshot && vm.DesignButtonText == "1 …");
+        Check("only the pinned programs: the desktop action without the design", vm.PartIcons && !vm.PartDesign && !vm.PartScreenshot && vm.ChosenDesignOptions.Count == 1);
         await ChooseDesign(vm, DesignOption.Colors, DesignOption.Screenshot, DesignOption.Fonts);
         Check("colors and picture: design and picture, not the icons - fonts are not in the list any more",
-            vm.PartDesign && vm.PartScreenshot && !vm.PartIcons && vm.DesignButtonText == "2 …" && !vm.ChosenDesignOptions.Contains(DesignOption.Fonts));
+            vm.PartDesign && vm.PartScreenshot && !vm.PartIcons && vm.ChosenDesignOptions.Count == 2 && !vm.ChosenDesignOptions.Contains(DesignOption.Fonts));
         vm.PickDesignOptions = (_, _, _) => Task.FromResult<List<DesignOption>?>(new List<DesignOption>());
         await vm.ChangeDesignOptionsCommand.ExecuteAsync(null);
         Check("nothing chosen: tile unticked", !vm.SelDesignDesktop && vm.ChosenDesignOptions.Count == 0);
@@ -927,18 +925,18 @@ internal static class Program
             Click(Row("Daten"));
             Check("total names the selection", DialogText(d).Contains("1 gewählt"), DialogText(d));
             Click(FindButton(d, "Übernehmen"));
-            Check("applied: marked, button shows the number, nothing backed up yet",
-                await WaitFor(() => vm.DriveButtonVisible) && vm.SelDrive && vm.DriveButtonText == "1 Ordner …" && vm.LogText.Contains("Vorgemerkt")
+            Check("applied: marked, button 'Anpassen …', nothing backed up yet",
+                await WaitFor(() => vm.DriveButtonVisible) && vm.SelDrive && vm.DriveButtonText == "Anpassen …" && vm.ChosenDriveFolders.Count == 1 && vm.LogText.Contains("Vorgemerkt")
                 && !vm.LogText.Contains("--- Führe Aktion aus: Ordner unter") && !Directory.Exists(target) && (vm.TipDrive ?? "").Contains("Vorgemerkt: Daten"), vm.LogText);
 
             // Change through the button: pre-selected folders are checked.
-            Click(FindButton(w, "1 Ordner …"));
+            Click(All<Button>(w).First(b => b.Command == vm.ChangeDriveFoldersCommand));
             d = await Dialog(w);
             Check("change: marked folders ticked", Row("Daten").IsChecked == true && Row("Scans").IsChecked != true);
             Click(Row("Scans"));
             Click(FindButton(d, "Übernehmen"));
-            Check("change: now two", await WaitFor(() => vm.DriveButtonText == "2 Ordner …") && vm.ChosenDriveFolders.Select(e => e.Name).SequenceEqual(new[] { "Daten", "Scans" }), vm.DriveButtonText);
-            Click(FindButton(w, "2 Ordner …"));
+            Check("change: now two", await WaitFor(() => vm.ChosenDriveFolders.Count == 2) && vm.ChosenDriveFolders.Select(e => e.Name).SequenceEqual(new[] { "Daten", "Scans" }), vm.DriveButtonText);
+            Click(All<Button>(w).First(b => b.Command == vm.ChangeDriveFoldersCommand));
             d = await Dialog(w);
             Click(FindButton(d, "Abbrechen"));
             Check("change cancelled: selection stays", await WaitFor(() => w.OwnedWindows.Count == 0) && vm.SelDrive && vm.ChosenDriveFolders.Count == 2);
@@ -1256,27 +1254,27 @@ internal static class Program
             Click(Row(DesignOption.FolderOptions));
             Click(Row(DesignOption.Pins));
             Click(FindButton(d, "Übernehmen"));
-            Check("applied: marked, button shows the number, nothing backed up yet",
-                await WaitFor(() => vm.DesignButtonVisible) && vm.SelDesignDesktop && vm.DesignButtonText == "2 …"
+            Check("applied: marked, button 'Anpassen …', nothing backed up yet",
+                await WaitFor(() => vm.DesignButtonVisible) && vm.SelDesignDesktop && vm.DesignButtonText == "Anpassen …"
                 && vm.ChosenDesignOptions.SequenceEqual(new[] { DesignOption.FolderOptions, DesignOption.Pins })
                 && vm.LogText.Contains("Vorgemerkt - Design & Desktop: Ordneroptionen, Angeheftete Programme")
                 && (vm.TipDesignDesktop ?? "").Contains("Vorgemerkt: Ordneroptionen, Angeheftete Programme"), vm.LogText);
 
             Shot(w, "design-tile");
             // Change through the button: the marked parts are ticked.
-            Click(FindButton(w, "2 …"));
+            Click(All<Button>(w).First(b => b.Command == vm.ChangeDesignOptionsCommand));
             d = await Dialog(w);
             Check("change: marked parts ticked", Row(DesignOption.FolderOptions).IsChecked == true && Row(DesignOption.Pins).IsChecked == true
                 && Row(DesignOption.Wallpaper).IsChecked != true);
             Click(Row(DesignOption.Wallpaper));
             Click(FindButton(d, "Übernehmen"));
-            Check("change: now three", await WaitFor(() => vm.DesignButtonText == "3 …") && vm.PartDesign && vm.PartIcons && !vm.PartScreenshot, vm.DesignButtonText);
-            Click(FindButton(w, "3 …"));
+            Check("change: now three", await WaitFor(() => vm.ChosenDesignOptions.Count == 3) && vm.PartDesign && vm.PartIcons && !vm.PartScreenshot, vm.DesignButtonText);
+            Click(All<Button>(w).First(b => b.Command == vm.ChangeDesignOptionsCommand));
             d = await Dialog(w);
             d.Close();
             Check("closed with the X: selection stays", await WaitFor(() => w.OwnedWindows.Count == 0) && vm.SelDesignDesktop && vm.ChosenDesignOptions.Count == 3);
             vm.IsEnglish = true;
-            Check("English: tooltip", vm.DesignButtonText == "3 …" && (vm.TipDesignDesktop ?? "").Contains("Selected: Wallpaper, Folder options, Pinned programs")
+            Check("English: button and tooltip", vm.DesignButtonText == "Customize …" && (vm.TipDesignDesktop ?? "").Contains("Selected: Wallpaper, Folder options, Pinned programs")
                 && vm.TgFonts == "Back up fonts",
                 vm.TipDesignDesktop);
             vm.IsEnglish = false;
@@ -1303,6 +1301,21 @@ internal static class Program
             Click(FindButton(d, "Übernehmen"));
             Check("restore: marked", await WaitFor(() => vm.DesignButtonVisible)
                 && vm.LogText.Contains("Vorgemerkt - Design & Desktop: Ordneroptionen. Wiederhergestellt wird"), vm.LogText);
+            // "Anpassen …" beside the longest label: the label takes two lines, but nothing is
+            // cut off, the tile is as high as the others and the column needs no scroll bar.
+            Render();
+            var designTile = Element<CheckBox>(w, "Design & Desktop wiederherstellen");
+            var designHost = designTile.FindAncestorOfType<Border>()!;
+            var fontsHost = Element<CheckBox>(w, "Schriftarten wiederherstellen").FindAncestorOfType<Border>()!;
+            var designButton = All<Button>(w).First(b => b.Command == vm.ChangeDesignOptionsCommand);
+            var column = w.FindControl<ScrollViewer>("LeftScroll")!;
+            Shot(w, "restore-tile");
+            Check("restore: 'Anpassen …' beside 'Design & Desktop wiederherstellen' - nothing cut off, tiles alike, no scroll bar",
+                designButton.IsEffectivelyVisible && Text(designButton.Content) == "Anpassen …"
+                && designTile.Bounds.Height <= designHost.Bounds.Height - 2
+                && Math.Abs(designHost.Bounds.Height - fontsHost.Bounds.Height) < 1
+                && column.Extent.Height <= column.Viewport.Height + 1,
+                $"{designTile.Bounds} / {designHost.Bounds} / {fontsHost.Bounds} / {column.Extent.Height} > {column.Viewport.Height}");
             Check("fonts tile on restore: enabled, says what is in the backup",
                 vm.EnFonts && vm.TgFonts == "Schriftarten wiederherstellen" && (vm.TipFonts ?? "").Contains("In der Sicherung: 1 Schriftart"), vm.TipFonts);
             vm.BackupPath = Path.Combine(root, "Ziel", "Lauf1");

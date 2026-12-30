@@ -24,8 +24,9 @@ Prüfungen fehl. Was nur den Bau betrifft, gehört unter `### Intern`.
 - **Design & Desktop: Gruppen lassen sich einklappen, wie in CLInstall.** Der
   Pfeil vor einer Gruppe klappt sie zu, „Alle einklappen“ oben rechts alle auf
   einmal. Die Überschrift zählt weiter mit, etwa „Desktop und Taskleiste (2 von
-  3)“, und solange das Tool offen ist, bleibt zu, was zugeklappt war. Die Knöpfe
-  in den Kacheln sehen jetzt aus wie „Anpassen …“ in CLInstall.
+  3)“, und solange das Tool offen ist, bleibt zu, was zugeklappt war. Auch die
+  Knöpfe in den Kacheln „Ordner unter C:\“ und „Design & Desktop“ heißen jetzt
+  „Anpassen …“ wie in CLInstall; was vorgemerkt ist, steht im Tooltip.
 
 ### Hinzugefügt
 
@@ -71,6 +72,11 @@ Prüfungen fehl. Was nur den Bau betrifft, gehört unter `### Intern`.
 - **Browser und andere Programme beenden ohne Fehlerflut.** Jeder Prozess
   wird einzeln beendet. Verweigerte einer den Zugriff (gesehen bei Edge),
   blieben die übrigen bisher bis zur nächsten Runde offen.
+- **Design auch auf dem Laptop im Akkubetrieb zurückschreiben.** Das Design
+  setzt das Tool über eine kurze Aufgabe in der Aufgabenplanung beim
+  angemeldeten Benutzer. Ohne eigene Einstellung startet Windows solche
+  Aufgaben nur im Netzbetrieb, am Akku blieb das alte Design. Jetzt startet die
+  Aufgabe auch am Akku und läuft weiter, wenn der Stecker gezogen wird.
 
 ### Intern
 

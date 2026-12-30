@@ -1318,6 +1318,12 @@ internal static partial class Program
                 && userScript.Contains("-Argument '/d /s /c \"x\"'") && userScript.Contains("-AllowStartIfOnBatteries -DontStopIfGoingOnBatteries")
                 && userScript.Contains("(New-TimeSpan -Seconds 1800)") && userScript.Contains("AddSeconds(1800)") && userScript.Contains("Unregister-ScheduledTask -TaskName $taskName")
                 && !userScript.Contains('\r'), userScript);
+            var designScript = WindowsDesign.ApplyScript(@"C:\Windows\Resources\Themes\DaSi-Design.theme", @"PC\O'Neil");
+            Check("design as the signed-in user: the task also starts on battery and keeps running when the plug is pulled",
+                designScript.Contains("$settings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries")
+                && designScript.Contains("-Principal $principal -Settings $settings -Force") && designScript.Contains(@"$user = 'PC\O''Neil'")
+                && designScript.Contains(@"$design = 'C:\Windows\Resources\Themes\DaSi-Design.theme'")
+                && designScript.StartsWith("$ProgressPreference = 'SilentlyContinue'\n") && !designScript.Contains('\r'), designScript);
             var psOk = new ProcessResult(0, "DASI-RESULT:2316632150\r\n", null);
             Check("as the user: the task's exit code (unsigned) with the program's output",
                 UserTask.Result(psOk, "Ausgabe") is { Started: true, ExitCode: var signed, Output: "Ausgabe" } && signed == WingetErrors.ProhibitsElevation

@@ -24,7 +24,8 @@ concerns the build goes under `### Internal` and is not shown.
   of a group collapses it, "Collapse all" at the top right all of them at
   once. The heading keeps counting, such as "Desktop and taskbar (2 of 3)", and
   what was collapsed stays collapsed while the tool is open. The buttons in the
-  tiles now look like "Customize …" in CLInstall.
+  tiles for the folders under C:\ and for design & desktop are now called
+  "Customize …" as well, as in CLInstall; the tooltip says what is selected.
 
 ### Added
 
@@ -68,6 +69,11 @@ concerns the build goes under `### Internal` and is not shown.
 - **Ending browsers and other programs without a flood of errors.** Each
   process is ended on its own. If one refused access (seen with Edge), the
   others used to stay open until the next round.
+- **Restoring the design on a laptop on battery, too.** The tool applies the
+  design through a short task in the Task Scheduler for the signed-in user.
+  Without settings of their own, Windows only starts such tasks on mains power,
+  so on battery the old design stayed. Now the task starts on battery too and
+  keeps running when the plug is pulled.
 
 ### Internal
 
