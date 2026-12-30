@@ -373,6 +373,36 @@ internal static partial class Program
         Check("the list contains no duplicates",
             both.Count == both.Distinct(StringComparer.OrdinalIgnoreCase).Count());
 
+        Console.WriteLine("\n== User profile: unticking single folders (\"Anpassen ...\") ==");
+        var pf = Path.Combine(root, "ProfilOrdner");
+        foreach (var f in new[] { "Videos", "Documents", "Desktop", "Downloads", Path.Combine("AppData", "Roaming"), "Spiele", "Eigene Sachen", "Anwendungsdaten", "OneDrive", "Links" })
+            Directory.CreateDirectory(Path.Combine(pf, f));
+        File.WriteAllText(Path.Combine(pf, "notiz.txt"), "x");
+        var listed = ProfileFolders.List(pf).Select(e => e.Name).ToList();
+        Check("profile folders: Windows' own first, in Explorer's order, then the others - without AppData, cloud, junctions and files",
+            listed.SequenceEqual(new[] { "Desktop", "Documents", "Downloads", "Videos", "Eigene Sachen", "Spiele" }), string.Join(", ", listed));
+        Check("profile folders: full paths", ProfileFolders.List(pf)[1].Path == Path.Combine(pf, "Documents"));
+        Check("profile folders: no profile, no list", ProfileFolders.List(Path.Combine(root, "gibt-es-nicht")).Count == 0 && ProfileFolders.List("").Count == 0);
+        Check("profile folders: shown as Explorer names them",
+            ProfileFolders.Display("Documents") == "Dokumente" && ProfileFolders.Display("saved games") == "Gespeicherte Spiele"
+            && ProfileFolders.Display("Pictures") == "Bilder" && ProfileFolders.Display("Eigene Sachen") == "Eigene Sachen");
+        Localizer.I.Lang = AppLang.En;
+        Check("profile folders: in English as they are called", ProfileFolders.Display("Documents") == "Documents");
+        Localizer.I.Lang = AppLang.De;
+        var withLeftOut = ProfileExcludes.Build(pf, leftOut: new[] { "Downloads", "Videos" });
+        Check("unticked folders: left out, everything else as before",
+            Has(withLeftOut, pf, "Downloads") && Has(withLeftOut, pf, "Videos") && !Has(withLeftOut, pf, "Documents")
+            && withLeftOut.Count == ProfileExcludes.Build(pf).Count + 2);
+        var odd = ProfileExcludes.Build(pf, leftOut: new[] { "..", ".", @"..\Fremd", "a/b", "C:", " Videos", "", "   " });
+        Check("unticked folders: nothing that leads outside the profile", odd.Count == ProfileExcludes.Build(pf).Count, string.Join(" | ", odd));
+        Check("folder name: plain names only",
+            ProfileExcludes.IsFolderName("Downloads") && ProfileExcludes.IsFolderName("Eigene Sachen") && ProfileExcludes.IsFolderName(".vscode")
+            && !ProfileExcludes.IsFolderName(null) && !ProfileExcludes.IsFolderName("..") && !ProfileExcludes.IsFolderName(@"a\b")
+            && !ProfileExcludes.IsFolderName("Videos ") && !ProfileExcludes.IsFolderName("D:"));
+        Check("unticked desktop: its icons are not in the profile backup any more",
+            BackupService.DesktopCoverage(pf, "", true, false, false).Coverage == DesktopFiles.Coverage.InBackup
+            && BackupService.DesktopCoverage(pf, "", true, false, false, new[] { "Desktop" }).Coverage != DesktopFiles.Coverage.InBackup);
+
         // ================================================================
         // Is the target inside the source profile? (used to be a plain prefix comparison)
         // ================================================================

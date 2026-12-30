@@ -415,7 +415,78 @@ public partial class MainWindowViewModel : ObservableObject
     // When a size-relevant selection changes, trigger the automatic calculation.
     partial void OnSelUserChanged(bool value)
     {
+        OnPropertyChanged(nameof(UserButtonVisible));
         ScheduleAutoStorageCheck();
+    }
+
+    // ---- Windows user profile: untick single folders ----
+    //
+    // "Anpassen …" next to the box, as in CLInstall: every folder directly in
+    // the profile, ticked from the start. What is unticked is neither backed
+    // up nor written back; the button then reads "Angepasst …". The choice
+    // lasts while the program is open and only for the direction it was made
+    // for.
+    private HashSet<string> _profileLeftOut = new(StringComparer.OrdinalIgnoreCase);
+    private bool _profilePicking;
+
+    /// <summary>The unticked folders of the profile (names such as "Downloads").</summary>
+    public IReadOnlyCollection<string> ProfileLeftOut => _profileLeftOut;
+    public string UserButtonText => _profileLeftOut.Count > 0 ? Tr("Angepasst …", "Customized …") : Tr("Anpassen …", "Customize …");
+    public bool UserButtonVisible => SelUser;
+    public string UserButtonTip => _profileLeftOut.Count > 0
+        ? Tr($"Abgewählt: {string.Join(", ", _profileLeftOut.Select(ProfileFolders.Display))}. Ändern über diesen Knopf.",
+             $"Unticked: {string.Join(", ", _profileLeftOut.Select(ProfileFolders.Display))}. Change with this button.")
+        : IsRestoreMode
+            ? Tr("Einzelne Ordner aus der Sicherung abwählen, etwa Downloads oder Videos.", "Untick single folders of the backup, such as Downloads or Videos.")
+            : Tr("Einzelne Ordner des Profils abwählen, etwa Downloads oder Videos.", "Untick single folders of the profile, such as Downloads or Videos.");
+
+    private void NotifyProfileFolders()
+    {
+        OnPropertyChanged(nameof(UserButtonText));
+        OnPropertyChanged(nameof(UserButtonTip));
+        OnPropertyChanged(nameof(ProfileLeftOut));
+    }
+
+    /// <summary>
+    /// Shows the profile's folders - on restore those in the backup - and
+    /// remembers which are unticked. Cancelled: the choice so far stays.
+    /// </summary>
+    [RelayCommand]
+    private async Task ChangeProfileFolders()
+    {
+        if (_profilePicking) return;
+        _profilePicking = true;
+        try
+        {
+            var folder = IsRestoreMode ? Path.Combine(BackupPath, BackupFolders.Profile) : SourcePath;
+            var entries = await Task.Run(() => ProfileFolders.List(folder));
+            if (entries.Count == 0)
+            {
+                Log(Tr($"[INFO] In \"{folder}\" gibt es keine Ordner zum Abwählen.", $"[INFO] There are no folders to untick in \"{folder}\"."));
+                return;
+            }
+            HashSet<string>? picked = null;
+            if (PickProfileFolders is not null) picked = await PickProfileFolders(entries, IsRestoreMode, _profileLeftOut);
+            else if (GetMainWindow() is { } win) picked = await ProfileFolderDialog.Show(win, entries, IsRestoreMode, _profileLeftOut);
+            if (picked is null) return;
+            // Only folders that are in the list: a name from another profile means nothing here.
+            _profileLeftOut = picked.Where(n => entries.Any(e => string.Equals(e.Name, n, StringComparison.OrdinalIgnoreCase)))
+                                    .ToHashSet(StringComparer.OrdinalIgnoreCase);
+            var names = string.Join(", ", entries.Where(e => _profileLeftOut.Contains(e.Name)).Select(e => ProfileFolders.Display(e.Name)));
+            Log(_profileLeftOut.Count == 0
+                ? Tr("[INFO] Benutzerprofil: alle Ordner gewählt.", "[INFO] User profile: all folders selected.")
+                : IsRestoreMode
+                    ? Tr($"[INFO] Vorgemerkt - Benutzerprofil ohne: {names}. Diese Ordner werden nicht zurückgeschrieben.",
+                         $"[INFO] Selected - user profile without: {names}. These folders are not written back.")
+                    : Tr($"[INFO] Vorgemerkt - Benutzerprofil ohne: {names}. Diese Ordner werden nicht gesichert.",
+                         $"[INFO] Selected - user profile without: {names}. These folders are not backed up."));
+        }
+        finally
+        {
+            _profilePicking = false;
+            NotifyProfileFolders();
+            ScheduleAutoStorageCheck();
+        }
     }
 
     partial void OnSelUserAppDataChanged(bool value) => ScheduleAutoStorageCheck();
@@ -789,6 +860,8 @@ public partial class MainWindowViewModel : ObservableObject
         // The choice only applies to the direction it was made for.
         SelDrive = false;
         SelDesignDesktop = false;
+        _profileLeftOut = new(StringComparer.OrdinalIgnoreCase);
+        NotifyProfileFolders();
         OnPropertyChanged(nameof(OwnFolderToggleEnabled));
         ShowTarget();
         CheckAvailability();
@@ -816,6 +889,9 @@ public partial class MainWindowViewModel : ObservableObject
         : Tr("Design & Desktop sichern", "Back up design & desktop");
 
     // ---- Hooks for the tests (tests/DaSiGuiTests) ----
+
+    /// <summary>Replaces the selection of the profile's folders - null: the selection window.</summary>
+    internal Func<IReadOnlyList<ProfileFolders.Entry>, bool, IReadOnlyCollection<string>, Task<HashSet<string>?>>? PickProfileFolders { get; set; }
 
     /// <summary>Replaces the selection of folders under C:\ - null: the selection window.</summary>
     internal Func<IReadOnlyList<DriveFolders.Entry>, bool, IReadOnlyCollection<string>, Task<List<DriveFolders.Entry>?>>? PickDriveFolders { get; set; }
@@ -1061,6 +1137,7 @@ public partial class MainWindowViewModel : ObservableObject
             bool selUser = SelUser;
             bool selAppData = SelUserAppData;
             bool selCloud = SelUserCloud;
+            var leftOut = _profileLeftOut.ToList();
             var relPaths = SelectedProfileRelPaths();
             var restoreSubdirs = SelectedBackupSubdirs(); // restore only
             // Folders under C:\: for a backup the folders themselves, for a restore their copy in the backup.
@@ -1081,7 +1158,7 @@ public partial class MainWindowViewModel : ObservableObject
                         // count here either.
                         if (sub == BackupFolders.Profile && System.IO.Directory.Exists(full))
                             size += SystemHelpers.GetDirectorySize(full,
-                                        ProfileExcludes.Build(full, selAppData, selCloud), ct);
+                                        ProfileExcludes.Build(full, selAppData, selCloud, leftOut), ct);
                         else if (System.IO.Directory.Exists(full))
                             size += SystemHelpers.GetDirectorySize(full, ct: ct);
                         else if (System.IO.File.Exists(full))
@@ -1110,7 +1187,7 @@ public partial class MainWindowViewModel : ObservableObject
                     // Backup: sum of ALL selected sources.
                     if (selUser && !string.IsNullOrWhiteSpace(sourcePath))
                         size += SystemHelpers.GetDirectorySize(sourcePath,
-                                    BackupService.GetProfileExcludes(sourcePath, selAppData, selCloud), ct);
+                                    BackupService.GetProfileExcludes(sourcePath, selAppData, selCloud, leftOut), ct);
 
                     // Without the profile: AppData (without caches) and cloud folders on their own.
                     if (!selUser && !string.IsNullOrWhiteSpace(sourcePath))
@@ -1297,7 +1374,8 @@ public partial class MainWindowViewModel : ObservableObject
     private async Task<bool> ConfirmDesktopWithoutProfileAsync()
     {
         var (source, backup, profile, appData, cloud) = (SourcePath, BackupPath, SelUser, SelUserAppData, SelUserCloud);
-        var (coverage, desktop) = await Task.Run(() => BackupService.DesktopCoverage(source, backup, profile, appData, cloud));
+        var leftOut = _profileLeftOut.ToList();
+        var (coverage, desktop) = await Task.Run(() => BackupService.DesktopCoverage(source, backup, profile, appData, cloud, leftOut));
         if (coverage == DesktopFiles.Coverage.InBackup) return true;
 
         bool noProfile = coverage == DesktopFiles.Coverage.ProfileNotBackedUp;
@@ -1612,6 +1690,7 @@ public partial class MainWindowViewModel : ObservableObject
         // without it as actions of their own (see BuildTaskList).
         _backup.IncludeAppData = SelUserAppData;
         _backup.IncludeCloud = SelUserCloud;
+        _backup.ProfileLeftOut = _profileLeftOut.ToList();
         // Without the profile the desktop icons part backs up the desktop's files as well.
         _backup.BacksUpProfile = !IsRestoreMode && SelUser;
 

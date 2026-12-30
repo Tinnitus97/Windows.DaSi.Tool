@@ -166,7 +166,13 @@ public static class ProfileExcludes
     /// out - otherwise the backup would drag along data that lives at the
     /// provider anyway.
     /// </param>
-    public static List<string> Build(string userDir, bool includeAppData = false, bool includeCloud = false)
+    /// <param name="leftOut">
+    /// Folders directly in the profile that were unticked under "Anpassen ..."
+    /// (names such as "Downloads"). Anything that is not a plain folder name is
+    /// ignored - it would otherwise point outside the profile.
+    /// </param>
+    public static List<string> Build(string userDir, bool includeAppData = false, bool includeCloud = false,
+                                     IEnumerable<string>? leftOut = null)
     {
         var excluded = AlwaysExcluded.Select(d => Path.Combine(userDir, d)).ToList();
 
@@ -184,10 +190,21 @@ public static class ProfileExcludes
             excluded.AddRange(CloudProviders.Detect(userDir).Select(c => c.Path));
         }
 
+        if (leftOut is not null)
+            excluded.AddRange(leftOut.Where(IsFolderName).Select(n => Path.Combine(userDir, n)));
+
         // Without duplicates: passing the same entry to robocopy twice is harmless,
         // but makes the command line needlessly long.
         return excluded.Distinct(System.StringComparer.OrdinalIgnoreCase).ToList();
     }
+
+    /// <summary>
+    /// A plain folder name, nothing that leads elsewhere: no separators, no
+    /// drive, not "." or "..".
+    /// </summary>
+    public static bool IsFolderName(string? name)
+        => !string.IsNullOrWhiteSpace(name) && name.Trim() == name && name is not ("." or "..")
+           && name.IndexOfAny(new[] { '\\', '/', ':' }) < 0 && name.IndexOfAny(Path.GetInvalidFileNameChars()) < 0;
 
     /// <summary>
     /// If the tool itself runs from inside the target profile - typically

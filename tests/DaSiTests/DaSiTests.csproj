@@ -103,6 +103,7 @@
     <Compile Include="../../Services/PrintBrmReport.cs" />
     <Compile Include="../../Services/WingetService.cs" />
     <Compile Include="../../Services/UserTask.cs" />
+    <Compile Include="../../Services/ProfileFolders.cs" />
     <Compile Include="../../Services/WingetModels.cs" />
     <Compile Include="../../Services/DaSiJson.cs" />
     <Compile Include="../../Services/WhatsNew.cs" />

@@ -20,8 +20,21 @@ concerns the build goes under `### Internal` and is not shown.
   compiled to machine code in advance, nothing has to be compiled at the start
   any more. Measured there: 0.4 instead of 0.8 s until the window is fully
   drawn. It is still one EXE without installation.
+- **Design & Desktop: groups fold away, as in CLInstall.** The arrow in front
+  of a group collapses it, "Collapse all" at the top right all of them at
+  once. The heading keeps counting, such as "Desktop and taskbar (2 of 3)", and
+  what was collapsed stays collapsed while the tool is open. The buttons in the
+  tiles now look like "Customize …" in CLInstall.
 
 ### Added
+
+- **Windows user profile: untick single folders.** When the profile is
+  ticked, "Customize …" appears next to it, the same button as in CLInstall.
+  It lists the folders of the profile with their size, such as Documents,
+  Downloads or Videos. What is unticked is not backed up and not written back
+  on restore; then the list shows the folders of the backup. AppData and the
+  cloud folders keep their own boxes, files directly in the profile folder
+  always go along.
 
 - **Debug log for troubleshooting: `WindowsDaSiTool.exe -Debug`.** With the
   switch the tool writes down everything it does and everything that happens

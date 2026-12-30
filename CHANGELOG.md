@@ -21,8 +21,21 @@ Prüfungen fehl. Was nur den Bau betrifft, gehört unter `### Intern`.
   vorab in Maschinencode übersetzt, beim Start muss nichts mehr übersetzt
   werden. Dort gemessen: 0,4 statt 0,8 s bis zum fertigen Fenster. Es bleibt
   bei einer EXE ohne Installation.
+- **Design & Desktop: Gruppen lassen sich einklappen, wie in CLInstall.** Der
+  Pfeil vor einer Gruppe klappt sie zu, „Alle einklappen“ oben rechts alle auf
+  einmal. Die Überschrift zählt weiter mit, etwa „Desktop und Taskleiste (2 von
+  3)“, und solange das Tool offen ist, bleibt zu, was zugeklappt war. Die Knöpfe
+  in den Kacheln sehen jetzt aus wie „Anpassen …“ in CLInstall.
 
 ### Hinzugefügt
+
+- **Windows Benutzerprofil: einzelne Ordner abwählen.** Ist das Profil
+  angehakt, steht daneben „Anpassen …“, derselbe Knopf wie in CLInstall. Er
+  zeigt die Ordner des Profils mit ihrer Größe, etwa Dokumente, Downloads oder
+  Videos. Was abgewählt ist, wird nicht gesichert und beim Wiederherstellen nicht
+  zurückgeschrieben; dann stehen die Ordner der Sicherung in der Liste. AppData
+  und die Cloud-Ordner behalten ihre eigenen Haken, Dateien direkt im
+  Profilordner kommen immer mit.
 
 - **Debug-Protokoll für die Fehlersuche: `WindowsDaSiTool.exe -Debug`.** Mit
   dem Schalter schreibt das Tool alles mit, was es tut und was ihm passiert, in

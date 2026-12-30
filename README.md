@@ -32,7 +32,7 @@ ihre Stelle.
 
 | Bereich | Inhalt |
 | --- | --- |
-| **Windows-Benutzerprofil** | Dokumente, Bilder, Desktop, Downloads und alles Weitere im Profil, auch versteckte und Systemdateien. Zwischenspeicher, Temp-Ordner, die Registry-Dateien (`NTUSER.DAT`) und Windows-Altlasten (Verknüpfungspunkte wie *Anwendungsdaten*) bleiben draußen. Zeigt ein Ordner als Verknüpfung aus dem Profil hinaus (z. B. `Dokumente\Spiele` → `D:\Spiele`), steht das als Warnung im Protokoll. **AppData** und **Cloud-Ordner** wahlweise, auch einzeln ohne den Rest des Profils — Vorgabe: aus |
+| **Windows-Benutzerprofil** | Dokumente, Bilder, Desktop, Downloads und alles Weitere im Profil, auch versteckte und Systemdateien. Zwischenspeicher, Temp-Ordner, die Registry-Dateien (`NTUSER.DAT`) und Windows-Altlasten (Verknüpfungspunkte wie *Anwendungsdaten*) bleiben draußen. Zeigt ein Ordner als Verknüpfung aus dem Profil hinaus (z. B. `Dokumente\Spiele` → `D:\Spiele`), steht das als Warnung im Protokoll. **AppData** und **Cloud-Ordner** wahlweise, auch einzeln ohne den Rest des Profils — Vorgabe: aus. Einzelne Ordner wie *Downloads* oder *Videos* lassen sich über **Anpassen …** abwählen |
 | **Browser-Profile** | Firefox, Edge, Chrome, Brave und Opera — inklusive Lesezeichen, Verlauf und Einstellungen. Bei Opera jede Fassung, die beim Benutzer eingerichtet ist: Opera, Opera GX, Beta, Developer, Air … Vor dem Zurückschreiben wird der Browser beendet, bis er wirklich weg ist. Danach prüft das Tool, ob das Profil vollständig im Ziel steht, und nennt die wiederhergestellten Profile |
 | **E-Mail** | Thunderbird-Profil mit Konten und lokalen Ordnern |
 | **Programme** | Export der installierten Software als Winget-Paketliste, Wiederherstellung mit Auswahldialog. Programme ohne Winget-Paket landen in einer eigenen Liste |
@@ -59,8 +59,8 @@ die Richtung, die Beschriftungen passen sich automatisch an — aus *Programme
 exportieren* wird *Programme installieren*, aus *Design & Desktop sichern* wird
 *Design & Desktop wiederherstellen*. Die Auswahl bleibt beim Umschalten erhalten, soweit
 die neue Richtung sie zulässt (siehe nächster Abschnitt). Nur was in einer Liste
-vorgemerkt wurde – *Ordner unter C:\* und *Design & Desktop* –, gilt allein für die
-Richtung, in der es gewählt wurde.
+vorgemerkt wurde – *Ordner unter C:\*, *Design & Desktop* und die abgewählten Ordner des
+Benutzerprofils –, gilt allein für die Richtung, in der es gewählt wurde.
 
 <div align="center">
 <img src="docs/images/mode-switch.png" alt="Die Auswahl im Modus Sichern und im Modus Wiederherstellen, nicht verfügbare Punkte ausgegraut" width="640">
@@ -163,6 +163,18 @@ ja nicht synchronisiert.
 <img src="docs/images/cloud-prompt.png" alt="Rückfrage mit den erkannten Cloud-Anbietern" width="440">
 </div>
 
+### Einzelne Ordner des Profils abwählen
+
+Ist **Windows Benutzerprofil** angehakt, steht daneben **Anpassen …** (derselbe Knopf wie
+in CLInstall). Er öffnet die Ordner des Profils mit ihrer Größe – Desktop, Dokumente,
+Downloads, Bilder, Musik, Videos und alle eigenen Ordner, in der Reihenfolge des Explorers.
+Was abgewählt ist, wird nicht gesichert; beim Wiederherstellen zeigt die Liste die Ordner
+der Sicherung, und was abgewählt ist, bleibt auf dem PC, wie es ist. Danach heißt der Knopf
+**Angepasst …**, der Tooltip nennt die abgewählten Ordner, und das Protokoll vermerkt sie
+beim Lauf. AppData und die Cloud-Ordner stehen nicht in der Liste, sie haben ihre eigenen
+Haken; Dateien direkt im Profilordner kommen immer mit. Wird der Desktop abgewählt, sichert
+*Design & Desktop* die Verknüpfungen der Desktop-Symbole selbst mit.
+
 ### Auf einen anderen Rechner, zu einem anderen Benutzer
 
 Gesichert wird zum Beispiel der Benutzer *Besitzer*, auf dem neuen Rechner heißt er
@@ -238,11 +250,13 @@ mit einer linken und einer rechten Spalte:
 | **Einstellungen** | Start, Angeheftete Programme | Mauszeiger, Ordneroptionen |
 
 <div align="center">
-<img src="docs/images/design-selection.png" alt="Die Liste von Design & Desktop beim Sichern: drei Gruppen mit je zwei Spalten, neun von zehn Punkten gewählt" width="460">
+<img src="docs/images/design-selection.png" alt="Die Liste von Design & Desktop beim Sichern: drei Gruppen mit je zwei Spalten und einem Pfeil zum Einklappen, neun von zehn Punkten gewählt" width="460">
 </div>
 
 Der Haken vor einer Gruppe wählt alle ihre Punkte an oder ab; ist nur ein Teil gewählt,
-zeigt er das an, und ein Klick wählt die ganze Gruppe. Unter jedem Punkt steht beim
+zeigt er das an, und ein Klick wählt die ganze Gruppe. Der Pfeil davor klappt die Gruppe
+zu wie in CLInstall, **Alle einklappen** oben rechts alle auf einmal; die Überschrift zählt
+weiter mit („Desktop und Taskleiste (2 von 3)“). Unter jedem Punkt steht beim
 Sichern, was dazugehört, beim Wiederherstellen, was die Sicherung davon enthält (etwa
 „dunkel“, „#0063B1“); was sie nicht enthält, ist ausgegraut. „Übernehmen“ merkt die Auswahl
 nur vor; los geht es mit *Ausgewählte Aktionen starten*. Der Knopf in der Kachel zeigt, wie

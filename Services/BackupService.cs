@@ -81,8 +81,27 @@ public sealed class BackupService
     /// The decision itself lives in <see cref="ProfileExcludes"/> - free of
     /// dependencies there and therefore testable.
     /// </summary>
-    public static List<string> GetProfileExcludes(string userDir, bool includeAppData = false, bool includeCloud = false)
-        => ProfileExcludes.Build(userDir, includeAppData, includeCloud);
+    public static List<string> GetProfileExcludes(string userDir, bool includeAppData = false, bool includeCloud = false,
+                                                  IEnumerable<string>? leftOut = null)
+        => ProfileExcludes.Build(userDir, includeAppData, includeCloud, leftOut);
+
+    /// <summary>
+    /// Folders directly in the profile that were unticked under "Anpassen ..."
+    /// (names) - they are neither backed up nor written back.
+    /// </summary>
+    public IReadOnlyCollection<string> ProfileLeftOut { get; set; } = Array.Empty<string>();
+
+    /// <summary>"[INFO] Abgewählt ...: Downloads, Videos." - only those that are there.</summary>
+    private void LogLeftOut(string folder, bool restore)
+    {
+        var there = ProfileLeftOut.Where(n => ProfileExcludes.IsFolderName(n) && Directory.Exists(Path.Combine(folder, n)))
+                                  .Select(ProfileFolders.Display).ToList();
+        if (there.Count == 0) return;
+        var names = string.Join(", ", there);
+        _log(restore
+            ? Loc.Tr($"[INFO] Abgewählt, wird nicht zurückgeschrieben: {names}.", $"[INFO] Unticked, not written back: {names}.")
+            : Loc.Tr($"[INFO] Abgewählt, wird nicht gesichert: {names}.", $"[INFO] Unticked, not backed up: {names}."));
+    }
 
     public async Task BackupUserProfile()
     {
@@ -98,7 +117,8 @@ public sealed class BackupService
             return;
         }
 
-        var excluded = GetProfileExcludes(userDir, IncludeAppData, IncludeCloud);
+        var excluded = GetProfileExcludes(userDir, IncludeAppData, IncludeCloud, ProfileLeftOut);
+        LogLeftOut(userDir, restore: false);
 
         var args = ProfileBackupArgs(userDir, backupTargetDir);
         foreach (var ex in excluded) if (Directory.Exists(ex)) { args.Add("/XD"); args.Add(Quote(ex)); }
@@ -211,8 +231,9 @@ public sealed class BackupService
         // Cloud folders are ALWAYS left out of this run - even when checked.
         // When checked, they follow one by one afterwards, but not to their old
         // place.
-        foreach (var ex in GetProfileExcludes(backupSourceDir, IncludeAppData, includeCloud: false))
+        foreach (var ex in GetProfileExcludes(backupSourceDir, IncludeAppData, includeCloud: false, ProfileLeftOut))
             if (Directory.Exists(ex)) { args.Add("/XD"); args.Add(Quote(ex)); }
+        LogLeftOut(backupSourceDir, restore: true);
 
         RobocopySkips? skips = null;
         // If the tool runs from inside the target profile (usually from the
@@ -2822,12 +2843,13 @@ public sealed class BackupService
     /// Shared by the question before the start and the backup itself, so both agree.
     /// </summary>
     internal static (DesktopFiles.Coverage Coverage, string Desktop) DesktopCoverage(string profile, string backup, bool profileInRun,
-                                                                                    bool includeAppData, bool includeCloud)
+                                                                                    bool includeAppData, bool includeCloud,
+                                                                                    IEnumerable<string>? leftOut = null)
     {
         var desktop = ProfileDesktop(profile);
         var relative = ProfileExcludes.IsInside(desktop, profile) ? Path.GetRelativePath(profile, desktop) : null;
         var coverage = DesktopFiles.Check(desktop, profile, profileInRun,
-            GetProfileExcludes(profile, includeAppData, includeCloud),
+            GetProfileExcludes(profile, includeAppData, includeCloud, leftOut),
             includeCloud ? CloudProviders.Detect(profile).Select(c => c.Path) : Enumerable.Empty<string>(),
             relative is not null && backup.Length > 0 && Directory.Exists(Path.Combine(backup, BackupFolders.Profile, relative)));
         return (coverage, desktop);
@@ -2836,7 +2858,7 @@ public sealed class BackupService
     private void BackupDesktopFiles()
     {
         var target = DesktopFiles.BackupFolder(BackupPath);
-        var (coverage, desktop) = DesktopCoverage(SourcePath, BackupPath, BacksUpProfile, IncludeAppData, IncludeCloud);
+        var (coverage, desktop) = DesktopCoverage(SourcePath, BackupPath, BacksUpProfile, IncludeAppData, IncludeCloud, ProfileLeftOut);
         // A fresh copy each time: from an earlier backup into the same folder nothing
         // stays - with the profile, it has them now.
         try { if (Directory.Exists(target)) Directory.Delete(target, recursive: true); } catch { /* then it stays */ }

@@ -236,6 +236,17 @@ internal static partial class Program
             !Directory.Exists(Path.Combine(saved, "AppData")) && !Directory.Exists(Path.Combine(saved, "OneDrive")) && !File.Exists(Path.Combine(saved, "NTUSER.DAT")));
         Check("link pointing outside: warning in the log", log.Has("außerhalb des Profils"), log.Text);
 
+        // A folder unticked under "Anpassen ...": not in the backup, the rest is.
+        log.Clear();
+        var withoutDocs = Path.Combine(baseFolder, "OhneDokumente");
+        d = Service(profile, withoutDocs);
+        d.ProfileLeftOut = new[] { "Documents", "GibtEsNicht" };
+        d.BackupUserProfile().Wait();
+        Check("unticked folder: not backed up, the rest is, noted in the log",
+            log.Has("[ERFOLG] Benutzerprofil gesichert.") && !Directory.Exists(Path.Combine(withoutDocs, "Benutzerprofil", "Documents"))
+            && File.Exists(Path.Combine(withoutDocs, "Benutzerprofil", "Desktop", "Notizen.txt"))
+            && log.Has("[INFO] Abgewählt, wird nicht gesichert: Dokumente.") && !log.Has("GibtEsNicht"), log.Text);
+
         // With AppData and cloud - one file is locked as if by a running program.
         var locked = Path.Combine(profile, @"AppData\Roaming\Werkzeug\gesperrt.db");
         WriteFile(locked, "offen");
@@ -279,6 +290,15 @@ internal static partial class Program
         Check("profile restored: documents there, AppData without tick not",
             log.Has("[ERFOLG] Benutzerprofil wiederhergestellt.") && File.Exists(Path.Combine(fresh, "Documents", "brief.txt"))
             && !Directory.Exists(Path.Combine(fresh, "AppData")), log.Text);
+        var freshWithout = Path.Combine(baseFolder, "AnwenderOhneDokumente");
+        Directory.CreateDirectory(freshWithout);
+        log.Clear();
+        var withoutDocsRestore = Service(freshWithout, backup);
+        withoutDocsRestore.ProfileLeftOut = new[] { "Documents" };
+        withoutDocsRestore.RestoreUserProfile().Wait();
+        Check("restore with an unticked folder: it stays out, the rest comes back",
+            log.Has("[ERFOLG] Benutzerprofil wiederhergestellt.") && !Directory.Exists(Path.Combine(freshWithout, "Documents"))
+            && File.Exists(Path.Combine(freshWithout, "Desktop", "Notizen.txt")) && log.Has("[INFO] Abgewählt, wird nicht zurückgeschrieben: Dokumente."), log.Text);
         Check("cloud restored: next to the cloud folder, not into it",
             File.Exists(Path.Combine(fresh, CloudProviders.RestoredFolderName("OneDrive"), "Vertrag.docx")) && !Directory.Exists(Path.Combine(fresh, "OneDrive")), log.Text);
         log.Clear();

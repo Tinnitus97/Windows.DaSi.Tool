@@ -101,6 +101,28 @@ internal static class Program
         Dispatcher.UIThread.RunJobs();
     }
 
+    /// <summary>
+    /// Saves what a window shows as a PNG - only when DASI_SHOTS names a folder,
+    /// to look at a layout by eye.
+    /// </summary>
+    private static void Shot(TopLevel top, string name, double scale = 1)
+    {
+        var dir = Environment.GetEnvironmentVariable("DASI_SHOTS");
+        if (string.IsNullOrEmpty(dir)) return;
+        top.SetRenderScaling(scale);
+        Render();
+        AvaloniaHeadlessPlatform.ForceRenderTimerTick();
+        using (var frame = top.CaptureRenderedFrame())
+        using (var file = File.Create(Path.Combine(dir, name + ".png")))
+        {
+#pragma warning disable CS0618
+            frame?.Save(file);
+#pragma warning restore CS0618
+        }
+        top.SetRenderScaling(1);
+        Render();
+    }
+
     private static async Task<bool> WaitFor(Func<bool> condition, int ms = 15_000)
     {
         var clock = Stopwatch.StartNew();
@@ -240,6 +262,7 @@ internal static class Program
         await WingetInUi(w, vm, root);
         await DriveFoldersInUi(w, vm, root);
         await DesignDesktopInUi(w, vm, root);
+        await ProfileFoldersInUi(w, vm, root);
         await Dialogs(w);
         MoreFeatures(root);
         await Closing(w, vm);
@@ -996,6 +1019,170 @@ internal static class Program
         finally { vm.PickDesignOptions = hook; }
     }
 
+    /// <summary>
+    /// The arrows in the design list, as in CLInstall's "Anpassen": a group
+    /// folds away, its heading still counts, and the list remembers it.
+    /// </summary>
+    private static async Task<Window> DesignFolding(MainWindow w, Window d, Func<DesignOption, CheckBox> row, Func<string, CheckBox> head)
+    {
+        Button Fold(string key) => All<Button>(d).First(b => b.Tag as string == key);
+        string HeadText(string key) => Text(head(key).Content);
+        Shot(d, "design-selection", 2);
+        Check("headings count what is ticked", HeadText("Desktop") == "Desktop und Taskleiste (2 von 3)" && HeadText("Theme") == "Theme (3)"
+            && HeadText("Settings") == "Einstellungen (4)", $"{HeadText("Desktop")} | {HeadText("Theme")} | {HeadText("Settings")}");
+        Check("an arrow in front of every group, all open, button at the top right",
+            new[] { "Desktop", "Theme", "Settings" }.All(k => Fold(k).Content is Avalonia.Controls.Shapes.Path && Fold(k).IsEffectivelyVisible)
+            && FindButton(d, "Alle einklappen").TranslatePoint(new Point(0, 0), d)!.Value.X > d.Bounds.Width / 2
+            && row(DesignOption.Colors).IsEffectivelyVisible, Text(FindButton(d, "Alle einklappen").Content));
+        Check("arrow left of the box of its group",
+            Fold("Theme").TranslatePoint(new Point(0, 0), d)!.Value.X < head("Theme").TranslatePoint(new Point(0, 0), d)!.Value.X
+            && Math.Abs(Fold("Theme").TranslatePoint(new Point(0, Fold("Theme").Bounds.Height / 2), d)!.Value.Y
+                        - head("Theme").TranslatePoint(new Point(0, head("Theme").Bounds.Height / 2), d)!.Value.Y) < 2);
+        Click(Fold("Theme"));
+        Check("arrow folds the group away: parts hidden, still ticked, heading still counts",
+            !row(DesignOption.Colors).IsEffectivelyVisible && row(DesignOption.Colors).IsChecked == true && row(DesignOption.Start).IsEffectivelyVisible
+            && HeadText("Theme") == "Theme (3)" && Fold("Theme").RenderTransform is not null
+            && ToolTip.GetTip(Fold("Theme")) as string == "Theme ausklappen" && DialogText(d).Contains("9 von 10 gewählt"), DialogText(d));
+        Shot(d, "design-folded");
+        Click(head("Theme"));
+        Check("folded group: its box still works", row(DesignOption.Colors).IsChecked != true && HeadText("Theme") == "Theme (0 von 3)", HeadText("Theme"));
+        Click(head("Theme"));
+        Click(FindButton(d, "Alle einklappen"));
+        Check("fold all: every part hidden, button turns to 'Alle ausklappen'",
+            !row(DesignOption.Start).IsEffectivelyVisible && !row(DesignOption.Taskbar).IsEffectivelyVisible && !row(DesignOption.Colors).IsEffectivelyVisible
+            && All<Button>(d).Any(b => Text(b.Content) == "Alle ausklappen"));
+        d.Close();
+        await WaitFor(() => w.OwnedWindows.Count == 0);
+        Click(Element<CheckBox>(w, "Design & Desktop sichern"));
+        d = await Dialog(w);
+        var colors = All<CheckBox>(d).First(cb => cb.Tag is DesignOptions.Entry e && e.Option == DesignOption.Colors);
+        Check("opened again: still folded", !colors.IsEffectivelyVisible && All<Button>(d).Any(b => Text(b.Content) == "Alle ausklappen"));
+        Click(FindButton(d, "Alle ausklappen"));
+        Check("unfold all: everything visible again", colors.IsEffectivelyVisible && All<Button>(d).Any(b => Text(b.Content) == "Alle einklappen")
+            && DesignSelectionDialog.Collapsed.Count == 0);
+        Click(FindButton(d, "Abbrechen"));
+        await WaitFor(() => w.OwnedWindows.Count == 0);
+        Click(Element<CheckBox>(w, "Design & Desktop sichern"));
+        return await Dialog(w);
+    }
+
+    /// <summary>"Anpassen ..." at the user profile: untick single folders, as in CLInstall.</summary>
+    private static async Task ProfileFoldersInUi(MainWindow w, MainWindowViewModel vm, string root)
+    {
+        Console.WriteLine("\n== User profile: \"Anpassen ...\" (folder list) ==");
+        var hook = vm.PickProfileFolders;
+        vm.PickProfileFolders = null;
+        var profile = Path.Combine(root, "ProfilAnpassen");
+        WriteFile(Path.Combine(profile, "Documents", "brief.txt"), new string('b', 3000));
+        WriteFile(Path.Combine(profile, "Downloads", "setup.exe"), new string('s', 5000));
+        WriteFile(Path.Combine(profile, "Desktop", "notiz.txt"));
+        WriteFile(Path.Combine(profile, "Spiele", "stand.sav"));
+        WriteFile(Path.Combine(profile, "AppData", "Roaming", "x.ini"));
+        try
+        {
+            Click(Element<RadioButton>(w, "Wiederherstellen"));
+            Click(Element<RadioButton>(w, "Sichern"));
+            vm.SelUser = false;
+            vm.SourcePath = profile;
+            vm.BackupPath = Path.Combine(root, "ZielAnpassen");
+            Render();
+            var button = All<Button>(w).First(b => b.Command == vm.ChangeProfileFoldersCommand);
+            Check("without the tick: no button", !vm.UserButtonVisible && !button.IsEffectivelyVisible);
+            vm.SelUser = true;
+            Render();
+            var tile = Element<CheckBox>(w, vm.TgUserProfile);
+            Check("ticked: 'Anpassen …' in the tile, right of the box, on its line",
+                button.IsEffectivelyVisible && Text(button.Content) == "Anpassen …"
+                && button.TranslatePoint(new Point(0, 0), w)!.Value.X > tile.TranslatePoint(new Point(0, 0), w)!.Value.X + 100
+                && Math.Abs(button.TranslatePoint(new Point(0, button.Bounds.Height / 2), w)!.Value.Y
+                            - tile.TranslatePoint(new Point(0, tile.Bounds.Height / 2), w)!.Value.Y) < 3,
+                $"{button.Bounds} / {tile.Bounds}");
+            Check("the button of CLInstall: 23 high, 10.5 pt, padding 8, at least 88 wide",
+                button.Bounds.Height == 23 && button.FontSize == 10.5 && button.Padding == new Thickness(8, 0) && button.Bounds.Width >= 88
+                && button.Classes.Contains("customize"), $"{button.Bounds} {button.FontSize} {button.Padding}");
+            var left = w.FindControl<ScrollViewer>("LeftScroll")!;
+            Check("left column still without a scroll bar", left.Extent.Height <= left.Viewport.Height + 1, $"{left.Extent.Height} > {left.Viewport.Height}");
+            Check("tooltip says what it is for", (ToolTip.GetTip(button) as string ?? "").Contains("Einzelne Ordner des Profils abwählen"));
+            Shot(w, "main");
+
+            Click(button);
+            var d = await Dialog(w);
+            CheckBox Row(string name) => All<CheckBox>(d).First(cb => cb.Tag is ProfileFolders.Entry e && e.Name == name);
+            var names = All<CheckBox>(d).Where(cb => cb.Tag is ProfileFolders.Entry).Select(cb => ((ProfileFolders.Entry)cb.Tag!).Name).ToList();
+            Check("list: the folders of the profile, without AppData, all ticked, German names",
+                names.SequenceEqual(new[] { "Desktop", "Documents", "Downloads", "Spiele" }) && names.All(n => Row(n).IsChecked == true)
+                && d.Title == "Benutzerprofil sichern: Ordner" && DialogText(d).Contains("Dokumente  (Documents)"), string.Join(", ", names));
+            Check("sizes are filled in", await WaitFor(() => DialogText(d).Contains("Alle 4, ca. ") && !DialogText(d).Contains(" …")), DialogText(d));
+            Check("text: what the other boxes are for", DialogText(d).Contains("AppData"), DialogText(d));
+            Click(Row("Downloads"));
+            Click(Row("Spiele"));
+            Shot(d, "profile-dialog");
+            Check("two unticked: counted", DialogText(d).Contains("2 von 4"), DialogText(d));
+            Click(FindButton(d, "Abbrechen"));
+            Check("cancelled: nothing changes", await WaitFor(() => w.OwnedWindows.Count == 0) && vm.ProfileLeftOut.Count == 0 && vm.UserButtonText == "Anpassen …");
+
+            Click(button);
+            d = await Dialog(w);
+            Click(FindButton(d, "Keine"));
+            Check("none: apply only after a choice", !FindButton(d, "Übernehmen").IsEffectivelyEnabled && DialogText(d).Contains("Nichts gewählt"));
+            Click(FindButton(d, "Alle"));
+            Click(Row("Downloads"));
+            Click(Row("Spiele"));
+            Click(FindButton(d, "Übernehmen"));
+            Check("applied: marked, button says 'Angepasst …', noted in the log",
+                await WaitFor(() => vm.UserButtonText == "Angepasst …") && vm.ProfileLeftOut.OrderBy(n => n).SequenceEqual(new[] { "Downloads", "Spiele" })
+                && vm.LogText.Contains("Vorgemerkt - Benutzerprofil ohne: Downloads, Spiele. Diese Ordner werden nicht gesichert.")
+                && (ToolTip.GetTip(button) as string ?? "").Contains("Abgewählt: "), vm.LogText);
+
+            Click(button);
+            d = await Dialog(w);
+            Check("opened again: the unticked ones are unticked", Row("Downloads").IsChecked != true && Row("Spiele").IsChecked != true && Row("Documents").IsChecked == true);
+            d.KeyPressQwerty(PhysicalKey.Escape, RawInputModifiers.None);
+            Check("Escape: closed, selection stays", await WaitFor(() => w.OwnedWindows.Count == 0) && vm.ProfileLeftOut.Count == 2);
+
+            vm.IsEnglish = true;
+            Check("English: the button too", vm.UserButtonText == "Customized …" && Text(button.Content) == "Customized …", Text(button.Content));
+            vm.IsEnglish = false;
+
+            // Only names of the list count; the run gets what is marked.
+            vm.PickProfileFolders = (_, _, _) => Task.FromResult<HashSet<string>?>(new HashSet<string> { "Videos", "downloads" });
+            await vm.ChangeProfileFoldersCommand.ExecuteAsync(null);
+            Check("a name that is not in the list is dropped", vm.ProfileLeftOut.SequenceEqual(new[] { "downloads" }), string.Join(", ", vm.ProfileLeftOut));
+            vm.PickProfileFolders = (_, _, _) => Task.FromResult<HashSet<string>?>(new HashSet<string>());
+            await vm.ChangeProfileFoldersCommand.ExecuteAsync(null);
+            Check("all chosen again: 'Anpassen …'", vm.UserButtonText == "Anpassen …" && vm.LogText.Contains("Benutzerprofil: alle Ordner gewählt."));
+
+            vm.PickProfileFolders = (_, _, _) => Task.FromResult<HashSet<string>?>(new HashSet<string> { "Downloads" });
+            await vm.ChangeProfileFoldersCommand.ExecuteAsync(null);
+            Click(Element<RadioButton>(w, "Wiederherstellen"));
+            Check("other direction: the choice is reset", vm.ProfileLeftOut.Count == 0 && vm.UserButtonText == "Anpassen …");
+
+            // Restore: the folders in the backup, not on the PC.
+            var backup = Path.Combine(root, "SicherungAnpassen");
+            WriteFile(Path.Combine(backup, "Benutzerprofil", "Pictures", "urlaub.jpg"));
+            WriteFile(Path.Combine(backup, "Benutzerprofil", "Music", "lied.mp3"));
+            vm.BackupPath = backup;
+            vm.SelUser = true;
+            IReadOnlyList<ProfileFolders.Entry>? offered = null;
+            bool? restoring = null;
+            vm.PickProfileFolders = (e, r, _) => { offered = e; restoring = r; return Task.FromResult<HashSet<string>?>(new HashSet<string> { "Music" }); };
+            await vm.ChangeProfileFoldersCommand.ExecuteAsync(null);
+            Check("restore: the folders of the backup are offered",
+                restoring == true && offered!.Select(e => e.Name).SequenceEqual(new[] { "Pictures", "Music" })
+                && vm.LogText.Contains("Vorgemerkt - Benutzerprofil ohne: Musik. Diese Ordner werden nicht zurückgeschrieben."), vm.LogText);
+            vm.BackupPath = Path.Combine(root, "LeereSicherung");
+            var lines = vm.LogText.Length;
+            await vm.ChangeProfileFoldersCommand.ExecuteAsync(null);
+            Check("no folders there: a line in the log instead of an empty list", vm.LogText[lines..].Contains("keine Ordner zum Abwählen"), vm.LogText[lines..]);
+        }
+        finally
+        {
+            vm.PickProfileFolders = hook;
+            vm.SelUser = false;
+            Click(Element<RadioButton>(w, "Sichern"));
+        }
+    }
+
     private static async Task DesignDesktopInUi(MainWindow w, MainWindowViewModel vm, string root)
     {
         Console.WriteLine("\n== Design & Desktop (selection window) ==");
@@ -1021,6 +1208,7 @@ internal static class Program
             Check("three groups with their headings: partly, fully, fully ticked",
                 DialogText(d).Contains("Desktop und Taskleiste") && DialogText(d).Contains("Theme") && DialogText(d).Contains("Einstellungen")
                 && Head("Desktop").IsChecked is null && Head("Theme").IsChecked == true && Head("Settings").IsChecked == true);
+            d = await DesignFolding(w, d, Row, Head);
             Check("two columns: the right one beside the left one",
                 Row(DesignOption.SharedIcons).TranslatePoint(new Point(0, 0), d)!.Value.X > Row(DesignOption.Icons).TranslatePoint(new Point(0, 0), d)!.Value.X + 100
                 && Math.Abs(Row(DesignOption.SharedIcons).TranslatePoint(new Point(0, 0), d)!.Value.Y - Row(DesignOption.Icons).TranslatePoint(new Point(0, 0), d)!.Value.Y) < 1);
@@ -1074,6 +1262,7 @@ internal static class Program
                 && vm.LogText.Contains("Vorgemerkt - Design & Desktop: Ordneroptionen, Angeheftete Programme")
                 && (vm.TipDesignDesktop ?? "").Contains("Vorgemerkt: Ordneroptionen, Angeheftete Programme"), vm.LogText);
 
+            Shot(w, "design-tile");
             // Change through the button: the marked parts are ticked.
             Click(FindButton(w, "2 …"));
             d = await Dialog(w);
