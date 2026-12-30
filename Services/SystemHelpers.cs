@@ -281,10 +281,16 @@ public static class SystemHelpers
     {
         try
         {
-            using var p = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(target) { UseShellExecute = true });
+            var start = new System.Diagnostics.ProcessStartInfo(target) { UseShellExecute = true };
+            using var p = System.Diagnostics.Process.Start(start);
+            DebugLog.Started(start, p);
             return true;
         }
-        catch { return false; }
+        catch (Exception ex)
+        {
+            DebugLog.Write("Prozess", $"Öffnen gescheitert: {target}: {ex.Message}");
+            return false;
+        }
     }
 
     public static bool IsNtfsDrive(string path)

@@ -72,8 +72,11 @@ public static class MessageBox
 
         dialog.Closed += (_, _) => tcs.TrySetResult(false);
 
+        DebugLog.Write("Dialog", $"{title}: {message}");
         await dialog.ShowDialog(owner);
-        return await tcs.Task;
+        var answer = await tcs.Task;
+        DebugLog.Write("Dialog", $"{title}: {(yesNo ? (answer ? "Ja" : "Nein") : "OK")}");
+        return answer;
     }
 
     /// <param name="kind">"yes", "ok", "cancel" or nothing (neutral) - see Button.dialog in App.axaml.</param>

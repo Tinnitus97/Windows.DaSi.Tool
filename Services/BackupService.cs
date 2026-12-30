@@ -2356,8 +2356,9 @@ public sealed class BackupService
         // administrator rights, and the Photos app does not start elevated.
         // explorer.exe hands the file to the user's running Explorer, which
         // opens it with normal rights.
-        using var _ = System.Diagnostics.Process.Start(
-            new System.Diagnostics.ProcessStartInfo("explorer.exe", Quote(file)) { UseShellExecute = false });
+        var start = new System.Diagnostics.ProcessStartInfo("explorer.exe", Quote(file)) { UseShellExecute = false };
+        using var p = System.Diagnostics.Process.Start(start);
+        DebugLog.Started(start, p);
     };
 
     /// <summary>

@@ -104,7 +104,9 @@ public static class WindowsDesign
         {
             try
             {
-                using var p = Process.Start(new ProcessStartInfo("explorer.exe", Quote(file)) { UseShellExecute = false });
+                var start = new ProcessStartInfo("explorer.exe", Quote(file)) { UseShellExecute = false };
+                using var p = Process.Start(start);
+                DebugLog.Started(start, p);
                 return (true, null);
             }
             catch (Exception ex) { return (false, ex.Message); }
@@ -137,6 +139,7 @@ public static class WindowsDesign
         try
         {
             using var p = Process.Start(psi) ?? throw new InvalidOperationException(Loc.Tr("powershell.exe ließ sich nicht starten.", "powershell.exe could not be started."));
+            var clock = DebugLog.Started(psi, p, "-EncodedCommand (Skript:)" + Environment.NewLine + script);
             var output = p.StandardOutput.ReadToEndAsync(ct);
             var err = p.StandardError.ReadToEndAsync(ct);
             using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
@@ -145,9 +148,11 @@ public static class WindowsDesign
             catch (OperationCanceledException)
             {
                 try { p.Kill(true); } catch { /* gone */ }
+                DebugLog.Finished(psi, p, clock, null, "Zeitlimit überschritten - beendet");
                 return (false, Loc.Tr("Zeitlimit überschritten", "time limit exceeded"));
             }
             var text = (await output) + (await err);
+            DebugLog.Finished(psi, p, clock, DebugLog.Lines(text));
             return text.Contains("DASI-STARTED", StringComparison.Ordinal)
                 ? (true, null)
                 : (false, FirstLine(text) ?? Loc.Tr($"PowerShell endete mit {p.ExitCode}", $"PowerShell ended with {p.ExitCode}"));

@@ -22,6 +22,20 @@ Prüfungen fehl. Was nur den Bau betrifft, gehört unter `### Intern`.
   werden. Dort gemessen: 0,4 statt 0,8 s bis zum fertigen Fenster. Es bleibt
   bei einer EXE ohne Installation.
 
+### Hinzugefügt
+
+- **Debug-Protokoll für die Fehlersuche: `WindowsDaSiTool.exe -Debug`.** Mit
+  dem Schalter schreibt das Tool alles mit, was es tut und was ihm passiert, in
+  eine Datei auf dem Desktop (`WindowsDaSiTool_Debug_<Datum>_<Uhrzeit>.log`):
+  jeden Klick, jede Auswahl und Eingabe, jedes Fenster und jede Rückfrage samt
+  Antwort, jede Aktion mit Dauer und Ergebnis, jedes gestartete Programm
+  (robocopy, netsh, winget, PowerShell) mit Befehl, Rückgabewert und Ausgabe,
+  jeden Abruf aus dem Netz und jede Ausnahme mit der Stelle, an der sie
+  entstand. Der Fenstertitel endet dann auf „– Debug“, und nach einem Update
+  startet die neue Fassung wieder mit dem Schalter. Schlüssel und Kennwörter in
+  Adressen und Befehlen sind durch Sterne ersetzt. Ohne den Schalter ändert sich
+  nichts.
+
 ### Intern
 
 - Grafik-DLLs werden wie bei .NET selbst ohne Fehlerfenster von Windows

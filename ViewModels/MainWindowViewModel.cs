@@ -47,7 +47,7 @@ public partial class MainWindowViewModel : ObservableObject
         => Tr("Warte auf Eingabe...\r\nBitte wähle zuerst die benötigten Pfade.\r\n",
               "Waiting for input...\r\nPlease select the required paths first.\r\n");
 
-    public string WindowTitle => $"Windows DaSi Tool {ShownVersion}";
+    public string WindowTitle => $"Windows DaSi Tool {ShownVersion}" + DebugLog.TitleSuffix;
 
     // ---- Bound state ----
     [ObservableProperty] private string _logText = "";
@@ -847,6 +847,8 @@ public partial class MainWindowViewModel : ObservableObject
         _winget = new WingetService(_runner, _cancel, Log);
         _backup.Winget = _winget;
 
+        if (DebugLog.Active) PropertyChanged += (_, e) => RecordState(e.PropertyName);
+
         // Take the language from the Windows display language (fallback: German).
         // Sets Localizer directly, so the welcome text matches right away.
         var lang = SystemHelpers.GetWindowsLanguage();
@@ -907,9 +909,40 @@ public partial class MainWindowViewModel : ObservableObject
     /// </summary>
     private int _actionErrors;
 
+    /// <summary>
+    /// For the debug log: what the window shows at the moment - busy or free,
+    /// the progress line, the paths, language and theme. The progress line
+    /// (file counter of a copy) at most once per second.
+    /// </summary>
+    internal void RecordState(string? name)
+    {
+        var (value, interval) = name switch
+        {
+            nameof(UiEnabled)             => (UiEnabled ? "ja" : "nein", TimeSpan.Zero),
+            nameof(IsActionRunning)       => (IsActionRunning ? "ja" : "nein", TimeSpan.Zero),
+            nameof(ProgressText)          => (ProgressText, TimeSpan.FromSeconds(1)),
+            nameof(IsRestoreMode)         => (IsRestoreMode ? "Wiederherstellen" : "Sichern", TimeSpan.Zero),
+            nameof(SourcePath)            => (SourcePath, TimeSpan.Zero),
+            nameof(BackupPath)            => (BackupPath, TimeSpan.Zero),
+            nameof(SelectedProfile)       => (SelectedProfile ?? "", TimeSpan.Zero),
+            nameof(StorageInfo)           => (StorageInfo, TimeSpan.Zero),
+            nameof(DetailedLogging)       => (DetailedLogging ? "an" : "aus", TimeSpan.Zero),
+            nameof(UpdateAvailable)       => (UpdateAvailable ? "ja" : "nein", TimeSpan.Zero),
+            // -1 while the selection changes - then only the number.
+            nameof(SelectedLanguageIndex) => (SelectedLanguageIndex >= 0 && SelectedLanguageIndex < Languages.Count
+                                                  ? Languages[SelectedLanguageIndex] : SelectedLanguageIndex.ToString(), TimeSpan.Zero),
+            nameof(IsLightTheme)          => (IsLightTheme ? "hell" : "dunkel", TimeSpan.Zero),
+            _                             => ((string?)null, TimeSpan.Zero)
+        };
+        if (value is not null) DebugLog.State(name!, value, interval);
+    }
+
     private void Log(string text)
     {
         if (ActionOutcome.IsErrorLine(text)) System.Threading.Interlocked.Increment(ref _actionErrors);
+        // The same line into the debug log - a percentage only as a state, at most once a second.
+        if (ActionOutcome.IsProgressLine(text)) DebugLog.State("Fortschritt", text.Trim(), TimeSpan.FromSeconds(1));
+        else DebugLog.Write("Protokoll", text.Trim('\r', '\n'));
 
         string snapshot;
         lock (_logLock)
@@ -1184,6 +1217,7 @@ public partial class MainWindowViewModel : ObservableObject
         {
             _logBuffer.Clear();
             _logUntouched = true;
+            DebugLog.Write("Protokoll", "(Protokoll im Fenster geleert)");
             var snapshot = "";
             Dispatcher.UIThread.Post(() => LogText = snapshot);
         }
@@ -1741,6 +1775,8 @@ public partial class MainWindowViewModel : ObservableObject
             System.Threading.Interlocked.Exchange(ref _actionErrors, 0);
             // The name in the current language - the internal key of the queue is English.
             Log(Tr($"\r\n--- Führe Aktion aus: {FriendlyAction(choice)} ---", $"\r\n--- Running action: {FriendlyAction(choice)} ---"));
+            DebugLog.Write("Aktion", $"Beginn {index} von {total}: {choice}");
+            var actionClock = System.Diagnostics.Stopwatch.StartNew();
 
             bool ok = true;
             try
@@ -1797,6 +1833,9 @@ public partial class MainWindowViewModel : ObservableObject
 
             // Successful means: no exception, no error line, no cancellation.
             if (System.Threading.Volatile.Read(ref _actionErrors) > 0 || _cancel.IsCancelled) ok = false;
+            DebugLog.Write("Aktion", $"Ende nach {DebugLog.Duration(actionClock.Elapsed)}: {choice} - "
+                                     + (ok ? "erfolgreich" : $"nicht erfolgreich ({System.Threading.Volatile.Read(ref _actionErrors)} Fehlerzeilen"
+                                                             + (_cancel.IsCancelled ? ", abgebrochen" : "") + ")"));
 
             results.Add((choice, ok));
             await Task.Delay(1000);
@@ -2027,7 +2066,8 @@ public partial class MainWindowViewModel : ObservableObject
             // was just installed - and shows once what is new.
             WhatsNew.RememberPrevious(VersionString);
 
-            var script = UpdateService.WriteUpdateScript(target, current);
+            // With the debug log on, the new version starts with -Debug as well.
+            var script = UpdateService.WriteUpdateScript(target, current, DebugLog.RestartArguments);
             UpdateService.StartUpdateScript(script, target, current);
 
             GetMainWindow()?.Close();

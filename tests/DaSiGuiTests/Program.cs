@@ -243,7 +243,120 @@ internal static class Program
         await Dialogs(w);
         MoreFeatures(root);
         await Closing(w, vm);
+        await DebugInUi(root, server);
     }
+
+    /// <summary>
+    /// The debug log of the UI (switch -Debug): with it every click, every
+    /// selection, every input, every window, every dialog and every request
+    /// is in the file - for a fresh window, as at a start with -Debug.
+    /// </summary>
+    private static async Task DebugInUi(string root, MiniHttp server)
+    {
+        Console.WriteLine("\n== Debug log of the UI (-Debug) ==");
+        var folder = Path.Combine(root, "debug");
+        Directory.CreateDirectory(folder);
+        DebugLog.Start("WindowsDaSiTool", folder);
+        var path = DebugLog.FilePath;
+        try
+        {
+            DebugUi.Enable();
+            var vm = new MainWindowViewModel();
+            vm.OpenUrl = _ => true;
+            vm.IsEnglish = false;
+            var w = new MainWindow { DataContext = vm };
+            // The dialogs belong to the main window of the application.
+            if (Application.Current?.ApplicationLifetime is ClassicDesktopStyleApplicationLifetime life) life.MainWindow = w;
+            w.Show();
+            Render();
+            Check("debug: the window title says the log is on", w.Title == vm.WindowTitle && w.Title!.EndsWith(" – Debug"), w.Title);
+            await WaitFor(() => vm.UpdateAvailable);
+
+            // ------------------------------------------------ clicks with the mouse
+            var box = All<CheckBox>(w).First(c => c.IsEffectivelyVisible && c.IsEffectivelyEnabled && c.Classes.Contains("card"));
+            var boxText = Text(box.Content);
+            Click(box);
+            var tickedOn = box.IsChecked == true;
+            Click(box);
+            Click(All<Button>(w).First(b => b.Command == vm.ExecuteCommand));
+            await Answer(w, "OK", "mindestens eine Aktion", "debug: start without a selection asks first");
+
+            // ------------------------------------------------ selection, input, log, key
+            var language = All<ComboBox>(w).First(c => c.ItemCount == vm.Languages.Count);
+            language.SelectedIndex = 1;
+            Render();
+            language.SelectedIndex = 0;
+            Render();
+            var source = All<TextBox>(w).First(t => t.Classes.Contains("path"));
+            source.Focus();
+            source.Text = Path.Combine(root, "Quelle-Debug");
+            language.Focus();
+            Render();
+            Click(All<Button>(w).First(b => b.Command == vm.ClearLogCommand));
+            w.KeyPressQwerty(PhysicalKey.Escape, RawInputModifiers.None);
+            Render();
+
+            // Avalonia's own messages: warnings and errors into the file, the rest
+            // only to whoever received them before.
+            Avalonia.Logging.Logger.TryGet(Avalonia.Logging.LogEventLevel.Warning, Avalonia.Logging.LogArea.Layout)
+                ?.Log(w, "Test warning {Value} in {Place}", "one", "debug check", "too many");
+            Avalonia.Logging.Logger.Sink?.Log(Avalonia.Logging.LogEventLevel.Error, Avalonia.Logging.LogArea.Control, null, "Test message without values");
+            Avalonia.Logging.Logger.Sink?.Log(Avalonia.Logging.LogEventLevel.Verbose, Avalonia.Logging.LogArea.Control, null, "quiet message");
+            Check("debug: Avalonia's own messages go on to the previous receiver",
+                Avalonia.Logging.Logger.Sink is DebugUi.Forwarder
+                && Avalonia.Logging.Logger.Sink.IsEnabled(Avalonia.Logging.LogEventLevel.Warning, Avalonia.Logging.LogArea.Control)
+                && !Avalonia.Logging.Logger.Sink.IsEnabled(Avalonia.Logging.LogEventLevel.Verbose, Avalonia.Logging.LogArea.Control));
+            Check("debug: placeholders get their values, the rest stands behind",
+                DebugUi.Fill("a {X} b {Y} c {Z}", new object?[] { 1, null }) == "a 1 b null c {Z}"
+                && DebugUi.Fill("a {X}", new object?[] { 1, 2 }) == "a 1 2");
+            Check("debug: keys without Ctrl, Alt or special meaning stay out",
+                DebugUi.KeyText(Key.B, KeyModifiers.Shift) is null && DebugUi.KeyText(Key.LeftCtrl, KeyModifiers.Control) is null
+                && DebugUi.KeyText(Key.Enter, KeyModifiers.None) == "Enter"
+                && DebugUi.KeyText(Key.S, KeyModifiers.Control | KeyModifiers.Shift) == "Control, Shift+S");
+            Check("debug: an empty password field is not in it, a filled one only with its length",
+                DebugUi.Input(new TextBox { PasswordChar = '*' }) is null
+                && DebugUi.Input(new TextBox { PasswordChar = '*', Text = "abc" }) is { } hidden && hidden.EndsWith("(verdeckt, 3 Zeichen)") && !hidden.Contains("abc")
+                && DebugUi.Input(new TextBox()) is { } empty && empty.EndsWith(": \"\""));
+            w.Close();
+            await WaitFor(() => !w.IsVisible);
+
+            DebugLog.OnProcessExit(null, EventArgs.Empty);
+            var text = File.ReadAllText(path!);
+            Check("debug: a click on a box with its caption, state and window",
+                tickedOn && text.Contains($"Klick      \"{boxText}") && text.Contains("(CheckBox) im Fenster \"Windows DaSi Tool")
+                && text.Contains(", jetzt an") && text.Contains(", jetzt aus"), Excerpt(text, "Klick"));
+            Check("debug: the start button and the dialog with its question and answer",
+                text.Contains("Dialog     Hinweis: Bitte wähle mindestens eine Aktion aus.") && text.Contains("Dialog     Hinweis: OK"),
+                Excerpt(text, "Dialog"));
+            Check("debug: windows open and close - the dialog over the main window",
+                text.Contains("Fenster    \"Windows DaSi Tool") && text.Contains("geöffnet") && text.Contains("geschlossen")
+                && text.Contains("\"Hinweis\" geöffnet") && text.Contains("über \"Windows DaSi Tool"), Excerpt(text, "Fenster"));
+            Check("debug: a selection with what was chosen, the language as a state",
+                text.Contains("Auswahl") && text.Contains("gewählt \"English\"") && text.Contains("Zustand    SelectedLanguageIndex = English"),
+                Excerpt(text, "Auswahl") + " / " + Excerpt(text, "SelectedLanguageIndex"));
+            Check("debug: an input when leaving the field, the path as a state",
+                text.Contains("Eingabe") && text.Contains("Quelle-Debug") && text.Contains("Zustand    SourcePath = "), Excerpt(text, "Eingabe"));
+            Check("debug: the log of the window, also when it is cleared",
+                text.Contains("Protokoll  (Protokoll im Fenster geleert)"), Excerpt(text, "Protokoll "));
+            Check("debug: the update check with address and answer",
+                text.Contains("Netz       GET " + server.BaseUrl + "update.json") && text.Contains("200 OK"), Excerpt(text, "Netz"));
+            Check("debug: special keys, never letters", text.Contains("Taste      Escape in"), Excerpt(text, "Taste"));
+            Check("debug: at the end how long it ran", text.Contains("WindowsDaSiTool wird beendet, nach"));
+            var avalonia = text.Split(Environment.NewLine).Where(z => z.Contains("] Avalonia ")).ToList();
+            Check("debug: Avalonia's warnings and errors with their values - without the quiet ones, and nothing else",
+                avalonia.Count == 2
+                && avalonia[0].EndsWith("Avalonia   Warning Layout: Test warning one in debug check too many (MainWindow)")
+                && avalonia[1].EndsWith("Avalonia   Error Control: Test message without values")
+                && !text.Contains("quiet message"), string.Join(" | ", avalonia));
+        }
+        finally
+        {
+            DebugLog.Stop();
+        }
+    }
+
+    private static string Excerpt(string text, string area)
+        => string.Join(" | ", text.Split(Environment.NewLine).Where(z => z.Contains(area)).Take(6));
 
     /// <summary>
     /// The window is not enlarged for what appears later: the storage line
@@ -1215,5 +1328,45 @@ internal static class Program
         var exited = p.WaitForExit(30_000);
         if (!exited) try { p.Kill(true); } catch { }
         Check("program closes cleanly", exited && p.ExitCode == 0, exited ? $"ExitCode {p.ExitCode}" : "hangs");
+
+        // With -Debug, as someone does for troubleshooting: the window says so,
+        // and afterwards the log lies on the desktop (TEMP if there is none) -
+        // from the header to the end. The test removes only the file it caused.
+        var places = new[] { Environment.GetFolderPath(Environment.SpecialFolder.Desktop), Path.GetTempPath() }
+                     .Where(f => f.Length > 0 && Directory.Exists(f)).Distinct().ToList();
+        List<string> DebugLogs() => places.SelectMany(f => Directory.GetFiles(f, "WindowsDaSiTool_Debug_*.log")).ToList();
+        var before = DebugLogs().ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var fresh = new List<string>();
+        try
+        {
+            using var d = Process.Start(new ProcessStartInfo(exe, "-Debug") { UseShellExecute = false, WorkingDirectory = AppContext.BaseDirectory })!;
+            clock.Restart();
+            var title = "";
+            while (clock.Elapsed.TotalSeconds < 60 && !d.HasExited)
+            {
+                d.Refresh();
+                title = d.MainWindowTitle;
+                if (d.MainWindowHandle != IntPtr.Zero && title.Length > 0) break;
+                Thread.Sleep(250);
+            }
+            Check("with -Debug: the window title ends in \"– Debug\"", !d.HasExited && title.EndsWith(" – Debug"), title);
+            Thread.Sleep(1500);
+            d.CloseMainWindow();
+            var closed = d.WaitForExit(30_000);
+            if (!closed) try { d.Kill(true); } catch { }
+            Check("with -Debug: the program closes cleanly as well", closed && d.ExitCode == 0, closed ? $"ExitCode {d.ExitCode}" : "hangs");
+
+            fresh = DebugLogs().Where(f => !before.Contains(f)).ToList();
+            var text = fresh.Count == 1 ? File.ReadAllText(fresh[0]) : "";
+            Check("with -Debug: exactly one log on the desktop, from the header to the end",
+                fresh.Count == 1 && text.Contains("Debug-Protokoll von WindowsDaSiTool") && text.Contains("Befehlszeile:")
+                && text.Contains("-Debug") && text.Contains("Fenster") && text.Contains("geöffnet")
+                && text.Contains("WindowsDaSiTool wird beendet, nach"),
+                fresh.Count == 1 ? string.Join(" | ", text.Split(Environment.NewLine).Take(25)) : string.Join(", ", fresh));
+        }
+        finally
+        {
+            foreach (var file in fresh) try { File.Delete(file); } catch { }
+        }
     }
 }

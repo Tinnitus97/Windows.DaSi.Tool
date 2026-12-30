@@ -116,6 +116,7 @@ internal static partial class Program
 
         WhatsNewChecks();
         NativeDllsChecks(root);
+        DebugLogChecks(root);
 
         Console.WriteLine("== Evaluating update.json ==");
         var json = """

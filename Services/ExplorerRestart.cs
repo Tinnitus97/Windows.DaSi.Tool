@@ -39,7 +39,9 @@ public static class ExplorerRestart
 
         try
         {
-            using var fresh = Process.Start(new ProcessStartInfo("explorer.exe") { UseShellExecute = true });
+            var start = new ProcessStartInfo("explorer.exe") { UseShellExecute = true };
+            using var fresh = Process.Start(start);
+            DebugLog.Started(start, fresh);
         }
         catch { return (false, false); }
         return (await WaitForTaskbar(waitTime), false);

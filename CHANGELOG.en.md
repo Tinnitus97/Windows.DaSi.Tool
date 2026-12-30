@@ -21,6 +21,19 @@ concerns the build goes under `### Internal` and is not shown.
   any more. Measured there: 0.4 instead of 0.8 s until the window is fully
   drawn. It is still one EXE without installation.
 
+### Added
+
+- **Debug log for troubleshooting: `WindowsDaSiTool.exe -Debug`.** With the
+  switch the tool writes down everything it does and everything that happens
+  to it, in a file on the desktop (`WindowsDaSiTool_Debug_<date>_<time>.log`):
+  every click, every selection and input, every window and every question with
+  its answer, every action with duration and result, every program started
+  (robocopy, netsh, winget, PowerShell) with command, exit code and output,
+  every request to the network and every exception with the place it came
+  from. The window title then ends in "– Debug", and after an update the new
+  version starts with the switch again. Keys and passwords in addresses and
+  commands are replaced by stars. Without the switch nothing changes.
+
 ### Internal
 
 - Graphics DLLs are loaded without Windows error windows, as .NET itself

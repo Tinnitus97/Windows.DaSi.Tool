@@ -99,7 +99,7 @@ public static class WingetInstaller
 
             var zip = Path.Combine(folder, DependenciesFile);
             var bundle = Path.Combine(folder, BundleFile);
-            using (var client = new HttpClient { Timeout = DownloadTimeout })
+            using (var client = new HttpClient(DebugLog.Handler()) { Timeout = DownloadTimeout })
             {
                 client.DefaultRequestHeaders.UserAgent.ParseAdd("WindowsDaSiTool");
                 if (!await Load(client, source + DependenciesFile, zip, Loc.Tr("Abhängigkeiten", "dependencies"), log, cancelled, ct)) return false;
@@ -179,6 +179,8 @@ public static class WingetInstaller
             CreateNoWindow = true,
         };
         using var p = Process.Start(psi) ?? throw new InvalidOperationException(Loc.Tr("powershell.exe ließ sich nicht starten.", "powershell.exe could not be started."));
+        // The script itself instead of its Base64 - that says what ran.
+        var clock = DebugLog.Started(psi, p, "-EncodedCommand (Skript:)" + Environment.NewLine + script);
         var output = p.StandardOutput.ReadToEndAsync(ct);
         var err = p.StandardError.ReadToEndAsync(ct);
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
@@ -187,8 +189,11 @@ public static class WingetInstaller
         catch (OperationCanceledException)
         {
             try { p.Kill(true); } catch { }
+            DebugLog.Finished(psi, p, clock, null, "Zeitlimit überschritten - beendet");
             return (-1, Loc.Tr("Zeitlimit überschritten", "time limit exceeded"));
         }
-        return (p.ExitCode, (await output) + "\n" + (await err));
+        var text = (await output) + "\n" + (await err);
+        DebugLog.Finished(psi, p, clock, DebugLog.Lines(text));
+        return (p.ExitCode, text);
     }
 }

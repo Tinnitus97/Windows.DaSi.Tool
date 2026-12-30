@@ -496,6 +496,35 @@ landet als Datei im Backup-Ziel: `Sicherung-Protokoll_<Rechner>_<Datum>.txt` bzw
 lässt sich auch später noch nachlesen, was bei welcher Aktion geschah. Eine Aktion
 zählt nur dann als erfolgreich, wenn sie ohne einen einzigen Fehler durchlief.
 
+### Debug-Protokoll für die Fehlersuche
+
+Für die Fehlersuche lässt sich das Tool mit dem Schalter `-Debug` starten (auch
+`/Debug` oder `--debug`), etwa über eine Verknüpfung oder die Eingabeaufforderung:
+
+```cmd
+WindowsDaSiTool.exe -Debug
+```
+
+Dann schreibt es alles mit, was es tut und was ihm passiert – in eine Datei auf dem
+Desktop, neben dem Absturzbericht: `WindowsDaSiTool_Debug_<Datum>_<Uhrzeit>.log`.
+Darin steht mit Zeit auf die Millisekunde:
+
+| Bereich | Was mitgeschrieben wird |
+| --- | --- |
+| `Start` | Fassung, Befehlszeile, Windows-Fassung, Konto und Rechte, Sprache, Ort der Datei |
+| `Klick`, `Auswahl`, `Eingabe`, `Taste` | jeder Klick mit Aufschrift und Zustand, jede Auswahl, jede Eingabe beim Verlassen des Felds, Enter/Escape/F-Tasten – nie Buchstaben |
+| `Fenster`, `Dialog` | jedes Fenster, das auf- und zugeht, jede Rückfrage samt Antwort |
+| `Protokoll`, `Zustand` | jede Zeile des Protokolls im Fenster, beschäftigt oder frei, Pfade, Sprache, Fortschritt |
+| `Aktion` | Beginn und Ende jeder Aktion der Warteschlange mit Dauer und Ergebnis |
+| `Prozess` | jedes gestartete Programm (robocopy, netsh, PrintBrm, winget, PowerShell) mit Befehl, PID, Rückgabewert, Dauer und Ausgabe |
+| `Netz` | jeder Abruf (Update-Prüfung, Download) mit Antwort, Größe und Dauer |
+| `Ausnahme`, `Absturz` | jede Ausnahme, auch die abgefangenen, mit der Stelle im Programm |
+
+Der Fenstertitel endet dann auf „– Debug“, und nach einem Update startet die neue
+Fassung wieder mit dem Schalter. Werte wie `key=`, `token=` oder `password=` in Adressen
+und Befehlen stehen als `***` darin. Ohne den Schalter entsteht keine Datei, und das
+Tool verhält sich wie immer.
+
 ### Für lange Sicherungen gerüstet
 
 - Läuft ein Notebook im **Akkubetrieb**, warnt das Tool vor dem Start und fragt nach.
@@ -603,6 +632,7 @@ auf der Kommandozeile — steht in **[docs/RELEASING.md](docs/RELEASING.md)**.
 | **Dateioperationen** | Robocopy mit Spiegelung, Ausschlusslisten und Multithreading |
 | **Prozess-Handling** | Browser und Thunderbird werden vor dem Backup automatisch geschlossen, um Dateikonflikte zu vermeiden |
 | **Fehlerbehandlung** | Unerwartete Fehler landen in `%USERPROFILE%\Desktop\WindowsDaSiTool_Absturz.log` |
+| **Fehlersuche** | Mit `-Debug` gestartet, schreibt das Tool alles mit (`Services/DebugLog.cs`, `Views/DebugUi.cs`) – siehe [Debug-Protokoll](#debug-protokoll-für-die-fehlersuche) |
 | **Prüfungen** | `tests/DaSiTests` prüft die Dienste: jede Aktion der Warteschlange an einem Testprofil, mit echtem robocopy, netsh und PrintBrm, dazu Design, Desktop-Foto, Symbole und Taskleiste am echten Desktop sowie das Austauschskript der Selbstaktualisierung. `tests/DaSiGuiTests` prüft die Oberfläche: das echte Hauptfenster ohne Bildschirm (Avalonia.Headless), bedient mit Mausklicks – Rückfragen, Warteschlange, Update-Streifen, Dialoge. winget ersetzt eine Attrappe (`tests/WingetFake`), installiert wird nichts. Läuft bei jedem Push unter Windows; `tools/coverage.py` meldet jede Funktion, die keine Prüfung ausführt |
 
 ### Selbst bauen
