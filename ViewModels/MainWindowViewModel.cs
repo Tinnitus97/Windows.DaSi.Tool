@@ -241,7 +241,9 @@ public partial class MainWindowViewModel : ObservableObject
         {
             try
             {
-                await Task.Delay(900, cts.Token); // wait briefly until the selection has "settled"
+                // Wait briefly until the selection has "settled". A new click in
+                // between cancels the wait - without an exception for each click.
+                await Task.Delay(900, cts.Token).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
                 if (cts.Token.IsCancellationRequested) return;
                 await Dispatcher.UIThread.InvokeAsync(async () =>
                 {

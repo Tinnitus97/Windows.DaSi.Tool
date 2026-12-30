@@ -684,7 +684,9 @@ public sealed class WingetService
                 case WingetErrors.NotFound:    fail++; _log(Loc.Tr("    -> [FEHLER] Paket wurde im Winget-Katalog nicht gefunden.", "    -> [ERROR] Package was not found in the winget catalog.")); break;
                 default:
                     fail++;
-                    _log(Loc.Tr($"    -> [FEHLER] {DescribeResult(r)}", $"    -> [ERROR] {DescribeResult(r)}"));
+                    var (drive, free) = SystemDriveSpace();
+                    var note = LowSpaceNote(drive, free);
+                    _log(Loc.Tr($"    -> [FEHLER] {DescribeResult(r)}{note}", $"    -> [ERROR] {DescribeResult(r)}{note}"));
                     break;
             }
 
@@ -744,7 +746,7 @@ public sealed class WingetService
             if (_cancel.IsCancelled) return r;
             r = await InstallOnce(id);
         }
-        if (!IsBroken(r) || _cancel.IsCancelled) return r;
+        if (!IsBroken(r) || _cancel.IsCancelled) return await ForAllUsersIfRefused(id, r);
 
         var explanation = WingetErrors.Explanation(r.ExitCode, Loc.Tr);
         _log(Loc.Tr($"[WARNUNG] winget meldet {WingetErrors.Hex(r.ExitCode)}{(explanation is null ? "" : ": " + explanation)} "
@@ -775,8 +777,50 @@ public sealed class WingetService
         return r;
     }
 
-    private Task<ProcessResult> InstallOnce(string id) => InvokeWinget(
-        $"install --exact --id {Quote(id)} --source winget --silent --accept-package-agreements --accept-source-agreements --disable-interactivity");
+    private Task<ProcessResult> InstallOnce(string id, string more = "") => InvokeWinget(
+        $"install --exact --id {Quote(id)} --source winget --silent --accept-package-agreements --accept-source-agreements --disable-interactivity{more}");
+
+    /// <summary>
+    /// The setup only installs for the signed-in user and refuses to run as
+    /// administrator (VS Code: "Sie haben die Installation abgebrochen",
+    /// 0x8A15010C). Then once more with the setup for all users, if the package
+    /// has one - if not (0x8A150010), the first answer stands, it explains more.
+    /// </summary>
+    private async Task<ProcessResult> ForAllUsersIfRefused(string id, ProcessResult r)
+    {
+        if (!r.Started || !WingetErrors.RefusesAdministrator(r.ExitCode) || _cancel.IsCancelled) return r;
+        _log(Loc.Tr("    Das Setup für den angemeldeten Benutzer läuft nicht mit Administratorrechten - neuer Versuch mit dem Setup für alle Benutzer ...",
+                    "    The setup for the signed-in user does not run with administrator rights - trying again with the setup for all users ..."));
+        var all = await InstallOnce(id, " --scope machine");
+        if (all.Started && all.ExitCode == WingetErrors.NoApplicableInstaller)
+        {
+            _log(Loc.Tr("    Ein Setup für alle Benutzer gibt es für dieses Programm nicht.", "    There is no setup for all users for this program."));
+            return r;
+        }
+        return all;
+    }
+
+    /// <summary>
+    /// " Auf C:\ sind nur noch 3,2 GB frei." if the system drive has less than
+    /// 10 GB left - then that is often why a setup fails (seen 2026-12-30: Visual
+    /// Studio, the Windows SDK and Office one after the other). Otherwise "".
+    /// </summary>
+    internal static string LowSpaceNote(string drive, long? free)
+        => free is long bytes && bytes < 10L * 1024 * 1024 * 1024
+            ? Loc.Tr($" Auf {drive} sind nur noch {SystemHelpers.FormatBytes(bytes)} frei.", $" Only {SystemHelpers.FormatBytes(bytes)} left on {drive}.")
+            : "";
+
+    /// <summary>The free space on the Windows drive, null if it cannot be read.</summary>
+    internal static (string Drive, long? Free) SystemDriveSpace()
+    {
+        try
+        {
+            var drive = Path.GetPathRoot(Environment.GetFolderPath(Environment.SpecialFolder.Windows));
+            if (string.IsNullOrEmpty(drive)) drive = Path.GetPathRoot(Path.GetTempPath()) ?? "/";
+            return (drive, new DriveInfo(drive).AvailableFreeSpace);
+        }
+        catch { return ("C:\\", null); }
+    }
 
     private static bool IsBroken(ProcessResult r) => r.Started && r.ExitCode != 0 && WingetErrors.SourceBroken(r.ExitCode, r.Output);
 
@@ -784,7 +828,10 @@ public sealed class WingetService
     public static string DescribeResult(ProcessResult r)
     {
         var text = $"ExitCode {r.ExitCode} ({WingetErrors.Hex(r.ExitCode)})";
-        var explanation = WingetErrors.Explanation(r.ExitCode, Loc.Tr);
+        // winget's own value often only says "the setup failed" - the setup's
+        // value says why.
+        var explanation = WingetErrors.Explanation(r.ExitCode, Loc.Tr)
+                          ?? (WingetErrors.InstallerExitCode(r.Output) is long setup ? WingetErrors.InstallerExplanation(setup, Loc.Tr) : null);
         if (explanation is not null) text += ": " + explanation;
         var message = WingetErrors.LastMessage(r.Output);
         if (message.Length > 0) text += (explanation is null ? ": " : " - ") + message;

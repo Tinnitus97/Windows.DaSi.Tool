@@ -36,6 +36,27 @@ Prüfungen fehl. Was nur den Bau betrifft, gehört unter `### Intern`.
   Adressen und Befehlen sind durch Sterne ersetzt. Ohne den Schalter ändert sich
   nichts.
 
+### Behoben
+
+- **Drucker: kein „[FEHLER]“ mehr wegen Treibern, die Windows schon mitbringt.**
+  Stammt die Sicherung von einem anderen Windows-Stand, lehnt PrintBrm die
+  Windows-eigenen Treiber („Microsoft IPP Class Driver“, „Universal Print Class
+  Driver“ …) mit 0x800b010a ab. Sie sind auf dem neuen PC aber schon da, die
+  Drucker funktionieren. Solche Treiber zählen jetzt als vorhanden und stehen
+  nur noch als Hinweis im Protokoll.
+- **Programme, deren Setup nur für den angemeldeten Benutzer installiert,**
+  bekommen einen zweiten Versuch mit dem Setup für alle Benutzer. So kommt
+  Visual Studio Code wieder mit („Sie haben die Installation abgebrochen“,
+  obwohl niemand abgebrochen hatte).
+- **Klarere Winget-Fehler.** Lehnt ein Setup Administratorrechte ab (Spotify),
+  steht im Protokoll, wie es sich danach installieren lässt. Meldet das Setup
+  selbst einen Fehler, wird dessen Wert erklärt, etwa „nicht genug
+  Speicherplatz“ bei Visual Studio statt nur einer langen Zahl. Und ist das
+  Windows-Laufwerk fast voll, steht der freie Platz gleich dabei.
+- **Browser und andere Programme beenden ohne Fehlerflut.** Jeder Prozess
+  wird einzeln beendet. Verweigerte einer den Zugriff (gesehen bei Edge),
+  blieben die übrigen bisher bis zur nächsten Runde offen.
+
 ### Intern
 
 - Grafik-DLLs werden wie bei .NET selbst ohne Fehlerfenster von Windows

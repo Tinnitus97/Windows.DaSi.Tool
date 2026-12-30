@@ -53,8 +53,12 @@ public static class DebugUi
             if (Input(field) is { } text) DebugLog.Write("Eingabe", text);
         }, handledEventsToo: true);
 
+        // When "Opened" comes, the window still has the size Windows gives a
+        // new window - its own size (Width, Height, SizeToContent) only comes
+        // with the first layout pass. Seen: "geöffnet, 1632 x 834" for a
+        // dialog of 420 x 444. So the line once that pass is done.
         Window.WindowOpenedEvent.AddClassHandler<Window>((window, _) =>
-            DebugLog.Write("Fenster", WindowText(window, "geöffnet")));
+            Dispatcher.UIThread.Post(() => DebugLog.Write("Fenster", WindowText(window, "geöffnet")), DispatcherPriority.Background));
         Window.WindowClosedEvent.AddClassHandler<Window>((window, _) =>
             DebugLog.Write("Fenster", WindowText(window, "geschlossen")));
 

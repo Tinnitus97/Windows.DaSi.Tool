@@ -1171,6 +1171,54 @@ internal static partial class Program
         }
         finally { Localizer.I.Lang = before; }
 
+        // Seen 2026-12-30 on a fresh PC with another Windows build: the drivers
+        // of Windows itself fail with 0x800b010a - they are there already. Both
+        // printers and the Brother driver came back; that is a success.
+        var inbox = string.Join("\r\n",
+            "Vorgang: Wiederherstellung", "", "DRUCKERWARTESCHLANGEN", "OneNote (Desktop)", "Brother MFC-L2710DW series", "DRUCKERTREIBER",
+            "Universal Print Class Driver, Windows x64, None", "Send to Microsoft OneNote 16 Driver, Windows x64, None",
+            "Microsoft IPP Class Driver, Windows x64, None", "Brother MFC-L2710DW series, Windows x64, None",
+            "Microsoft enhanced Point and Print compatibility driver, Windows NT x86, None", "DRUCKERPORTS", "BRN3C2AF4FA87D9, TCP", "",
+            "DRUCKERTREIBER WERDEN WIEDERHERGESTELLT...",
+            "Fehler beim Wiederherstellen von Druckertreiber Universal Print Class Driver, Windows x64, 4. Fehler 0x800b010a",
+            "************ 100% ************", "", "Fehler beim Installieren folgender Objekte:", "", "DRUCKERTREIBER",
+            "Universal Print Class Driver, Windows x64, None\tFehler 0x800b010a",
+            "Eine Zertifikatkette zu einer vertrauenswürdigen Stammzertifizierungsstelle konnte nicht aufgebaut werden.", "",
+            "Microsoft IPP Class Driver, Windows x64, None\tFehler 0x800b010a",
+            "Eine Zertifikatkette zu einer vertrauenswürdigen Stammzertifizierungsstelle konnte nicht aufgebaut werden.", "",
+            "Microsoft enhanced Point and Print compatibility driver, Windows NT x86, None\tFehler 0x800b010a",
+            "Eine Zertifikatkette zu einer vertrauenswürdigen Stammzertifizierungsstelle konnte nicht aufgebaut werden.", "",
+            "Der Vorgang wurde erfolgreich abgeschlossen.");
+        var asked = new List<string>();
+        var here = PrintBrmReport.Describe(PrintBrmReport.Parse(inbox), (name, environment) =>
+        {
+            asked.Add($"{name} | {environment}");
+            return name != "Microsoft enhanced Point and Print compatibility driver";
+        })!;
+        Check("drivers that are here already: no error, counted as back",
+            here[0] == "[FEHLER] Drucker nur teilweise wiederhergestellt: alle 2 Drucker, 4 von 5 Treibern, 1 Anschluss. Nicht wiederhergestellt:"
+            && here.Contains("    Treiber \"Microsoft enhanced Point and Print compatibility driver, Windows NT x86\": Eine Zertifikatkette zu einer vertrauenswürdigen Stammzertifizierungsstelle konnte nicht aufgebaut werden. (0x800b010a)")
+            && !here.Any(z => z.StartsWith("    Treiber \"Universal Print Class Driver")), string.Join("\n", here));
+        Check("drivers that are here already: named once as harmless",
+            here.Contains("[INFO] 2 Treiber sind auf diesem PC schon vorhanden, meist gehören sie zu Windows selbst - dass PrintBrm sie aus der Sicherung "
+                          + "nicht noch einmal einspielen konnte (0x800b010a), schadet nicht: Universal Print Class Driver, Microsoft IPP Class Driver."),
+            string.Join("\n", here));
+        Check("drivers: asked with name and environment, printers not",
+            asked.SequenceEqual(new[] { "Universal Print Class Driver | Windows x64", "Microsoft IPP Class Driver | Windows x64",
+                                         "Microsoft enhanced Point and Print compatibility driver | Windows NT x86" }), string.Join(" / ", asked));
+        var allHere = PrintBrmReport.Describe(PrintBrmReport.Parse(inbox), (_, _) => true)!;
+        Check("all failed drivers are here: a success",
+            allHere[0] == "[ERFOLG] Drucker wiederhergestellt: alle 2 Drucker, alle 5 Treiber, 1 Anschluss." && !allHere.Any(z => z.StartsWith("[FEHLER]"))
+            && allHere.Any(z => z.StartsWith("[INFO] 3 Treiber sind auf diesem PC schon vorhanden")), string.Join("\n", allHere));
+        Check("without the check: as before",
+            PrintBrmReport.Describe(PrintBrmReport.Parse(inbox))![0].StartsWith("[FEHLER] Drucker nur teilweise wiederhergestellt: alle 2 Drucker, 2 von 5 Treibern"));
+        Check("driver: name and environment taken apart",
+            PrintBrmReport.DriverIdentity("Universal Print Class Driver, Windows x64, None") == ("Universal Print Class Driver", "Windows x64")
+            && PrintBrmReport.DriverIdentity("Treiber, mit Komma, Windows NT x86, 3") == ("Treiber, mit Komma", "Windows NT x86")
+            && PrintBrmReport.DriverIdentity("Buero") is null && PrintBrmReport.DriverIdentity("A, B, C") is null);
+        Check("driver on this PC: an invented one is not there",
+            !PrintBrmReport.DriverInstalled("DaSi Pruefung gibt es nicht", "Windows x64") && !PrintBrmReport.DriverInstalled("a\\b", "Windows x64"));
+
         // Without single objects (success, or an unusable file): no report -
         // the restore judges as before.
         Check("nothing failed / whole restore failed: no partial report",

@@ -1283,7 +1283,7 @@ public sealed class BackupService
 
         // Single objects that failed: PrintBrm still exits with 0. Report how
         // many came back and what is missing why - not "failed" for all.
-        var report = PrintBrmReport.Describe(PrintBrmReport.Parse(output));
+        var report = PrintBrmReport.Describe(PrintBrmReport.Parse(output), PrintBrmReport.DriverInstalled);
         if (report is not null)
         {
             foreach (var line in report) _log(line);
@@ -3465,9 +3465,27 @@ public sealed class BackupService
 
     // ------------------------------------------------------------ Helpers
 
+    /// <summary>
+    /// Ends every process of that name together with its child processes.
+    /// Each one on its own: one that refuses (access denied, seen with Edge)
+    /// used to end the loop, so the others ran on until the next round. And
+    /// the first Kill(true) ends the other browser processes as well - killing
+    /// them again made .NET search the whole process list for each of them
+    /// (over 3,000 exceptions for Edge with 17 processes).
+    /// </summary>
     private static void KillProcess(string processName)
     {
-        try { foreach (var p in System.Diagnostics.Process.GetProcessesByName(processName)) p.Kill(true); } catch { }
+        System.Diagnostics.Process[] processes;
+        try { processes = System.Diagnostics.Process.GetProcessesByName(processName); }
+        catch { return; }
+        foreach (var p in processes)
+        {
+            using (p)
+            {
+                try { if (!p.HasExited) p.Kill(true); }
+                catch { /* access denied or just gone - the next one */ }
+            }
+        }
     }
 
     private static string Quote(string s) => $"\"{s.TrimEnd('\\')}\"";

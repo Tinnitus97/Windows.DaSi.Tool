@@ -83,6 +83,14 @@ public static class WingetInstaller
     public static string Encode(string script) => Convert.ToBase64String(Encoding.Unicode.GetBytes(script));
 
     /// <summary>
+    /// The first line of every script: no progress display. With redirected
+    /// output PowerShell writes it to the error output as XML ("#&lt; CLIXML
+    /// &lt;Objs ...&gt;Module werden für erstmalige Verwendung vorbereitet") -
+    /// seen 2026-12-30 in the debug log, and it would end up in an error message.
+    /// </summary>
+    internal const string Quiet = "$ProgressPreference = 'SilentlyContinue'\n";
+
+    /// <summary>
     /// Downloads App Installer and its dependencies and installs them for the
     /// user the tool runs as. true if the installation worked.
     /// </summary>
@@ -170,6 +178,7 @@ public static class WingetInstaller
     /// <summary>Windows PowerShell 5.1 - Add-AppxPackage is reliably available there (unlike in pwsh 7).</summary>
     private static async Task<(int Code, string Output)> PowerShell(string script, CancellationToken ct)
     {
+        script = Quiet + script;
         var psi = new ProcessStartInfo("powershell.exe",
             "-NoProfile -NonInteractive -ExecutionPolicy Bypass -EncodedCommand " + Encode(script))
         {

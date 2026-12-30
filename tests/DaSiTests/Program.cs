@@ -1253,6 +1253,31 @@ internal static partial class Program
 
         Console.WriteLine("\n== winget: return values and output ==");
         {
+            Check("setup's value: read from winget's output, also in English",
+                WingetErrors.InstallerExitCode("a\nInstallation fehlgeschlagen mit Exitcode: 1603\nDas Protokoll ...") == 1603
+                && WingetErrors.InstallerExitCode("Installer failed with exit code: 2147942512") == 2147942512
+                && WingetErrors.InstallerExitCode("Erfolgreich installiert") is null && WingetErrors.InstallerExitCode(null) is null);
+            Check("setup's value: the frequent ones explained, the others not",
+                WingetErrors.InstallerExplanation(1603, De)!.Contains("(1603)") && WingetErrors.InstallerExplanation(1618, De)!.Contains("andere Installation")
+                && WingetErrors.InstallerExplanation(112, De) == WingetErrors.InstallerExplanation(2147942512, De)
+                && WingetErrors.InstallerExplanation(-2147024784, De) == WingetErrors.InstallerExplanation(112, De)
+                && WingetErrors.InstallerExplanation(17004, De) is null);
+            Check("winget's own values for refusing setups and a full disk explained",
+                WingetErrors.Explanation(WingetErrors.DiskFull, De) == WingetErrors.InstallerExplanation(112, De)
+                && WingetErrors.Explanation(WingetErrors.InstallCancelled, De)!.Contains("selbst abgebrochen")
+                && WingetErrors.RefusesAdministrator(WingetErrors.ProhibitsElevation) && !WingetErrors.RefusesAdministrator(1603));
+            var gb = 1024L * 1024 * 1024;
+            Check("little space on the Windows drive: named with the failure, otherwise not",
+                WingetService.LowSpaceNote("C:\\", 3 * gb).StartsWith(" Auf C:\\ sind nur noch ") && WingetService.LowSpaceNote("C:\\", 3 * gb).EndsWith(" frei.")
+                && WingetService.LowSpaceNote("C:\\", 50 * gb) == "" && WingetService.LowSpaceNote("C:\\", null) == ""
+                && WingetService.SystemDriveSpace() is { Free: > 0 } here && here.Drive.Length > 0,
+                WingetService.LowSpaceNote("C:\\", 3 * gb));
+            Check("description: the setup's value explains winget's 'setup failed'",
+                WingetService.DescribeResult(new ProcessResult(unchecked((int)0x8A150006), "Installation fehlgeschlagen mit Exitcode: 2147942512", null))
+                    == "ExitCode -1978335226 (0x8A150006): Auf dem Laufwerk ist nicht genug Speicherplatz frei. - Installation fehlgeschlagen mit Exitcode: 2147942512"
+                && WingetService.DescribeResult(new ProcessResult(unchecked((int)0x8A150006), "Installation fehlgeschlagen mit Exitcode: 17004", null))
+                    == "ExitCode -1978335226 (0x8A150006): Installation fehlgeschlagen mit Exitcode: 17004",
+                WingetService.DescribeResult(new ProcessResult(unchecked((int)0x8A150006), "Installation fehlgeschlagen mit Exitcode: 2147942512", null)));
             Check("0x8A150009 is -1978335223 (value from the log)", WingetErrors.IndexTooNew == -1978335223);
             Check("existing values unchanged", WingetErrors.AlreadyUpToDate == -1978335189
                 && WingetErrors.AlreadyInstalled == -1978335135 && WingetErrors.NotFound == -1978335212);

@@ -313,6 +313,37 @@ internal static partial class Program
         Check("description: code, hex and last message",
             WingetService.DescribeResult(new ProcessResult(1603, "zeile eins\nInstaller failed", null)).Contains("ExitCode 1603 (0x00000643)"));
 
+        // Seen 2026-12-30 on a fresh PC: setups that refuse administrator rights,
+        // and Visual Studio failing with a full disk - without the log saying so.
+        Console.WriteLine("\n== winget import: setups for the signed-in user, full disk ==");
+        log.Clear();
+        var cancelled = WingetErrors.InstallCancelled.ToString();
+        folder = Fakes.WingetScenario(root, Scenario(
+            ("install.Microsoft.VisualStudioCode.code", cancelled),
+            ("install.Microsoft.VisualStudioCode.output", "Sie haben die Installation abgebrochen.\nInstallation fehlgeschlagen mit Exitcode: 5"),
+            ("install.Microsoft.VisualStudioCode.machine.code", "0"),
+            ("install.Spotify.Spotify.code", WingetErrors.ProhibitsElevation.ToString()),
+            ("install.Spotify.Spotify.output", "Das Installationsprogramm kann nicht in einem Administratorkontext ausgeführt werden."),
+            ("install.Spotify.Spotify.machine.code", WingetErrors.NoApplicableInstaller.ToString()),
+            ("install.Microsoft.VisualStudio.Community.code", unchecked((int)0x8A150006).ToString()),
+            ("install.Microsoft.VisualStudio.Community.output", "Paketinstallation wird gestartet...\nInstallation fehlgeschlagen mit Exitcode: 2147942512"),
+            ("install.Ganz.Anders.code", "1")));
+        NewService().ImportAsync(new[] { "Microsoft.VisualStudioCode", "Spotify.Spotify", "Microsoft.VisualStudio.Community", "Ganz.Anders" }
+            .Select(i => new WingetPackage { PackageIdentifier = i }).ToList()).GetAwaiter().GetResult();
+        calls = Fakes.Calls(folder);
+        Check("refuses administrator: tried again with the setup for all users - VS Code then installs",
+            calls.Count(a => a.Contains("Microsoft.VisualStudioCode")) == 2 && calls.Any(a => a.Contains("Microsoft.VisualStudioCode") && a.EndsWith("--scope machine"))
+            && log.Has("neuer Versuch mit dem Setup für alle Benutzer") && log.Has("1 installiert, 0 übersprungen (bereits vorhanden), 3 fehlgeschlagen"),
+            string.Join(" | ", calls) + " / " + log.Text);
+        Check("refuses administrator without a setup for all users: the first answer with what to do",
+            log.Has("Ein Setup für alle Benutzer gibt es für dieses Programm nicht.") && log.Has("(0x8A150056): Das Setup dieses Programms läuft nicht mit Administratorrechten")
+            && log.Has("ohne Administratorrechte installieren"), log.Text);
+        Check("setup's own value: a full disk is named as such",
+            log.Has("(0x8A150006): Auf dem Laufwerk ist nicht genug Speicherplatz frei. - Paketinstallation wird gestartet..."), log.Text);
+        Check("other failures are not tried a second time",
+            calls.Count(a => a.Contains("Ganz.Anders")) == 1 && calls.Count(a => a.Contains("Spotify.Spotify")) == 2
+            && calls.Count(a => a.Contains("Microsoft.VisualStudio.Community")) == 1, string.Join(" | ", calls));
+
         // ReadExportedPackages: every state.
         var reader = Path.Combine(root, "winget-lesen");
         Directory.CreateDirectory(reader);

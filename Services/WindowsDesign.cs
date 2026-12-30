@@ -112,7 +112,7 @@ public static class WindowsDesign
             catch (Exception ex) { return (false, ex.Message); }
         }
 
-        var script = string.Join("\n",
+        var script = WingetInstaller.Quiet + string.Join("\n",
             "$ErrorActionPreference = 'Stop'",
             $"$design = {PsLiteral(file)}",
             $"$user = {PsLiteral(user)}",

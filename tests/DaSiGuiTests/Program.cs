@@ -328,6 +328,9 @@ internal static class Program
             Check("debug: the start button and the dialog with its question and answer",
                 text.Contains("Dialog     Hinweis: Bitte wähle mindestens eine Aktion aus.") && text.Contains("Dialog     Hinweis: OK"),
                 Excerpt(text, "Dialog"));
+            var dialogSizes = text.Split(Environment.NewLine).Where(z => z.Contains("Fenster    \"Hinweis\"")).Select(z => System.Text.RegularExpressions.Regex.Match(z, @"\d+ x \d+").Value).ToList();
+            Check("debug: a window opens with its own size, not with the one Windows gives a new window",
+                dialogSizes.Count == 2 && dialogSizes[0].Length > 0 && dialogSizes[0] == dialogSizes[1], string.Join(" | ", dialogSizes));
             Check("debug: windows open and close - the dialog over the main window",
                 text.Contains("Fenster    \"Windows DaSi Tool") && text.Contains("geöffnet") && text.Contains("geschlossen")
                 && text.Contains("\"Hinweis\" geöffnet") && text.Contains("über \"Windows DaSi Tool"), Excerpt(text, "Fenster"));

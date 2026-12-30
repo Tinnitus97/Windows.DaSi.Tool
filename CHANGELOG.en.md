@@ -34,6 +34,25 @@ concerns the build goes under `### Internal` and is not shown.
   version starts with the switch again. Keys and passwords in addresses and
   commands are replaced by stars. Without the switch nothing changes.
 
+### Fixed
+
+- **Printers: no more "[ERROR]" for drivers Windows brings along anyway.** If
+  the backup comes from another Windows build, PrintBrm refuses the drivers of
+  Windows itself ("Microsoft IPP Class Driver", "Universal Print Class Driver"
+  …) with 0x800b010a. They are on the new PC already, though, and the printers
+  work. Such drivers now count as present and only appear as a note in the log.
+- **Programs whose setup only installs for the signed-in user** get a second
+  try with the setup for all users. That brings Visual Studio Code back ("You
+  cancelled the installation", although nobody had).
+- **Clearer winget errors.** If a setup refuses administrator rights
+  (Spotify), the log says how to install it afterwards. If the setup itself
+  reports an error, its value is explained, e.g. "not enough free space" for
+  Visual Studio instead of just a long number. And if the Windows drive is
+  almost full, the free space is shown right with it.
+- **Ending browsers and other programs without a flood of errors.** Each
+  process is ended on its own. If one refused access (seen with Edge), the
+  others used to stay open until the next round.
+
 ### Internal
 
 - Graphics DLLs are loaded without Windows error windows, as .NET itself

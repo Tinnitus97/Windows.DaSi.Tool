@@ -16,6 +16,7 @@ using System.Linq;
 //   show.<Id>.code          (1 = unknown)
 //   install.<Id>.code / install.<Id>.output                  (0)
 //   install.*.code          for every other Id
+//   install.<Id>.machine.code / .machine.output   with "--scope machine"  (as without)
 var folder = Environment.GetEnvironmentVariable("DASI_WINGET_FAKE");
 if (string.IsNullOrEmpty(folder)) { Console.Error.WriteLine("DASI_WINGET_FAKE is missing"); return 99; }
 
@@ -59,8 +60,15 @@ switch (command)
 
     case "install":
         var id = ValueAfter("--id") ?? "";
-        Console.WriteLine(Value("install." + id + ".output", Value("install.*.output", "")));
-        return Code("install." + id + ".code", Code("install.*.code", 0));
+        var plain = Code("install." + id + ".code", Code("install.*.code", 0));
+        var plainOutput = Value("install." + id + ".output", Value("install.*.output", ""));
+        if (ValueAfter("--scope") == "machine")
+        {
+            Console.WriteLine(Value("install." + id + ".machine.output", plainOutput));
+            return Code("install." + id + ".machine.code", plain);
+        }
+        Console.WriteLine(plainOutput);
+        return plain;
 }
 Console.Error.WriteLine("Unknown call: " + string.Join(" ", args));
 return 98;

@@ -130,6 +130,9 @@ public static class DesktopFiles
     /// <summary>What lies directly on the desktop (files and folders) - without desktop.ini.</summary>
     public static List<string> Entries(string folder)
     {
+        // Asked often for folders that are not there (Default without
+        // shortcuts) - without the exception that would cost each time.
+        if (!Directory.Exists(folder)) return new List<string>();
         try
         {
             return Directory.EnumerateFileSystemEntries(folder)
