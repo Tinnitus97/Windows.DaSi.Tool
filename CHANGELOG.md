@@ -44,12 +44,14 @@ Prüfungen fehl. Was nur den Bau betrifft, gehört unter `### Intern`.
   Driver“ …) mit 0x800b010a ab. Sie sind auf dem neuen PC aber schon da, die
   Drucker funktionieren. Solche Treiber zählen jetzt als vorhanden und stehen
   nur noch als Hinweis im Protokoll.
-- **Programme, deren Setup nur für den angemeldeten Benutzer installiert,**
-  bekommen einen zweiten Versuch mit dem Setup für alle Benutzer. So kommt
-  Visual Studio Code wieder mit („Sie haben die Installation abgebrochen“,
-  obwohl niemand abgebrochen hatte).
-- **Klarere Winget-Fehler.** Lehnt ein Setup Administratorrechte ab (Spotify),
-  steht im Protokoll, wie es sich danach installieren lässt. Meldet das Setup
+- **Programme, deren Setup nicht mit Administratorrechten läuft, kommen
+  mit.** Zuerst versucht winget das Setup für alle Benutzer. So kommt Visual
+  Studio Code wieder mit („Sie haben die Installation abgebrochen“, obwohl
+  niemand abgebrochen hatte). Gibt es keins, wie bei Spotify, installiert das
+  Tool das Programm ohne Administratorrechte für den angemeldeten Benutzer,
+  über eine kurze Aufgabe in der Aufgabenplanung.
+- **Klarere Winget-Fehler.** Lässt sich ein Programm auf keinem dieser Wege
+  installieren, steht im Protokoll, wie es danach von Hand geht. Meldet das Setup
   selbst einen Fehler, wird dessen Wert erklärt, etwa „nicht genug
   Speicherplatz“ bei Visual Studio statt nur einer langen Zahl. Und ist das
   Windows-Laufwerk fast voll, steht der freie Platz gleich dabei.

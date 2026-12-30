@@ -1278,6 +1278,30 @@ internal static partial class Program
                 && WingetService.DescribeResult(new ProcessResult(unchecked((int)0x8A150006), "Installation fehlgeschlagen mit Exitcode: 17004", null))
                     == "ExitCode -1978335226 (0x8A150006): Installation fehlgeschlagen mit Exitcode: 17004",
                 WingetService.DescribeResult(new ProcessResult(unchecked((int)0x8A150006), "Installation fehlgeschlagen mit Exitcode: 2147942512", null)));
+            // As the signed-in user without administrator rights: the parts without Windows.
+            Check("as the user: cmd runs the program with its output into the file",
+                UserTask.CommandLine(@"C:\Users\A\AppData\Local\Microsoft\WindowsApps\winget.exe", "install --id X", @"C:\Users\A\AppData\Local\Temp\DaSi-1.txt")
+                == "/d /s /c \"\"C:\\Users\\A\\AppData\\Local\\Microsoft\\WindowsApps\\winget.exe\" install --id X > \"C:\\Users\\A\\AppData\\Local\\Temp\\DaSi-1.txt\" 2>&1\"");
+            var userScript = UserTask.Script("DaSi-Benutzer-1", @"PC\O'Neil", "/d /s /c \"x\"", 1800);
+            Check("as the user: the task in their session, without administrator rights, also on battery, removed afterwards",
+                userScript.StartsWith("$ProgressPreference = 'SilentlyContinue'\n") && userScript.Contains("-UserId 'PC\\O''Neil' -LogonType Interactive -RunLevel Limited")
+                && userScript.Contains("-Argument '/d /s /c \"x\"'") && userScript.Contains("-AllowStartIfOnBatteries -DontStopIfGoingOnBatteries")
+                && userScript.Contains("(New-TimeSpan -Seconds 1800)") && userScript.Contains("AddSeconds(1800)") && userScript.Contains("Unregister-ScheduledTask -TaskName $taskName")
+                && !userScript.Contains('\r'), userScript);
+            var psOk = new ProcessResult(0, "DASI-RESULT:2316632150\r\n", null);
+            Check("as the user: the task's exit code (unsigned) with the program's output",
+                UserTask.Result(psOk, "Ausgabe") is { Started: true, ExitCode: var signed, Output: "Ausgabe" } && signed == WingetErrors.ProhibitsElevation
+                && UserTask.Result(new ProcessResult(0, "DASI-RESULT:0", null), null) is { Started: true, ExitCode: 0, Output: "" });
+            Check("as the user: time limit, not started, Windows' error, PowerShell missing",
+                UserTask.Result(new ProcessResult(0, "DASI-TIMEOUT", null), "halb") is { Started: false, Output: "halb" } timeout && timeout.StartError!.Contains("Zeitlimit")
+                && UserTask.Result(new ProcessResult(0, "DASI-NOTSTARTED", null), null).StartError!.Contains("nicht angelaufen")
+                && UserTask.Result(new ProcessResult(1, "\r\nRegister-ScheduledTask : Zuordnungen von Kontennamen ...\r\n+ ...", null), null).StartError
+                   == "Register-ScheduledTask : Zuordnungen von Kontennamen ..."
+                && UserTask.Result(new ProcessResult(1, "", null), null).StartError == "PowerShell endete mit 1."
+                && UserTask.Result(new ProcessResult(-1, "", "nicht gefunden"), null).StartError == "nicht gefunden");
+            var noAlias = Path.Combine(Path.GetTempPath(), "dasi-ohne-alias-" + Guid.NewGuid().ToString("N"));
+            Check("as the user: winget from their PATH without an alias of their own",
+                UserTask.Winget(new InteractiveUser("PC\\A", noAlias)) == "winget.exe" && UserTask.Winget(new InteractiveUser("PC\\A", null)) == "winget.exe");
             Check("0x8A150009 is -1978335223 (value from the log)", WingetErrors.IndexTooNew == -1978335223);
             Check("existing values unchanged", WingetErrors.AlreadyUpToDate == -1978335189
                 && WingetErrors.AlreadyInstalled == -1978335135 && WingetErrors.NotFound == -1978335212);

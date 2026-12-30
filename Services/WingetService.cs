@@ -61,6 +61,18 @@ public sealed class WingetService
     /// </summary>
     internal TimeSpan StartRetryDelay { get; set; } = TimeSpan.FromSeconds(10);
 
+    /// <summary>For the tests: who is signed in at the screen - instead of the real session.</summary>
+    internal Func<InteractiveUser?>? FakeSignedInUser { get; set; }
+
+    /// <summary>
+    /// For the tests: runs instead of the scheduled task as the signed-in user
+    /// (user, program, arguments).
+    /// </summary>
+    internal Func<InteractiveUser, string, string, Task<ProcessResult>>? FakeRunAsUser { get; set; }
+
+    /// <summary>How long a setup as the signed-in user may take.</summary>
+    private static readonly TimeSpan AsUserLimit = TimeSpan.FromMinutes(30);
+
     // ---------------------------------------------------------------- Launcher
 
     private IEnumerable<string> GetCandidatePaths()
@@ -777,14 +789,17 @@ public sealed class WingetService
         return r;
     }
 
-    private Task<ProcessResult> InstallOnce(string id, string more = "") => InvokeWinget(
-        $"install --exact --id {Quote(id)} --source winget --silent --accept-package-agreements --accept-source-agreements --disable-interactivity{more}");
+    private Task<ProcessResult> InstallOnce(string id, string more = "") => InvokeWinget(InstallArguments(id, more));
+
+    private static string InstallArguments(string id, string more = "")
+        => $"install --exact --id {Quote(id)} --source winget --silent --accept-package-agreements --accept-source-agreements --disable-interactivity{more}";
 
     /// <summary>
     /// The setup only installs for the signed-in user and refuses to run as
     /// administrator (VS Code: "Sie haben die Installation abgebrochen",
     /// 0x8A15010C). Then once more with the setup for all users, if the package
-    /// has one - if not (0x8A150010), the first answer stands, it explains more.
+    /// has one - if not (0x8A150010), as the signed-in user without
+    /// administrator rights.
     /// </summary>
     private async Task<ProcessResult> ForAllUsersIfRefused(string id, ProcessResult r)
     {
@@ -792,12 +807,41 @@ public sealed class WingetService
         _log(Loc.Tr("    Das Setup für den angemeldeten Benutzer läuft nicht mit Administratorrechten - neuer Versuch mit dem Setup für alle Benutzer ...",
                     "    The setup for the signed-in user does not run with administrator rights - trying again with the setup for all users ..."));
         var all = await InstallOnce(id, " --scope machine");
-        if (all.Started && all.ExitCode == WingetErrors.NoApplicableInstaller)
+        if (!all.Started || all.ExitCode != WingetErrors.NoApplicableInstaller) return all;
+        _log(Loc.Tr("    Ein Setup für alle Benutzer gibt es für dieses Programm nicht.", "    There is no setup for all users for this program."));
+        return await AsSignedInUser(id, r);
+    }
+
+    /// <summary>
+    /// Installs the package as the signed-in user, without administrator
+    /// rights - through a scheduled task in their session (Spotify,
+    /// 0x8A150056). The program is then theirs, which is where such a program
+    /// belongs anyway. If that does not run at all, the first answer stands:
+    /// it says what to do.
+    /// </summary>
+    private async Task<ProcessResult> AsSignedInUser(string id, ProcessResult r)
+    {
+        if (_cancel.IsCancelled) return r;
+        var user = FakeSignedInUser is not null ? FakeSignedInUser() : DesktopScreenshot.GetInteractiveUser();
+        if (user is null)
         {
-            _log(Loc.Tr("    Ein Setup für alle Benutzer gibt es für dieses Programm nicht.", "    There is no setup for all users for this program."));
+            _log(Loc.Tr("    Ohne Administratorrechte ginge es nur als angemeldeter Benutzer - welcher Benutzer angemeldet ist, ließ sich nicht feststellen.",
+                        "    Without administrator rights it would only work as the signed-in user - who is signed in could not be determined."));
             return r;
         }
-        return all;
+        _log(Loc.Tr($"    Neuer Versuch ohne Administratorrechte, als angemeldeter Benutzer {user.Name} ...",
+                    $"    Trying again without administrator rights, as the signed-in user {user.Name} ..."));
+        var exe = UserTask.Winget(user);
+        var args = InstallArguments(id);
+        var u = FakeRunAsUser is not null ? await FakeRunAsUser(user, exe, args) : await UserTask.RunAsync(_runner, user, exe, args, AsUserLimit);
+        if (!u.Started)
+        {
+            _log(Loc.Tr($"    Ohne Administratorrechte ging es nicht: {u.StartError}", $"    Without administrator rights it did not work: {u.StartError}"));
+            return r;
+        }
+        if (u.ExitCode == WingetErrors.Ok)
+            _log(Loc.Tr($"    Für {user.Name} installiert, ohne Administratorrechte.", $"    Installed for {user.Name}, without administrator rights."));
+        return u;
     }
 
     /// <summary>

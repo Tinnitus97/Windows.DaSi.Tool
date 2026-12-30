@@ -442,6 +442,18 @@ Beim **Wiederherstellen** wird gezielt ausgewählt, was installiert werden soll:
 <img src="docs/images/winget-selection.png" alt="Auswahldialog für die Winget-Wiederherstellung" width="460">
 </div>
 
+Manche Setups laufen nicht mit Administratorrechten, das Tool aber immer. Dann geht
+es so weiter:
+
+1. **Setup für alle Benutzer:** Hat das Paket eins, versucht winget es damit noch
+   einmal (`--scope machine`). So kommt etwa Visual Studio Code mit.
+2. **Als angemeldeter Benutzer:** Gibt es keins (Spotify), installiert das Tool das
+   Programm ohne Administratorrechte für den Benutzer, der am Bildschirm angemeldet
+   ist. Das geschieht über eine kurze Aufgabe in der Aufgabenplanung, die danach
+   gleich wieder entfernt wird.
+3. Geht auch das nicht, steht im Protokoll, wie sich das Programm danach von Hand
+   installieren lässt.
+
 ### Ein eigener Ordner je Sicherung
 
 Als Ziel genügt das Laufwerk: Wer `G:\` wählt, sieht im Feld sofort einen eigenen

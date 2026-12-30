@@ -41,11 +41,14 @@ concerns the build goes under `### Internal` and is not shown.
   Windows itself ("Microsoft IPP Class Driver", "Universal Print Class Driver"
   …) with 0x800b010a. They are on the new PC already, though, and the printers
   work. Such drivers now count as present and only appear as a note in the log.
-- **Programs whose setup only installs for the signed-in user** get a second
-  try with the setup for all users. That brings Visual Studio Code back ("You
-  cancelled the installation", although nobody had).
-- **Clearer winget errors.** If a setup refuses administrator rights
-  (Spotify), the log says how to install it afterwards. If the setup itself
+- **Programs whose setup does not run with administrator rights come
+  along.** First winget tries the setup for all users. That brings Visual
+  Studio Code back ("You cancelled the installation", although nobody had).
+  If there is none, as with Spotify, the tool installs the program without
+  administrator rights for the signed-in user, through a short task in Task
+  Scheduler.
+- **Clearer winget errors.** If a program cannot be installed in any of these
+  ways, the log says how to do it by hand afterwards. If the setup itself
   reports an error, its value is explained, e.g. "not enough free space" for
   Visual Studio instead of just a long number. And if the Windows drive is
   almost full, the free space is shown right with it.
