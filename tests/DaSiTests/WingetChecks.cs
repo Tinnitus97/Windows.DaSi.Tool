@@ -34,7 +34,12 @@ internal static partial class Program
         var runner = new ProcessRunner(c);
         var log = new CapturedLog();
         WingetService NewService(Func<System.Threading.Tasks.Task<bool>>? installer = null)
-            => new(runner, c, log.Write) { FixedCandidates = new[] { fake }, FakeGitHubInstall = installer ?? (() => System.Threading.Tasks.Task.FromResult(false)) };
+            => new(runner, c, log.Write)
+            {
+                FixedCandidates = new[] { fake }, FakeGitHubInstall = installer ?? (() => System.Threading.Tasks.Task.FromResult(false)),
+                // Never the real session: that would install for real as the signed-in user.
+                FakeSignedInUser = () => null,
+            };
 
         // ---- Readiness ----
         var folder = Fakes.WingetScenario(root, Scenario());
@@ -313,6 +318,85 @@ internal static partial class Program
         Check("description: code, hex and last message",
             WingetService.DescribeResult(new ProcessResult(1603, "zeile eins\nInstaller failed", null)).Contains("ExitCode 1603 (0x00000643)"));
 
+        // Seen 2026-12-30 on a fresh PC: setups that refuse administrator rights,
+        // and Visual Studio failing with a full disk - without the log saying so.
+        Console.WriteLine("\n== winget import: setups for the signed-in user, full disk ==");
+        log.Clear();
+        var cancelled = WingetErrors.InstallCancelled.ToString();
+        folder = Fakes.WingetScenario(root, Scenario(
+            ("install.Microsoft.VisualStudioCode.code", cancelled),
+            ("install.Microsoft.VisualStudioCode.output", "Sie haben die Installation abgebrochen.\nInstallation fehlgeschlagen mit Exitcode: 5"),
+            ("install.Microsoft.VisualStudioCode.machine.code", "0"),
+            ("install.Spotify.Spotify.code", WingetErrors.ProhibitsElevation.ToString()),
+            ("install.Spotify.Spotify.output", "Das Installationsprogramm kann nicht in einem Administratorkontext ausgeführt werden."),
+            ("install.Spotify.Spotify.machine.code", WingetErrors.NoApplicableInstaller.ToString()),
+            ("install.Microsoft.VisualStudio.Community.code", unchecked((int)0x8A150006).ToString()),
+            ("install.Microsoft.VisualStudio.Community.output", "Paketinstallation wird gestartet...\nInstallation fehlgeschlagen mit Exitcode: 2147942512"),
+            ("install.Ganz.Anders.code", "1")));
+        NewService().ImportAsync(new[] { "Microsoft.VisualStudioCode", "Spotify.Spotify", "Microsoft.VisualStudio.Community", "Ganz.Anders" }
+            .Select(i => new WingetPackage { PackageIdentifier = i }).ToList()).GetAwaiter().GetResult();
+        calls = Fakes.Calls(folder);
+        Check("refuses administrator: tried again with the setup for all users - VS Code then installs",
+            calls.Count(a => a.Contains("Microsoft.VisualStudioCode")) == 2 && calls.Any(a => a.Contains("Microsoft.VisualStudioCode") && a.EndsWith("--scope machine"))
+            && log.Has("neuer Versuch mit dem Setup für alle Benutzer") && log.Has("1 installiert, 0 übersprungen (bereits vorhanden), 3 fehlgeschlagen"),
+            string.Join(" | ", calls) + " / " + log.Text);
+        Check("refuses administrator, no setup for all users, nobody signed in: the first answer with what to do",
+            log.Has("Ein Setup für alle Benutzer gibt es für dieses Programm nicht.") && log.Has("welcher Benutzer angemeldet ist, ließ sich nicht feststellen")
+            && log.Has("(0x8A150056): Das Setup dieses Programms läuft nicht mit Administratorrechten") && log.Has("ohne Administratorrechte installieren"), log.Text);
+        Check("setup's own value: a full disk is named as such",
+            log.Has("(0x8A150006): Auf dem Laufwerk ist nicht genug Speicherplatz frei. - Paketinstallation wird gestartet..."), log.Text);
+        Check("other failures are not tried a second time",
+            calls.Count(a => a.Contains("Ganz.Anders")) == 1 && calls.Count(a => a.Contains("Spotify.Spotify")) == 2
+            && calls.Count(a => a.Contains("Microsoft.VisualStudio.Community")) == 1, string.Join(" | ", calls));
+
+        // With someone signed in: Spotify as that user, without administrator rights.
+        var profile = Path.Combine(root, "profil-anwender");
+        Directory.CreateDirectory(profile);
+        var signedIn = new InteractiveUser(@"PC\Anwender", profile);
+        var asUser = new List<string>();
+        WingetService AsUser(ProcessResult answer)
+        {
+            var w = NewService();
+            w.FakeSignedInUser = () => signedIn;
+            w.FakeRunAsUser = (user, exe, args) => { asUser.Add($"{user.Name} | {exe} | {args}"); return System.Threading.Tasks.Task.FromResult(answer); };
+            return w;
+        }
+        log.Clear();
+        folder = Fakes.WingetScenario(root, Scenario(
+            ("install.Spotify.Spotify.code", WingetErrors.ProhibitsElevation.ToString()),
+            ("install.Spotify.Spotify.machine.code", WingetErrors.NoApplicableInstaller.ToString())));
+        AsUser(new ProcessResult(0, "Erfolgreich installiert", null))
+            .ImportAsync(new[] { new WingetPackage { PackageIdentifier = "Spotify.Spotify" } }).GetAwaiter().GetResult();
+        Check("refuses administrator, someone signed in: installed as that user without administrator rights",
+            asUser.SequenceEqual(new[] { @"PC\Anwender | winget.exe | install --exact --id Spotify.Spotify --source winget --silent --accept-package-agreements --accept-source-agreements --disable-interactivity" })
+            && log.Has(@"Neuer Versuch ohne Administratorrechte, als angemeldeter Benutzer PC\Anwender") && log.Has(@"Für PC\Anwender installiert, ohne Administratorrechte.")
+            && log.Has("[ERFOLG] Winget-Import abgeschlossen: 1 installiert, 0 übersprungen (bereits vorhanden), 0 fehlgeschlagen")
+            && Fakes.Calls(folder).Count(a => a.Contains("Spotify.Spotify")) == 2,
+            string.Join(" / ", asUser) + " / " + log.Text);
+
+        // The user's own winget alias, if there is one.
+        var alias = Path.Combine(profile, "AppData", "Local", "Microsoft", "WindowsApps", "winget.exe");
+        Directory.CreateDirectory(Path.GetDirectoryName(alias)!);
+        File.WriteAllText(alias, "");
+        asUser.Clear();
+        log.Clear();
+        AsUser(new ProcessResult(-1, "", "Die Aufgabe ist nicht angelaufen"))
+            .ImportAsync(new[] { new WingetPackage { PackageIdentifier = "Spotify.Spotify" } }).GetAwaiter().GetResult();
+        Check("as the signed-in user: with their own winget alias",
+            asUser.Count == 1 && asUser[0].StartsWith(@"PC\Anwender | " + alias + " | install --exact --id Spotify.Spotify"), string.Join(" / ", asUser));
+        Check("as the signed-in user, but it does not run: the reason, then the first answer",
+            log.Has("Ohne Administratorrechte ging es nicht: Die Aufgabe ist nicht angelaufen") && log.Has("(0x8A150056): Das Setup dieses Programms")
+            && log.Has("0 installiert, 0 übersprungen (bereits vorhanden), 1 fehlgeschlagen"), log.Text);
+
+        log.Clear();
+        AsUser(new ProcessResult(WingetErrors.AlreadyInstalled, "Bereits installiert", null))
+            .ImportAsync(new[] { new WingetPackage { PackageIdentifier = "Spotify.Spotify" } }).GetAwaiter().GetResult();
+        Check("as the signed-in user: its own answer counts (already there -> skipped)",
+            log.Has("0 installiert, 1 übersprungen (bereits vorhanden), 0 fehlgeschlagen") && !log.Has("installiert, ohne Administratorrechte"), log.Text);
+
+        // For real: a scheduled task in the session of whoever is signed in.
+        UserTaskForReal(root, runner);
+
         // ReadExportedPackages: every state.
         var reader = Path.Combine(root, "winget-lesen");
         Directory.CreateDirectory(reader);
@@ -327,5 +411,47 @@ internal static partial class Program
 
         Environment.SetEnvironmentVariable("DASI_WINGET_FAKE", null);
         _ = JsonSerializer.Serialize(new WingetExport(), DaSiJson.Default.WingetExport);   // A model without content can be serialized
+    }
+
+    /// <summary>
+    /// The scheduled task as the signed-in user, for real (Windows only, with
+    /// administrator rights). Only harmless programs: whoami.
+    /// </summary>
+    private static void UserTaskForReal(string root, ProcessRunner runner)
+    {
+        Console.WriteLine("\n== Running as the signed-in user without administrator rights (scheduled task) ==");
+        var noTemp = UserTask.RunAsync(runner, new InteractiveUser(@"PC\Anwender", Path.Combine(root, "profil-fehlt")), "whoami.exe", "", TimeSpan.FromSeconds(30))
+            .GetAwaiter().GetResult();
+        Check("user without a TEMP folder: not started, with a reason", !noTemp.Started && noTemp.StartError!.Contains("TEMP-Ordner"), noTemp.StartError);
+
+        var nobodyProfile = Path.Combine(root, "profil-niemand");
+        Directory.CreateDirectory(Path.Combine(nobodyProfile, "AppData", "Local", "Temp"));
+        var nobody = UserTask.RunAsync(runner, new InteractiveUser(@"NIEMAND\gibt-es-nicht", nobodyProfile), "whoami.exe", "", TimeSpan.FromSeconds(30))
+            .GetAwaiter().GetResult();
+        Check("unknown user: not started, with Windows' reason, nothing left behind",
+            !nobody.Started && !string.IsNullOrWhiteSpace(nobody.StartError) && !nobody.StartError!.Contains("DASI-")
+            && Directory.GetFiles(Path.Combine(nobodyProfile, "AppData", "Local", "Temp")).Length == 0, nobody.StartError);
+
+        var me = DesktopScreenshot.GetInteractiveUser();
+        if (me?.ProfilePath is null || !ExplorerRestart.TaskbarPresent())
+        {
+            Console.WriteLine("         (nobody signed in at the screen of this runner - skipped)");
+            return;
+        }
+        var temp = Path.Combine(me.ProfilePath, "AppData", "Local", "Temp");
+        var before = Directory.Exists(temp) ? Directory.GetFiles(temp, "DaSi-*.txt").ToHashSet() : new HashSet<string>();
+        var who = UserTask.RunAsync(runner, me, "whoami.exe", "/user /fo csv /nh", TimeSpan.FromSeconds(60)).GetAwaiter().GetResult();
+        Console.WriteLine($"         {me.Name}: {who.ExitCode} {who.StartError} {who.Output.Trim()}");
+        var name = me.Name.Contains('\\') ? me.Name[(me.Name.IndexOf('\\') + 1)..] : me.Name;
+        Check("signed-in user: runs in their session, with exit code and output",
+            who.Started && who.ExitCode == 0 && who.Output.Contains(name, StringComparison.OrdinalIgnoreCase)
+            && (me.Sid is null || who.Output.Contains(me.Sid)), $"{who.ExitCode} {who.StartError} {who.Output}");
+        var bad = UserTask.RunAsync(runner, me, "whoami.exe", "/dasi-gibt-es-nicht", TimeSpan.FromSeconds(60)).GetAwaiter().GetResult();
+        Check("signed-in user: the program's exit code comes through", bad.Started && bad.ExitCode != 0 && bad.Output.Trim().Length > 0,
+            $"{bad.ExitCode} {bad.StartError} {bad.Output}");
+        var query = runner.RunAsync("schtasks.exe", "/Query /FO CSV /NH").GetAwaiter().GetResult();
+        var after = Directory.Exists(temp) ? Directory.GetFiles(temp, "DaSi-*.txt").Where(f => !before.Contains(f)).ToList() : new List<string>();
+        Check("signed-in user: no task and no output file left behind",
+            !query.Output.Contains("DaSi-Benutzer-") && after.Count == 0, string.Join(", ", after));
     }
 }

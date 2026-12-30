@@ -94,6 +94,33 @@ public static class WindowsDesign
     }
 
     /// <summary>
+    /// The script for <see cref="Apply"/> with a user: a short scheduled task in
+    /// that user's session opens the theme file. Without settings of its own a
+    /// task only starts on mains power ("Nur starten, falls Computer im
+    /// Netzbetrieb ausgeführt wird") - on a laptop on battery the design would
+    /// stay as it is. So, as in <see cref="UserTask"/>: start on battery too,
+    /// and do not stop when the plug is pulled.
+    /// </summary>
+    internal static string ApplyScript(string file, string user)
+        => WingetInstaller.Quiet + string.Join("\n",
+            "$ErrorActionPreference = 'Stop'",
+            $"$design = {PsLiteral(file)}",
+            $"$user = {PsLiteral(user)}",
+            "$taskName = 'DaSi-Design-' + [guid]::NewGuid().ToString('N')",
+            "$action = New-ScheduledTaskAction -Execute (Join-Path $env:SystemRoot 'explorer.exe') -Argument ('\"' + $design + '\"')",
+            "$principal = New-ScheduledTaskPrincipal -UserId $user -LogonType Interactive -RunLevel Limited",
+            "$settings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries",
+            "Register-ScheduledTask -TaskName $taskName -Action $action -Principal $principal -Settings $settings -Force | Out-Null",
+            "try {",
+            "  Start-ScheduledTask -TaskName $taskName",
+            "  $deadline = (Get-Date).AddSeconds(20)",
+            "  do { Start-Sleep -Milliseconds 500 } while ((Get-ScheduledTask -TaskName $taskName).State -eq 'Running' -and (Get-Date) -lt $deadline)",
+            "  Write-Output 'DASI-STARTED'",
+            "} finally {",
+            "  Unregister-ScheduledTask -TaskName $taskName -Confirm:$false -ErrorAction SilentlyContinue",
+            "}");
+
+    /// <summary>
     /// Applies the theme file. With a known user ("DOMAIN\name") through a
     /// scheduled task in that user's session, otherwise directly.
     /// </summary>
@@ -104,28 +131,15 @@ public static class WindowsDesign
         {
             try
             {
-                using var p = Process.Start(new ProcessStartInfo("explorer.exe", Quote(file)) { UseShellExecute = false });
+                var start = new ProcessStartInfo("explorer.exe", Quote(file)) { UseShellExecute = false };
+                using var p = Process.Start(start);
+                DebugLog.Started(start, p);
                 return (true, null);
             }
             catch (Exception ex) { return (false, ex.Message); }
         }
 
-        var script = string.Join("\n",
-            "$ErrorActionPreference = 'Stop'",
-            $"$design = {PsLiteral(file)}",
-            $"$user = {PsLiteral(user)}",
-            "$taskName = 'DaSi-Design-' + [guid]::NewGuid().ToString('N')",
-            "$action = New-ScheduledTaskAction -Execute (Join-Path $env:SystemRoot 'explorer.exe') -Argument ('\"' + $design + '\"')",
-            "$principal = New-ScheduledTaskPrincipal -UserId $user -LogonType Interactive -RunLevel Limited",
-            "Register-ScheduledTask -TaskName $taskName -Action $action -Principal $principal -Force | Out-Null",
-            "try {",
-            "  Start-ScheduledTask -TaskName $taskName",
-            "  $deadline = (Get-Date).AddSeconds(20)",
-            "  do { Start-Sleep -Milliseconds 500 } while ((Get-ScheduledTask -TaskName $taskName).State -eq 'Running' -and (Get-Date) -lt $deadline)",
-            "  Write-Output 'DASI-STARTED'",
-            "} finally {",
-            "  Unregister-ScheduledTask -TaskName $taskName -Confirm:$false -ErrorAction SilentlyContinue",
-            "}");
+        var script = ApplyScript(file, user);
         var psi = new ProcessStartInfo("powershell.exe",
             "-NoProfile -NonInteractive -ExecutionPolicy Bypass -EncodedCommand " + WingetInstaller.Encode(script))
         {
@@ -137,6 +151,7 @@ public static class WindowsDesign
         try
         {
             using var p = Process.Start(psi) ?? throw new InvalidOperationException(Loc.Tr("powershell.exe ließ sich nicht starten.", "powershell.exe could not be started."));
+            var clock = DebugLog.Started(psi, p, "-EncodedCommand (Skript:)" + Environment.NewLine + script);
             var output = p.StandardOutput.ReadToEndAsync(ct);
             var err = p.StandardError.ReadToEndAsync(ct);
             using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
@@ -145,9 +160,11 @@ public static class WindowsDesign
             catch (OperationCanceledException)
             {
                 try { p.Kill(true); } catch { /* gone */ }
+                DebugLog.Finished(psi, p, clock, null, "Zeitlimit überschritten - beendet");
                 return (false, Loc.Tr("Zeitlimit überschritten", "time limit exceeded"));
             }
             var text = (await output) + (await err);
+            DebugLog.Finished(psi, p, clock, DebugLog.Lines(text));
             return text.Contains("DASI-STARTED", StringComparison.Ordinal)
                 ? (true, null)
                 : (false, FirstLine(text) ?? Loc.Tr($"PowerShell endete mit {p.ExitCode}", $"PowerShell ended with {p.ExitCode}"));

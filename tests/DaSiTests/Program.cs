@@ -116,6 +116,7 @@ internal static partial class Program
 
         WhatsNewChecks();
         NativeDllsChecks(root);
+        DebugLogChecks(root);
 
         Console.WriteLine("== Evaluating update.json ==");
         var json = """
@@ -371,6 +372,36 @@ internal static partial class Program
 
         Check("the list contains no duplicates",
             both.Count == both.Distinct(StringComparer.OrdinalIgnoreCase).Count());
+
+        Console.WriteLine("\n== User profile: unticking single folders (\"Anpassen ...\") ==");
+        var pf = Path.Combine(root, "ProfilOrdner");
+        foreach (var f in new[] { "Videos", "Documents", "Desktop", "Downloads", Path.Combine("AppData", "Roaming"), "Spiele", "Eigene Sachen", "Anwendungsdaten", "OneDrive", "Links" })
+            Directory.CreateDirectory(Path.Combine(pf, f));
+        File.WriteAllText(Path.Combine(pf, "notiz.txt"), "x");
+        var listed = ProfileFolders.List(pf).Select(e => e.Name).ToList();
+        Check("profile folders: Windows' own first, in Explorer's order, then the others - without AppData, cloud, junctions and files",
+            listed.SequenceEqual(new[] { "Desktop", "Documents", "Downloads", "Videos", "Eigene Sachen", "Spiele" }), string.Join(", ", listed));
+        Check("profile folders: full paths", ProfileFolders.List(pf)[1].Path == Path.Combine(pf, "Documents"));
+        Check("profile folders: no profile, no list", ProfileFolders.List(Path.Combine(root, "gibt-es-nicht")).Count == 0 && ProfileFolders.List("").Count == 0);
+        Check("profile folders: shown as Explorer names them",
+            ProfileFolders.Display("Documents") == "Dokumente" && ProfileFolders.Display("saved games") == "Gespeicherte Spiele"
+            && ProfileFolders.Display("Pictures") == "Bilder" && ProfileFolders.Display("Eigene Sachen") == "Eigene Sachen");
+        Localizer.I.Lang = AppLang.En;
+        Check("profile folders: in English as they are called", ProfileFolders.Display("Documents") == "Documents");
+        Localizer.I.Lang = AppLang.De;
+        var withLeftOut = ProfileExcludes.Build(pf, leftOut: new[] { "Downloads", "Videos" });
+        Check("unticked folders: left out, everything else as before",
+            Has(withLeftOut, pf, "Downloads") && Has(withLeftOut, pf, "Videos") && !Has(withLeftOut, pf, "Documents")
+            && withLeftOut.Count == ProfileExcludes.Build(pf).Count + 2);
+        var odd = ProfileExcludes.Build(pf, leftOut: new[] { "..", ".", @"..\Fremd", "a/b", "C:", " Videos", "", "   " });
+        Check("unticked folders: nothing that leads outside the profile", odd.Count == ProfileExcludes.Build(pf).Count, string.Join(" | ", odd));
+        Check("folder name: plain names only",
+            ProfileExcludes.IsFolderName("Downloads") && ProfileExcludes.IsFolderName("Eigene Sachen") && ProfileExcludes.IsFolderName(".vscode")
+            && !ProfileExcludes.IsFolderName(null) && !ProfileExcludes.IsFolderName("..") && !ProfileExcludes.IsFolderName(@"a\b")
+            && !ProfileExcludes.IsFolderName("Videos ") && !ProfileExcludes.IsFolderName("D:"));
+        Check("unticked desktop: its icons are not in the profile backup any more",
+            BackupService.DesktopCoverage(pf, "", true, false, false).Coverage == DesktopFiles.Coverage.InBackup
+            && BackupService.DesktopCoverage(pf, "", true, false, false, new[] { "Desktop" }).Coverage != DesktopFiles.Coverage.InBackup);
 
         // ================================================================
         // Is the target inside the source profile? (used to be a plain prefix comparison)
@@ -1252,6 +1283,61 @@ internal static partial class Program
 
         Console.WriteLine("\n== winget: return values and output ==");
         {
+            Check("setup's value: read from winget's output, also in English",
+                WingetErrors.InstallerExitCode("a\nInstallation fehlgeschlagen mit Exitcode: 1603\nDas Protokoll ...") == 1603
+                && WingetErrors.InstallerExitCode("Installer failed with exit code: 2147942512") == 2147942512
+                && WingetErrors.InstallerExitCode("Erfolgreich installiert") is null && WingetErrors.InstallerExitCode(null) is null);
+            Check("setup's value: the frequent ones explained, the others not",
+                WingetErrors.InstallerExplanation(1603, De)!.Contains("(1603)") && WingetErrors.InstallerExplanation(1618, De)!.Contains("andere Installation")
+                && WingetErrors.InstallerExplanation(112, De) == WingetErrors.InstallerExplanation(2147942512, De)
+                && WingetErrors.InstallerExplanation(-2147024784, De) == WingetErrors.InstallerExplanation(112, De)
+                && WingetErrors.InstallerExplanation(17004, De) is null);
+            Check("winget's own values for refusing setups and a full disk explained",
+                WingetErrors.Explanation(WingetErrors.DiskFull, De) == WingetErrors.InstallerExplanation(112, De)
+                && WingetErrors.Explanation(WingetErrors.InstallCancelled, De)!.Contains("selbst abgebrochen")
+                && WingetErrors.RefusesAdministrator(WingetErrors.ProhibitsElevation) && !WingetErrors.RefusesAdministrator(1603));
+            var gb = 1024L * 1024 * 1024;
+            Check("little space on the Windows drive: named with the failure, otherwise not",
+                WingetService.LowSpaceNote("C:\\", 3 * gb).StartsWith(" Auf C:\\ sind nur noch ") && WingetService.LowSpaceNote("C:\\", 3 * gb).EndsWith(" frei.")
+                && WingetService.LowSpaceNote("C:\\", 50 * gb) == "" && WingetService.LowSpaceNote("C:\\", null) == ""
+                && WingetService.SystemDriveSpace() is { Free: > 0 } here && here.Drive.Length > 0,
+                WingetService.LowSpaceNote("C:\\", 3 * gb));
+            Check("description: the setup's value explains winget's 'setup failed'",
+                WingetService.DescribeResult(new ProcessResult(unchecked((int)0x8A150006), "Installation fehlgeschlagen mit Exitcode: 2147942512", null))
+                    == "ExitCode -1978335226 (0x8A150006): Auf dem Laufwerk ist nicht genug Speicherplatz frei. - Installation fehlgeschlagen mit Exitcode: 2147942512"
+                && WingetService.DescribeResult(new ProcessResult(unchecked((int)0x8A150006), "Installation fehlgeschlagen mit Exitcode: 17004", null))
+                    == "ExitCode -1978335226 (0x8A150006): Installation fehlgeschlagen mit Exitcode: 17004",
+                WingetService.DescribeResult(new ProcessResult(unchecked((int)0x8A150006), "Installation fehlgeschlagen mit Exitcode: 2147942512", null)));
+            // As the signed-in user without administrator rights: the parts without Windows.
+            Check("as the user: cmd runs the program with its output into the file",
+                UserTask.CommandLine(@"C:\Users\A\AppData\Local\Microsoft\WindowsApps\winget.exe", "install --id X", @"C:\Users\A\AppData\Local\Temp\DaSi-1.txt")
+                == "/d /s /c \"\"C:\\Users\\A\\AppData\\Local\\Microsoft\\WindowsApps\\winget.exe\" install --id X > \"C:\\Users\\A\\AppData\\Local\\Temp\\DaSi-1.txt\" 2>&1\"");
+            var userScript = UserTask.Script("DaSi-Benutzer-1", @"PC\O'Neil", "/d /s /c \"x\"", 1800);
+            Check("as the user: the task in their session, without administrator rights, also on battery, removed afterwards",
+                userScript.StartsWith("$ProgressPreference = 'SilentlyContinue'\n") && userScript.Contains("-UserId 'PC\\O''Neil' -LogonType Interactive -RunLevel Limited")
+                && userScript.Contains("-Argument '/d /s /c \"x\"'") && userScript.Contains("-AllowStartIfOnBatteries -DontStopIfGoingOnBatteries")
+                && userScript.Contains("(New-TimeSpan -Seconds 1800)") && userScript.Contains("AddSeconds(1800)") && userScript.Contains("Unregister-ScheduledTask -TaskName $taskName")
+                && !userScript.Contains('\r'), userScript);
+            var designScript = WindowsDesign.ApplyScript(@"C:\Windows\Resources\Themes\DaSi-Design.theme", @"PC\O'Neil");
+            Check("design as the signed-in user: the task also starts on battery and keeps running when the plug is pulled",
+                designScript.Contains("$settings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries")
+                && designScript.Contains("-Principal $principal -Settings $settings -Force") && designScript.Contains(@"$user = 'PC\O''Neil'")
+                && designScript.Contains(@"$design = 'C:\Windows\Resources\Themes\DaSi-Design.theme'")
+                && designScript.StartsWith("$ProgressPreference = 'SilentlyContinue'\n") && !designScript.Contains('\r'), designScript);
+            var psOk = new ProcessResult(0, "DASI-RESULT:2316632150\r\n", null);
+            Check("as the user: the task's exit code (unsigned) with the program's output",
+                UserTask.Result(psOk, "Ausgabe") is { Started: true, ExitCode: var signed, Output: "Ausgabe" } && signed == WingetErrors.ProhibitsElevation
+                && UserTask.Result(new ProcessResult(0, "DASI-RESULT:0", null), null) is { Started: true, ExitCode: 0, Output: "" });
+            Check("as the user: time limit, not started, Windows' error, PowerShell missing",
+                UserTask.Result(new ProcessResult(0, "DASI-TIMEOUT", null), "halb") is { Started: false, Output: "halb" } timeout && timeout.StartError!.Contains("Zeitlimit")
+                && UserTask.Result(new ProcessResult(0, "DASI-NOTSTARTED", null), null).StartError!.Contains("nicht angelaufen")
+                && UserTask.Result(new ProcessResult(1, "\r\nRegister-ScheduledTask : Zuordnungen von Kontennamen ...\r\n+ ...", null), null).StartError
+                   == "Register-ScheduledTask : Zuordnungen von Kontennamen ..."
+                && UserTask.Result(new ProcessResult(1, "", null), null).StartError == "PowerShell endete mit 1."
+                && UserTask.Result(new ProcessResult(-1, "", "nicht gefunden"), null).StartError == "nicht gefunden");
+            var noAlias = Path.Combine(Path.GetTempPath(), "dasi-ohne-alias-" + Guid.NewGuid().ToString("N"));
+            Check("as the user: winget from their PATH without an alias of their own",
+                UserTask.Winget(new InteractiveUser("PC\\A", noAlias)) == "winget.exe" && UserTask.Winget(new InteractiveUser("PC\\A", null)) == "winget.exe");
             Check("0x8A150009 is -1978335223 (value from the log)", WingetErrors.IndexTooNew == -1978335223);
             Check("existing values unchanged", WingetErrors.AlreadyUpToDate == -1978335189
                 && WingetErrors.AlreadyInstalled == -1978335135 && WingetErrors.NotFound == -1978335212);

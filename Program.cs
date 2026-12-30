@@ -4,6 +4,7 @@ using System.Text;
 using System.Threading.Tasks;
 using Avalonia;
 using WindowsDaSiTool.Services;
+using WindowsDaSiTool.Views;
 
 namespace WindowsDaSiTool;
 
@@ -19,6 +20,10 @@ internal static class Program
         // by default in modern .NET. Register the provider once, otherwise
         // Encoding.GetEncoding(850) throws.
         Encoding.RegisterProvider(CodePagesEncodingProvider.Instance);
+
+        // With -Debug everything that happens is written down from here on -
+        // into a file on the desktop (Services/DebugLog). Without: nothing.
+        DebugLog.FromArguments(args, "WindowsDaSiTool");
 
         // Global crash handlers: write every unhandled exception to a log file
         // on the desktop instead of letting the app vanish without a word.
@@ -39,7 +44,9 @@ internal static class Program
                 typeof(HarfBuzzSharp.Blob).Assembly,                      // libHarfBuzzSharp
                 typeof(Avalonia.HarfBuzzApplicationExtensions).Assembly,  // libHarfBuzzSharp
                 typeof(Avalonia.Win32PlatformOptions).Assembly);          // av_libGLESv2
-            BuildAvaloniaApp().StartWithClassicDesktopLifetime(args);
+            var app = BuildAvaloniaApp();
+            DebugUi.Enable();   // clicks, selections, windows - only with -Debug
+            app.StartWithClassicDesktopLifetime(args);
         }
         catch (Exception ex)
         {
@@ -93,6 +100,7 @@ internal static class Program
                 path = Path.Combine(Path.GetTempPath(), "WindowsDaSiTool_Absturz.log");
             }
             File.AppendAllText(path, sb.ToString(), Encoding.UTF8);
+            DebugLog.Write("Absturz", $"{source}: {ex}{Environment.NewLine}Bericht: {path}");
         }
         catch
         {

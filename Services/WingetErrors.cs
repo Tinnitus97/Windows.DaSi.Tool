@@ -46,6 +46,32 @@ public static class WingetErrors
     /// <summary>0x8A150061: the package is already installed.</summary>
     public const int AlreadyInstalled = unchecked((int)0x8A150061);
 
+    /// <summary>0x8A150010: no setup of the package fits - e.g. none for all users.</summary>
+    public const int NoApplicableInstaller = unchecked((int)0x8A150010);
+
+    /// <summary>
+    /// 0x8A150056: the setup refuses to run as administrator (seen with
+    /// Spotify.Spotify). The tool always runs as administrator.
+    /// </summary>
+    public const int ProhibitsElevation = unchecked((int)0x8A150056);
+
+    /// <summary>0x8A150105: the setup reports a full disk.</summary>
+    public const int DiskFull = unchecked((int)0x8A150105);
+
+    /// <summary>
+    /// 0x8A15010C: the setup reports that it was cancelled - without anyone
+    /// cancelling. Seen with Microsoft.VisualStudioCode: its setup for the
+    /// signed-in user stops itself when it runs as administrator.
+    /// </summary>
+    public const int InstallCancelled = unchecked((int)0x8A15010C);
+
+    /// <summary>
+    /// The setup would only install for the signed-in user and refuses to run
+    /// as administrator. Many packages have a setup for all users as well -
+    /// worth one more try with "--scope machine".
+    /// </summary>
+    public static bool RefusesAdministrator(int code) => code is ProhibitsElevation or InstallCancelled;
+
     /// <summary>
     /// true if it is not the package's fault but winget's own: its package
     /// source or the source's database is broken or comes from a newer winget
@@ -93,6 +119,47 @@ public static class WingetErrors
                            "The manufacturer changed the setup file, the winget catalog still has the old hash - "
                            + "so winget does not install it. Try again later (the catalog is usually updated within "
                            + "a few days) or install the program from the manufacturer's website."),
+        ProhibitsElevation => tr("Das Setup dieses Programms läuft nicht mit Administratorrechten, das Windows DaSi Tool aber schon. "
+                                 + "Das Programm danach ohne Administratorrechte installieren - mit winget in einer normalen "
+                                 + "Eingabeaufforderung oder von der Seite des Herstellers.",
+                                 "This program's setup does not run with administrator rights, but the Windows DaSi Tool does. "
+                                 + "Install the program afterwards without administrator rights - with winget in a normal "
+                                 + "command prompt or from the manufacturer's website."),
+        InstallCancelled => tr("Das Setup hat sich selbst abgebrochen - oft, weil es nur für den angemeldeten Benutzer installiert "
+                               + "und nicht mit Administratorrechten laufen will.",
+                               "The setup cancelled itself - often because it only installs for the signed-in user "
+                               + "and does not want to run with administrator rights."),
+        DiskFull => tr("Auf dem Laufwerk ist nicht genug Speicherplatz frei.", "There is not enough free space on the drive."),
+        _ => null,
+    };
+
+    // "Installation fehlgeschlagen mit Exitcode: 1603" / "Installer failed with exit code: 1603".
+    private static readonly Regex InstallerCode = new(@"exit\s?code:?\s*(-?\d{1,10})\b", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+
+    /// <summary>
+    /// The return value of the setup itself, as winget quotes it - winget's own
+    /// value is then only "the setup failed" (0x8A150006). null if there is none.
+    /// </summary>
+    public static long? InstallerExitCode(string? output)
+    {
+        if (string.IsNullOrEmpty(output)) return null;
+        var found = InstallerCode.Matches(output);
+        return found.Count > 0 && long.TryParse(found[^1].Groups[1].Value, NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out var code)
+            ? code : null;
+    }
+
+    /// <summary>
+    /// What a setup's return value means - only the frequent ones that say
+    /// something. Seen 2026-12-30: Visual Studio with 2147942512, which is
+    /// 0x80070070 "disk full", nothing in the log said so.
+    /// </summary>
+    public static string? InstallerExplanation(long code, Func<string, string, string> tr) => code switch
+    {
+        112 or 0x80070070 or -2147024784 => tr("Auf dem Laufwerk ist nicht genug Speicherplatz frei.", "There is not enough free space on the drive."),
+        1603 => tr("Windows Installer meldet einen schweren Fehler bei der Installation (1603). Die Einzelheiten stehen im Installationsprotokoll, das winget nennt.",
+                   "Windows Installer reports a fatal error during the installation (1603). The details are in the installation log winget names."),
+        1618 => tr("Es läuft gerade eine andere Installation (1618). Später noch einmal versuchen.",
+                   "Another installation is in progress (1618). Try again later."),
         _ => null,
     };
 

@@ -32,7 +32,7 @@ ihre Stelle.
 
 | Bereich | Inhalt |
 | --- | --- |
-| **Windows-Benutzerprofil** | Dokumente, Bilder, Desktop, Downloads und alles Weitere im Profil, auch versteckte und Systemdateien. Zwischenspeicher, Temp-Ordner, die Registry-Dateien (`NTUSER.DAT`) und Windows-Altlasten (Verknüpfungspunkte wie *Anwendungsdaten*) bleiben draußen. Zeigt ein Ordner als Verknüpfung aus dem Profil hinaus (z. B. `Dokumente\Spiele` → `D:\Spiele`), steht das als Warnung im Protokoll. **AppData** und **Cloud-Ordner** wahlweise, auch einzeln ohne den Rest des Profils — Vorgabe: aus |
+| **Windows-Benutzerprofil** | Dokumente, Bilder, Desktop, Downloads und alles Weitere im Profil, auch versteckte und Systemdateien. Zwischenspeicher, Temp-Ordner, die Registry-Dateien (`NTUSER.DAT`) und Windows-Altlasten (Verknüpfungspunkte wie *Anwendungsdaten*) bleiben draußen. Zeigt ein Ordner als Verknüpfung aus dem Profil hinaus (z. B. `Dokumente\Spiele` → `D:\Spiele`), steht das als Warnung im Protokoll. **AppData** und **Cloud-Ordner** wahlweise, auch einzeln ohne den Rest des Profils — Vorgabe: aus. Einzelne Ordner wie *Downloads* oder *Videos* lassen sich über **Anpassen …** abwählen |
 | **Browser-Profile** | Firefox, Edge, Chrome, Brave und Opera — inklusive Lesezeichen, Verlauf und Einstellungen. Bei Opera jede Fassung, die beim Benutzer eingerichtet ist: Opera, Opera GX, Beta, Developer, Air … Vor dem Zurückschreiben wird der Browser beendet, bis er wirklich weg ist. Danach prüft das Tool, ob das Profil vollständig im Ziel steht, und nennt die wiederhergestellten Profile |
 | **E-Mail** | Thunderbird-Profil mit Konten und lokalen Ordnern |
 | **Programme** | Export der installierten Software als Winget-Paketliste, Wiederherstellung mit Auswahldialog. Programme ohne Winget-Paket landen in einer eigenen Liste |
@@ -59,8 +59,8 @@ die Richtung, die Beschriftungen passen sich automatisch an — aus *Programme
 exportieren* wird *Programme installieren*, aus *Design & Desktop sichern* wird
 *Design & Desktop wiederherstellen*. Die Auswahl bleibt beim Umschalten erhalten, soweit
 die neue Richtung sie zulässt (siehe nächster Abschnitt). Nur was in einer Liste
-vorgemerkt wurde – *Ordner unter C:\* und *Design & Desktop* –, gilt allein für die
-Richtung, in der es gewählt wurde.
+vorgemerkt wurde – *Ordner unter C:\*, *Design & Desktop* und die abgewählten Ordner des
+Benutzerprofils –, gilt allein für die Richtung, in der es gewählt wurde.
 
 <div align="center">
 <img src="docs/images/mode-switch.png" alt="Die Auswahl im Modus Sichern und im Modus Wiederherstellen, nicht verfügbare Punkte ausgegraut" width="640">
@@ -163,6 +163,18 @@ ja nicht synchronisiert.
 <img src="docs/images/cloud-prompt.png" alt="Rückfrage mit den erkannten Cloud-Anbietern" width="440">
 </div>
 
+### Einzelne Ordner des Profils abwählen
+
+Ist **Windows Benutzerprofil** angehakt, steht daneben **Anpassen …** (derselbe Knopf wie
+in CLInstall). Er öffnet die Ordner des Profils mit ihrer Größe – Desktop, Dokumente,
+Downloads, Bilder, Musik, Videos und alle eigenen Ordner, in der Reihenfolge des Explorers.
+Was abgewählt ist, wird nicht gesichert; beim Wiederherstellen zeigt die Liste die Ordner
+der Sicherung, und was abgewählt ist, bleibt auf dem PC, wie es ist. Danach heißt der Knopf
+**Angepasst …**, der Tooltip nennt die abgewählten Ordner, und das Protokoll vermerkt sie
+beim Lauf. AppData und die Cloud-Ordner stehen nicht in der Liste, sie haben ihre eigenen
+Haken; Dateien direkt im Profilordner kommen immer mit. Wird der Desktop abgewählt, sichert
+*Design & Desktop* die Verknüpfungen der Desktop-Symbole selbst mit.
+
 ### Auf einen anderen Rechner, zu einem anderen Benutzer
 
 Gesichert wird zum Beispiel der Benutzer *Besitzer*, auf dem neuen Rechner heißt er
@@ -199,8 +211,8 @@ Oft liegen Daten nicht im Benutzerprofil, sondern direkt unter `C:\` – `C:\Dat
 `C:\Scans`, der Export einer Branchensoftware. Hakt man **Ordner unter C:\ sichern**
 an, öffnet sich eine Auswahlliste wie die Winget-Auswahl. **Übernehmen** merkt die
 Ordner nur vor – gesichert wird wie bei jeder anderen Kachel erst mit
-*Ausgewählte Aktionen starten*. Rechts in der Kachel zeigt ein Knopf, wie viele Ordner
-vorgemerkt sind (*2 Ordner …*); ein Klick darauf öffnet die Liste wieder zum Ändern.
+*Ausgewählte Aktionen starten*. Rechts in der Kachel öffnet **Anpassen …** die Liste wieder
+zum Ändern; welche Ordner vorgemerkt sind, steht im Tooltip.
 Wechselt man die Richtung (Sichern/Wiederherstellen) oder die Sicherung, ist die Wahl
 verworfen.
 
@@ -238,16 +250,17 @@ mit einer linken und einer rechten Spalte:
 | **Einstellungen** | Start, Angeheftete Programme | Mauszeiger, Ordneroptionen |
 
 <div align="center">
-<img src="docs/images/design-selection.png" alt="Die Liste von Design & Desktop beim Sichern: drei Gruppen mit je zwei Spalten, neun von zehn Punkten gewählt" width="460">
+<img src="docs/images/design-selection.png" alt="Die Liste von Design & Desktop beim Sichern: drei Gruppen mit je zwei Spalten und einem Pfeil zum Einklappen, neun von zehn Punkten gewählt" width="460">
 </div>
 
 Der Haken vor einer Gruppe wählt alle ihre Punkte an oder ab; ist nur ein Teil gewählt,
-zeigt er das an, und ein Klick wählt die ganze Gruppe. Unter jedem Punkt steht beim
+zeigt er das an, und ein Klick wählt die ganze Gruppe. Der Pfeil davor klappt die Gruppe
+zu wie in CLInstall, **Alle einklappen** oben rechts alle auf einmal; die Überschrift zählt
+weiter mit („Desktop und Taskleiste (2 von 3)“). Unter jedem Punkt steht beim
 Sichern, was dazugehört, beim Wiederherstellen, was die Sicherung davon enthält (etwa
 „dunkel“, „#0063B1“); was sie nicht enthält, ist ausgegraut. „Übernehmen“ merkt die Auswahl
-nur vor; los geht es mit *Ausgewählte Aktionen starten*. Der Knopf in der Kachel zeigt, wie
-viele Punkte vorgemerkt sind („9 …“), und öffnet die Liste wieder; welche, steht im
-Tooltip. Die **Schriftarten** sind eine eigene Kachel daneben. Beim Sichern ist alles
+nur vor; los geht es mit *Ausgewählte Aktionen starten*. **Anpassen …** in der Kachel öffnet
+die Liste wieder; was vorgemerkt ist, steht im Tooltip. Die **Schriftarten** sind eine eigene Kachel daneben. Beim Sichern ist alles
 außer dem Foto und *Desktop-Symbole-Alle* vorgewählt; was nicht gewählt ist, kommt auch
 nicht in die Sicherung. Beim Wiederherstellen ist vorgewählt, was in der Sicherung liegt –
 das Foto nur, wenn es weder Symbolpositionen noch angeheftete Programme gibt (dann ordnet
@@ -442,6 +455,18 @@ Beim **Wiederherstellen** wird gezielt ausgewählt, was installiert werden soll:
 <img src="docs/images/winget-selection.png" alt="Auswahldialog für die Winget-Wiederherstellung" width="460">
 </div>
 
+Manche Setups laufen nicht mit Administratorrechten, das Tool aber immer. Dann geht
+es so weiter:
+
+1. **Setup für alle Benutzer:** Hat das Paket eins, versucht winget es damit noch
+   einmal (`--scope machine`). So kommt etwa Visual Studio Code mit.
+2. **Als angemeldeter Benutzer:** Gibt es keins (Spotify), installiert das Tool das
+   Programm ohne Administratorrechte für den Benutzer, der am Bildschirm angemeldet
+   ist. Das geschieht über eine kurze Aufgabe in der Aufgabenplanung, die danach
+   gleich wieder entfernt wird.
+3. Geht auch das nicht, steht im Protokoll, wie sich das Programm danach von Hand
+   installieren lässt.
+
 ### Ein eigener Ordner je Sicherung
 
 Als Ziel genügt das Laufwerk: Wer `G:\` wählt, sieht im Feld sofort einen eigenen
@@ -495,6 +520,35 @@ landet als Datei im Backup-Ziel: `Sicherung-Protokoll_<Rechner>_<Datum>.txt` bzw
 `Wiederherstellung-Protokoll_…`. Darunter steht der ganze Ablauf des Durchgangs, so
 lässt sich auch später noch nachlesen, was bei welcher Aktion geschah. Eine Aktion
 zählt nur dann als erfolgreich, wenn sie ohne einen einzigen Fehler durchlief.
+
+### Debug-Protokoll für die Fehlersuche
+
+Für die Fehlersuche lässt sich das Tool mit dem Schalter `-Debug` starten (auch
+`/Debug` oder `--debug`), etwa über eine Verknüpfung oder die Eingabeaufforderung:
+
+```cmd
+WindowsDaSiTool.exe -Debug
+```
+
+Dann schreibt es alles mit, was es tut und was ihm passiert – in eine Datei auf dem
+Desktop, neben dem Absturzbericht: `WindowsDaSiTool_Debug_<Datum>_<Uhrzeit>.log`.
+Darin steht mit Zeit auf die Millisekunde:
+
+| Bereich | Was mitgeschrieben wird |
+| --- | --- |
+| `Start` | Fassung, Befehlszeile, Windows-Fassung, Konto und Rechte, Sprache, Ort der Datei |
+| `Klick`, `Auswahl`, `Eingabe`, `Taste` | jeder Klick mit Aufschrift und Zustand, jede Auswahl, jede Eingabe beim Verlassen des Felds, Enter/Escape/F-Tasten – nie Buchstaben |
+| `Fenster`, `Dialog` | jedes Fenster, das auf- und zugeht, jede Rückfrage samt Antwort |
+| `Protokoll`, `Zustand` | jede Zeile des Protokolls im Fenster, beschäftigt oder frei, Pfade, Sprache, Fortschritt |
+| `Aktion` | Beginn und Ende jeder Aktion der Warteschlange mit Dauer und Ergebnis |
+| `Prozess` | jedes gestartete Programm (robocopy, netsh, PrintBrm, winget, PowerShell) mit Befehl, PID, Rückgabewert, Dauer und Ausgabe |
+| `Netz` | jeder Abruf (Update-Prüfung, Download) mit Antwort, Größe und Dauer |
+| `Ausnahme`, `Absturz` | jede Ausnahme, auch die abgefangenen, mit der Stelle im Programm |
+
+Der Fenstertitel endet dann auf „– Debug“, und nach einem Update startet die neue
+Fassung wieder mit dem Schalter. Werte wie `key=`, `token=` oder `password=` in Adressen
+und Befehlen stehen als `***` darin. Ohne den Schalter entsteht keine Datei, und das
+Tool verhält sich wie immer.
 
 ### Für lange Sicherungen gerüstet
 
@@ -603,6 +657,7 @@ auf der Kommandozeile — steht in **[docs/RELEASING.md](docs/RELEASING.md)**.
 | **Dateioperationen** | Robocopy mit Spiegelung, Ausschlusslisten und Multithreading |
 | **Prozess-Handling** | Browser und Thunderbird werden vor dem Backup automatisch geschlossen, um Dateikonflikte zu vermeiden |
 | **Fehlerbehandlung** | Unerwartete Fehler landen in `%USERPROFILE%\Desktop\WindowsDaSiTool_Absturz.log` |
+| **Fehlersuche** | Mit `-Debug` gestartet, schreibt das Tool alles mit (`Services/DebugLog.cs`, `Views/DebugUi.cs`) – siehe [Debug-Protokoll](#debug-protokoll-für-die-fehlersuche) |
 | **Prüfungen** | `tests/DaSiTests` prüft die Dienste: jede Aktion der Warteschlange an einem Testprofil, mit echtem robocopy, netsh und PrintBrm, dazu Design, Desktop-Foto, Symbole und Taskleiste am echten Desktop sowie das Austauschskript der Selbstaktualisierung. `tests/DaSiGuiTests` prüft die Oberfläche: das echte Hauptfenster ohne Bildschirm (Avalonia.Headless), bedient mit Mausklicks – Rückfragen, Warteschlange, Update-Streifen, Dialoge. winget ersetzt eine Attrappe (`tests/WingetFake`), installiert wird nichts. Läuft bei jedem Push unter Windows; `tools/coverage.py` meldet jede Funktion, die keine Prüfung ausführt |
 
 ### Selbst bauen

@@ -50,13 +50,18 @@ public sealed class ProcessRunner
         try
         {
             if (!proc.Start())
+            {
+                DebugLog.NotStarted(psi, "Start() lieferte false");
                 return new ProcessResult(-1, "", Loc.Tr("Prozess konnte nicht gestartet werden.", "The process could not be started."));
+            }
         }
         catch (Exception ex)
         {
+            DebugLog.NotStarted(psi, ex.Message);
             return new ProcessResult(-1, "", ex.Message);
         }
 
+        var clock = DebugLog.Started(psi, proc);
         _cancel.Register(proc.Id);
         var sw = Stopwatch.StartNew();
         bool timedOut = false;
@@ -86,6 +91,8 @@ public sealed class ProcessRunner
             var stderr = await errTask;
             var combined = string.Join("\r\n",
                 new[] { stdout, stderr }.Where(s => !string.IsNullOrEmpty(s)));
+            DebugLog.Finished(psi, proc, clock, DebugLog.Lines(combined),
+                              timedOut ? "Zeitüberschreitung - beendet" : _cancel.IsCancelled ? "abgebrochen - beendet" : null);
 
             return new ProcessResult(proc.ExitCode, combined, timedOut ? Loc.Tr("Zeitüberschreitung", "Timed out") : null);
         }
@@ -118,13 +125,18 @@ public sealed class ProcessRunner
         try
         {
             if (!proc.Start())
+            {
+                DebugLog.NotStarted(psi, "Start() lieferte false");
                 return new ProcessResult(-1, "", Loc.Tr("cmd konnte nicht gestartet werden.", "cmd could not be started."));
+            }
         }
         catch (Exception ex)
         {
+            DebugLog.NotStarted(psi, ex.Message);
             return new ProcessResult(-1, "", ex.Message);
         }
 
+        var clock = DebugLog.Started(psi, proc);
         _cancel.Register(proc.Id);
         var sw = Stopwatch.StartNew();
         bool timedOut = false;
@@ -154,6 +166,7 @@ public sealed class ProcessRunner
             try { if (File.Exists(tmp)) File.Delete(tmp); } catch { }
         }
 
+        DebugLog.Finished(psi, proc, clock, DebugLog.Lines(output), timedOut ? "Zeitüberschreitung - beendet" : null);
         return new ProcessResult(proc.ExitCode, output, timedOut ? Loc.Tr("Zeitüberschreitung", "Timed out") : null);
     }
 
@@ -236,6 +249,7 @@ public sealed class ProcessRunner
         try { proc.Start(); }
         catch (Exception ex)
         {
+            DebugLog.NotStarted(psi, ex.Message);
             onLine(Loc.Tr($"[FEHLER] Robocopy konnte nicht gestartet werden: {ex.Message}",
                           $"[ERROR] Robocopy could not be started: {ex.Message}"));
             return 999;
@@ -250,6 +264,7 @@ public sealed class ProcessRunner
 
         proc.BeginOutputReadLine();
         proc.BeginErrorReadLine();
+        var clock = DebugLog.Started(psi, proc);
         _cancel.Register(proc.Id);
 
         var sw = Stopwatch.StartNew();
@@ -280,6 +295,11 @@ public sealed class ProcessRunner
             _cancel.Unregister(proc.Id);
         }
 
+        // The output is in the window's log, and with it in this one.
+        DebugLog.Finished(psi, proc, clock, null,
+                          (_cancel.IsCancelled ? "abgebrochen, " : "")
+                          + (countOnly ? $"{fileCount} Dateizeilen nur gezählt, die übrige Ausgabe steht im Protokoll"
+                                       : "Ausgabe steht im Protokoll"));
         return proc.ExitCode;
     }
 

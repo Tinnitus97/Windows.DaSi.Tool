@@ -236,6 +236,17 @@ internal static partial class Program
             !Directory.Exists(Path.Combine(saved, "AppData")) && !Directory.Exists(Path.Combine(saved, "OneDrive")) && !File.Exists(Path.Combine(saved, "NTUSER.DAT")));
         Check("link pointing outside: warning in the log", log.Has("außerhalb des Profils"), log.Text);
 
+        // A folder unticked under "Anpassen ...": not in the backup, the rest is.
+        log.Clear();
+        var withoutDocs = Path.Combine(baseFolder, "OhneDokumente");
+        d = Service(profile, withoutDocs);
+        d.ProfileLeftOut = new[] { "Documents", "GibtEsNicht" };
+        d.BackupUserProfile().Wait();
+        Check("unticked folder: not backed up, the rest is, noted in the log",
+            log.Has("[ERFOLG] Benutzerprofil gesichert.") && !Directory.Exists(Path.Combine(withoutDocs, "Benutzerprofil", "Documents"))
+            && File.Exists(Path.Combine(withoutDocs, "Benutzerprofil", "Desktop", "Notizen.txt"))
+            && log.Has("[INFO] Abgewählt, wird nicht gesichert: Dokumente.") && !log.Has("GibtEsNicht"), log.Text);
+
         // With AppData and cloud - one file is locked as if by a running program.
         var locked = Path.Combine(profile, @"AppData\Roaming\Werkzeug\gesperrt.db");
         WriteFile(locked, "offen");
@@ -279,6 +290,15 @@ internal static partial class Program
         Check("profile restored: documents there, AppData without tick not",
             log.Has("[ERFOLG] Benutzerprofil wiederhergestellt.") && File.Exists(Path.Combine(fresh, "Documents", "brief.txt"))
             && !Directory.Exists(Path.Combine(fresh, "AppData")), log.Text);
+        var freshWithout = Path.Combine(baseFolder, "AnwenderOhneDokumente");
+        Directory.CreateDirectory(freshWithout);
+        log.Clear();
+        var withoutDocsRestore = Service(freshWithout, backup);
+        withoutDocsRestore.ProfileLeftOut = new[] { "Documents" };
+        withoutDocsRestore.RestoreUserProfile().Wait();
+        Check("restore with an unticked folder: it stays out, the rest comes back",
+            log.Has("[ERFOLG] Benutzerprofil wiederhergestellt.") && !Directory.Exists(Path.Combine(freshWithout, "Documents"))
+            && File.Exists(Path.Combine(freshWithout, "Desktop", "Notizen.txt")) && log.Has("[INFO] Abgewählt, wird nicht zurückgeschrieben: Dokumente."), log.Text);
         Check("cloud restored: next to the cloud folder, not into it",
             File.Exists(Path.Combine(fresh, CloudProviders.RestoredFolderName("OneDrive"), "Vertrag.docx")) && !Directory.Exists(Path.Combine(fresh, "OneDrive")), log.Text);
         log.Clear();
@@ -1170,6 +1190,54 @@ internal static partial class Program
                 && english.Any(z => z.StartsWith("[INFO] Remedy for 0x80070bb8")), string.Join("\n", english));
         }
         finally { Localizer.I.Lang = before; }
+
+        // Seen 2026-12-30 on a fresh PC with another Windows build: the drivers
+        // of Windows itself fail with 0x800b010a - they are there already. Both
+        // printers and the Brother driver came back; that is a success.
+        var inbox = string.Join("\r\n",
+            "Vorgang: Wiederherstellung", "", "DRUCKERWARTESCHLANGEN", "OneNote (Desktop)", "Brother MFC-L2710DW series", "DRUCKERTREIBER",
+            "Universal Print Class Driver, Windows x64, None", "Send to Microsoft OneNote 16 Driver, Windows x64, None",
+            "Microsoft IPP Class Driver, Windows x64, None", "Brother MFC-L2710DW series, Windows x64, None",
+            "Microsoft enhanced Point and Print compatibility driver, Windows NT x86, None", "DRUCKERPORTS", "BRN3C2AF4FA87D9, TCP", "",
+            "DRUCKERTREIBER WERDEN WIEDERHERGESTELLT...",
+            "Fehler beim Wiederherstellen von Druckertreiber Universal Print Class Driver, Windows x64, 4. Fehler 0x800b010a",
+            "************ 100% ************", "", "Fehler beim Installieren folgender Objekte:", "", "DRUCKERTREIBER",
+            "Universal Print Class Driver, Windows x64, None\tFehler 0x800b010a",
+            "Eine Zertifikatkette zu einer vertrauenswürdigen Stammzertifizierungsstelle konnte nicht aufgebaut werden.", "",
+            "Microsoft IPP Class Driver, Windows x64, None\tFehler 0x800b010a",
+            "Eine Zertifikatkette zu einer vertrauenswürdigen Stammzertifizierungsstelle konnte nicht aufgebaut werden.", "",
+            "Microsoft enhanced Point and Print compatibility driver, Windows NT x86, None\tFehler 0x800b010a",
+            "Eine Zertifikatkette zu einer vertrauenswürdigen Stammzertifizierungsstelle konnte nicht aufgebaut werden.", "",
+            "Der Vorgang wurde erfolgreich abgeschlossen.");
+        var asked = new List<string>();
+        var here = PrintBrmReport.Describe(PrintBrmReport.Parse(inbox), (name, environment) =>
+        {
+            asked.Add($"{name} | {environment}");
+            return name != "Microsoft enhanced Point and Print compatibility driver";
+        })!;
+        Check("drivers that are here already: no error, counted as back",
+            here[0] == "[FEHLER] Drucker nur teilweise wiederhergestellt: alle 2 Drucker, 4 von 5 Treibern, 1 Anschluss. Nicht wiederhergestellt:"
+            && here.Contains("    Treiber \"Microsoft enhanced Point and Print compatibility driver, Windows NT x86\": Eine Zertifikatkette zu einer vertrauenswürdigen Stammzertifizierungsstelle konnte nicht aufgebaut werden. (0x800b010a)")
+            && !here.Any(z => z.StartsWith("    Treiber \"Universal Print Class Driver")), string.Join("\n", here));
+        Check("drivers that are here already: named once as harmless",
+            here.Contains("[INFO] 2 Treiber sind auf diesem PC schon vorhanden, meist gehören sie zu Windows selbst - dass PrintBrm sie aus der Sicherung "
+                          + "nicht noch einmal einspielen konnte (0x800b010a), schadet nicht: Universal Print Class Driver, Microsoft IPP Class Driver."),
+            string.Join("\n", here));
+        Check("drivers: asked with name and environment, printers not",
+            asked.SequenceEqual(new[] { "Universal Print Class Driver | Windows x64", "Microsoft IPP Class Driver | Windows x64",
+                                         "Microsoft enhanced Point and Print compatibility driver | Windows NT x86" }), string.Join(" / ", asked));
+        var allHere = PrintBrmReport.Describe(PrintBrmReport.Parse(inbox), (_, _) => true)!;
+        Check("all failed drivers are here: a success",
+            allHere[0] == "[ERFOLG] Drucker wiederhergestellt: alle 2 Drucker, alle 5 Treiber, 1 Anschluss." && !allHere.Any(z => z.StartsWith("[FEHLER]"))
+            && allHere.Any(z => z.StartsWith("[INFO] 3 Treiber sind auf diesem PC schon vorhanden")), string.Join("\n", allHere));
+        Check("without the check: as before",
+            PrintBrmReport.Describe(PrintBrmReport.Parse(inbox))![0].StartsWith("[FEHLER] Drucker nur teilweise wiederhergestellt: alle 2 Drucker, 2 von 5 Treibern"));
+        Check("driver: name and environment taken apart",
+            PrintBrmReport.DriverIdentity("Universal Print Class Driver, Windows x64, None") == ("Universal Print Class Driver", "Windows x64")
+            && PrintBrmReport.DriverIdentity("Treiber, mit Komma, Windows NT x86, 3") == ("Treiber, mit Komma", "Windows NT x86")
+            && PrintBrmReport.DriverIdentity("Buero") is null && PrintBrmReport.DriverIdentity("A, B, C") is null);
+        Check("driver on this PC: an invented one is not there",
+            !PrintBrmReport.DriverInstalled("DaSi Pruefung gibt es nicht", "Windows x64") && !PrintBrmReport.DriverInstalled("a\\b", "Windows x64"));
 
         // Without single objects (success, or an unusable file): no report -
         // the restore judges as before.

@@ -23,11 +23,14 @@ public static class DesignRegistry
     {
         using var k = root.OpenSubKey(key);
         if (k is null) return null;
+        // %SystemRoot% etc. are kept as they are - they are expanded only when used.
+        // The value first: GetValueKind throws for a missing one, and many of
+        // the design values are not set on a PC.
+        var v = k.GetValue(name, null, RegistryValueOptions.DoNotExpandEnvironmentNames);
+        if (v is null) return null;
         RegistryValueKind kind;
         try { kind = k.GetValueKind(name); }
         catch { return null; }
-        // %SystemRoot% etc. are kept as they are - they are expanded only when used.
-        var v = k.GetValue(name, null, RegistryValueOptions.DoNotExpandEnvironmentNames);
         return (kind, v) switch
         {
             (RegistryValueKind.DWord, int i) => ("DWord", i.ToString(CultureInfo.InvariantCulture)),

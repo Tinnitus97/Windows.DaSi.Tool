@@ -138,7 +138,7 @@ public static class UpdateService
     {
         try
         {
-            using var client = new HttpClient { Timeout = QueryTimeout };
+            using var client = new HttpClient(DebugLog.Handler()) { Timeout = QueryTimeout };
             client.DefaultRequestHeaders.UserAgent.ParseAdd("WindowsDaSiTool");
 
             // Without this suffix a computer may report the cached old version for
@@ -272,7 +272,7 @@ public static class UpdateService
         {
             Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(targetFile))!);
 
-            using (var client = new HttpClient { Timeout = DownloadTimeout })
+            using (var client = new HttpClient(DebugLog.Handler()) { Timeout = DownloadTimeout })
             {
                 client.DefaultRequestHeaders.UserAgent.ParseAdd("WindowsDaSiTool");
 
@@ -369,8 +369,13 @@ public static class UpdateService
     /// in a window that never appeared because of CreateNoWindow. The program
     /// was then simply gone, and an invisible cmd waited forever.
     /// </summary>
-    public static string WriteUpdateScript(string newExe, string currentExe)
+    /// <param name="restartArguments">
+    /// What the new version is started with - "-Debug" if the debug log is on,
+    /// so the log goes on after the update. ASCII only, it stands in the script.
+    /// </param>
+    public static string WriteUpdateScript(string newExe, string currentExe, string restartArguments = "")
     {
+        var again = restartArguments.Length == 0 ? "" : " " + restartArguments;
         Directory.CreateDirectory(WorkFolder);
         var script = Path.Combine(WorkFolder, SwapScriptName);
 
@@ -394,7 +399,7 @@ public static class UpdateService
             goto replace
 
             :done
-            start "" "%~2"
+            start "" "%~2"{again}
             rem Delete itself: "(goto)" without a target ends the batch right
             rem away; the rest of this already parsed line then runs without
             rem touching the file. With "del" and "exit /b" below it, cmd looked
@@ -405,7 +410,7 @@ public static class UpdateService
             :failed
             rem No "pause": this script runs without a visible window.
             start "" notepad.exe "%~dp0{FailureNoteFileName}"
-            start "" "%~2"
+            start "" "%~2"{again}
             exit /b 1
             """;
 
@@ -468,7 +473,9 @@ public static class UpdateService
     /// </summary>
     public static void StartUpdateScript(string script, string newExe, string currentExe)
     {
-        using var _ = Process.Start(BuildUpdateStart(script, newExe, currentExe));
+        var start = BuildUpdateStart(script, newExe, currentExe);
+        using var p = Process.Start(start);
+        DebugLog.Started(start, p);
     }
 
     /// <summary>

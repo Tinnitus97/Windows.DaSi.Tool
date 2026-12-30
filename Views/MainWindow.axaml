@@ -150,10 +150,18 @@
                                  one. -->
                             <Border Grid.Row="1" Classes="cardHost" Margin="3,2,3,2" Padding="14,3">
                                 <Grid ColumnDefinitions="*,*">
-                                    <CheckBox Grid.Column="0" Classes="card" VerticalAlignment="Center"
-                                              Content="{Binding TgUserProfile}"
-                                              IsChecked="{Binding SelUser}" IsEnabled="{Binding EnUser}"
-                                              ToolTip.Tip="{Binding TipUser}" ToolTip.ShowOnDisabled="True"/>
+                                    <!-- "Anpassen ..." as in CLInstall: untick single folders of the
+                                         profile. Only while the profile is ticked. -->
+                                    <Grid Grid.Column="0" ColumnDefinitions="*,Auto" VerticalAlignment="Center">
+                                        <CheckBox Classes="card" VerticalAlignment="Center"
+                                                  Content="{Binding TgUserProfile}"
+                                                  IsChecked="{Binding SelUser}" IsEnabled="{Binding EnUser}"
+                                                  ToolTip.Tip="{Binding TipUser}" ToolTip.ShowOnDisabled="True"/>
+                                        <Button Grid.Column="1" Classes="secondary customize" MinWidth="88"
+                                                Content="{Binding UserButtonText}" IsVisible="{Binding UserButtonVisible}"
+                                                Command="{Binding ChangeProfileFoldersCommand}" IsEnabled="{Binding UiEnabled}"
+                                                ToolTip.Tip="{Binding UserButtonTip}"/>
+                                    </Grid>
                                     <!-- The two sub-items one below the other, flush with the boxes of the
                                          right card column. -->
                                     <StackPanel Grid.Column="1" Spacing="2" Margin="18,0,0,0"
@@ -200,8 +208,7 @@
                                 <Border Grid.Row="4" Grid.Column="1" Classes="cardHost">
                                     <Grid ColumnDefinitions="*,Auto">
                                         <CheckBox Classes="card" Content="{Binding TgDrive}" IsChecked="{Binding SelDrive}" IsEnabled="{Binding EnDrive}" ToolTip.Tip="{Binding TipDrive}" ToolTip.ShowOnDisabled="True"/>
-                                        <Button Grid.Column="1" Classes="secondary" Height="20" Padding="7,0" Margin="6,0,0,0" FontSize="11"
-                                                VerticalAlignment="Center" VerticalContentAlignment="Center"
+                                        <Button Grid.Column="1" Classes="secondary customize"
                                                 Content="{Binding DriveButtonText}" IsVisible="{Binding DriveButtonVisible}"
                                                 Command="{Binding ChangeDriveFoldersCommand}" IsEnabled="{Binding UiEnabled}"
                                                 ToolTip.Tip="{Binding TipDrive}"/>
@@ -215,8 +222,7 @@
                                 <Border Grid.Row="5" Grid.Column="0" Classes="cardHost">
                                     <Grid ColumnDefinitions="*,Auto">
                                         <CheckBox Classes="card" Content="{Binding TgDesignDesktop}" IsChecked="{Binding SelDesignDesktop}" IsEnabled="{Binding EnDesignDesktop}" ToolTip.Tip="{Binding TipDesignDesktop}" ToolTip.ShowOnDisabled="True"/>
-                                        <Button Grid.Column="1" Classes="secondary" Height="20" Padding="7,0" Margin="6,0,0,0" FontSize="11"
-                                                VerticalAlignment="Center" VerticalContentAlignment="Center"
+                                        <Button Grid.Column="1" Classes="secondary customize"
                                                 Content="{Binding DesignButtonText}" IsVisible="{Binding DesignButtonVisible}"
                                                 Command="{Binding ChangeDesignOptionsCommand}" IsEnabled="{Binding UiEnabled}"
                                                 ToolTip.Tip="{Binding TipDesignDesktop}"/>

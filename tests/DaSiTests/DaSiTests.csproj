@@ -58,6 +58,7 @@
     <Compile Include="MozillaChecks.cs" />
     <Compile Include="ShortcutChecks.cs" />
     <Compile Include="NativeDllsChecks.cs" />
+    <Compile Include="DebugLogChecks.cs" />
     <Compile Include="ThunderbirdReal.cs" />
     <Compile Include="FirefoxMigrationReal.cs" />
     <Compile Include="DriveFolderChecks.cs" />
@@ -101,10 +102,13 @@
     <Compile Include="../../Services/BackupService.cs" />
     <Compile Include="../../Services/PrintBrmReport.cs" />
     <Compile Include="../../Services/WingetService.cs" />
+    <Compile Include="../../Services/UserTask.cs" />
+    <Compile Include="../../Services/ProfileFolders.cs" />
     <Compile Include="../../Services/WingetModels.cs" />
     <Compile Include="../../Services/DaSiJson.cs" />
     <Compile Include="../../Services/WhatsNew.cs" />
     <Compile Include="../../Services/ProcessRunner.cs" />
+    <Compile Include="../../Services/DebugLog.cs" />
     <Compile Include="../../Services/SystemHelpers.cs" />
     <Compile Include="../../Services/PerformanceMode.cs" />
     <Compile Include="../../Services/CancellationTokenState.cs" />

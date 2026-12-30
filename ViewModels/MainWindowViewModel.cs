@@ -47,7 +47,7 @@ public partial class MainWindowViewModel : ObservableObject
         => Tr("Warte auf Eingabe...\r\nBitte wähle zuerst die benötigten Pfade.\r\n",
               "Waiting for input...\r\nPlease select the required paths first.\r\n");
 
-    public string WindowTitle => $"Windows DaSi Tool {ShownVersion}";
+    public string WindowTitle => $"Windows DaSi Tool {ShownVersion}" + DebugLog.TitleSuffix;
 
     // ---- Bound state ----
     [ObservableProperty] private string _logText = "";
@@ -241,7 +241,9 @@ public partial class MainWindowViewModel : ObservableObject
         {
             try
             {
-                await Task.Delay(900, cts.Token); // wait briefly until the selection has "settled"
+                // Wait briefly until the selection has "settled". A new click in
+                // between cancels the wait - without an exception for each click.
+                await Task.Delay(900, cts.Token).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
                 if (cts.Token.IsCancellationRequested) return;
                 await Dispatcher.UIThread.InvokeAsync(async () =>
                 {
@@ -413,7 +415,78 @@ public partial class MainWindowViewModel : ObservableObject
     // When a size-relevant selection changes, trigger the automatic calculation.
     partial void OnSelUserChanged(bool value)
     {
+        OnPropertyChanged(nameof(UserButtonVisible));
         ScheduleAutoStorageCheck();
+    }
+
+    // ---- Windows user profile: untick single folders ----
+    //
+    // "Anpassen …" next to the box, as in CLInstall: every folder directly in
+    // the profile, ticked from the start. What is unticked is neither backed
+    // up nor written back; the button then reads "Angepasst …". The choice
+    // lasts while the program is open and only for the direction it was made
+    // for.
+    private HashSet<string> _profileLeftOut = new(StringComparer.OrdinalIgnoreCase);
+    private bool _profilePicking;
+
+    /// <summary>The unticked folders of the profile (names such as "Downloads").</summary>
+    public IReadOnlyCollection<string> ProfileLeftOut => _profileLeftOut;
+    public string UserButtonText => _profileLeftOut.Count > 0 ? Tr("Angepasst …", "Customized …") : Tr("Anpassen …", "Customize …");
+    public bool UserButtonVisible => SelUser;
+    public string UserButtonTip => _profileLeftOut.Count > 0
+        ? Tr($"Abgewählt: {string.Join(", ", _profileLeftOut.Select(ProfileFolders.Display))}. Ändern über diesen Knopf.",
+             $"Unticked: {string.Join(", ", _profileLeftOut.Select(ProfileFolders.Display))}. Change with this button.")
+        : IsRestoreMode
+            ? Tr("Einzelne Ordner aus der Sicherung abwählen, etwa Downloads oder Videos.", "Untick single folders of the backup, such as Downloads or Videos.")
+            : Tr("Einzelne Ordner des Profils abwählen, etwa Downloads oder Videos.", "Untick single folders of the profile, such as Downloads or Videos.");
+
+    private void NotifyProfileFolders()
+    {
+        OnPropertyChanged(nameof(UserButtonText));
+        OnPropertyChanged(nameof(UserButtonTip));
+        OnPropertyChanged(nameof(ProfileLeftOut));
+    }
+
+    /// <summary>
+    /// Shows the profile's folders - on restore those in the backup - and
+    /// remembers which are unticked. Cancelled: the choice so far stays.
+    /// </summary>
+    [RelayCommand]
+    private async Task ChangeProfileFolders()
+    {
+        if (_profilePicking) return;
+        _profilePicking = true;
+        try
+        {
+            var folder = IsRestoreMode ? Path.Combine(BackupPath, BackupFolders.Profile) : SourcePath;
+            var entries = await Task.Run(() => ProfileFolders.List(folder));
+            if (entries.Count == 0)
+            {
+                Log(Tr($"[INFO] In \"{folder}\" gibt es keine Ordner zum Abwählen.", $"[INFO] There are no folders to untick in \"{folder}\"."));
+                return;
+            }
+            HashSet<string>? picked = null;
+            if (PickProfileFolders is not null) picked = await PickProfileFolders(entries, IsRestoreMode, _profileLeftOut);
+            else if (GetMainWindow() is { } win) picked = await ProfileFolderDialog.Show(win, entries, IsRestoreMode, _profileLeftOut);
+            if (picked is null) return;
+            // Only folders that are in the list: a name from another profile means nothing here.
+            _profileLeftOut = picked.Where(n => entries.Any(e => string.Equals(e.Name, n, StringComparison.OrdinalIgnoreCase)))
+                                    .ToHashSet(StringComparer.OrdinalIgnoreCase);
+            var names = string.Join(", ", entries.Where(e => _profileLeftOut.Contains(e.Name)).Select(e => ProfileFolders.Display(e.Name)));
+            Log(_profileLeftOut.Count == 0
+                ? Tr("[INFO] Benutzerprofil: alle Ordner gewählt.", "[INFO] User profile: all folders selected.")
+                : IsRestoreMode
+                    ? Tr($"[INFO] Vorgemerkt - Benutzerprofil ohne: {names}. Diese Ordner werden nicht zurückgeschrieben.",
+                         $"[INFO] Selected - user profile without: {names}. These folders are not written back.")
+                    : Tr($"[INFO] Vorgemerkt - Benutzerprofil ohne: {names}. Diese Ordner werden nicht gesichert.",
+                         $"[INFO] Selected - user profile without: {names}. These folders are not backed up."));
+        }
+        finally
+        {
+            _profilePicking = false;
+            NotifyProfileFolders();
+            ScheduleAutoStorageCheck();
+        }
     }
 
     partial void OnSelUserAppDataChanged(bool value) => ScheduleAutoStorageCheck();
@@ -433,14 +506,14 @@ public partial class MainWindowViewModel : ObservableObject
     // Like checking any other item, this one only pre-selects: checking the
     // box shows the list, "Übernehmen" (Apply) remembers the folders, and the
     // backup or restore only runs with "Ausgewählte Aktionen starten" (Start
-    // selected actions). The button in the item shows the count and changes
-    // the choice.
+    // selected actions). The button in the item ("Anpassen …", as in CLInstall)
+    // changes the choice; the tooltip names the folders.
     private List<DriveFolders.Entry> _driveFoldersChosen = new();
     private bool _drivePicking;
 
     /// <summary>The pre-selected folders.</summary>
     public IReadOnlyList<DriveFolders.Entry> ChosenDriveFolders => _driveFoldersChosen;
-    public string DriveButtonText => Tr($"{_driveFoldersChosen.Count} Ordner …", $"{_driveFoldersChosen.Count} {(_driveFoldersChosen.Count == 1 ? "folder" : "folders")} …");
+    public string DriveButtonText => Tr("Anpassen …", "Customize …");
     public bool DriveButtonVisible => SelDrive && _driveFoldersChosen.Count > 0;
 
     partial void OnSelDriveChanged(bool value)
@@ -518,11 +591,10 @@ public partial class MainWindowViewModel : ObservableObject
     /// <summary>The pre-selected options - empty as long as none are chosen.</summary>
     public IReadOnlyList<DesignOption> ChosenDesignOptions => _designChosen ?? new List<DesignOption>();
     /// <summary>
-    /// Just the count: the tile is as wide as every other one, and "Design &amp;
-    /// Desktop wiederherstellen" with "2 Optionen …" next to it would wrap. The
+    /// "Anpassen …" like the button at the user profile and in CLInstall; the
     /// tooltip names what is pre-selected.
     /// </summary>
-    public string DesignButtonText => $"{ChosenDesignOptions.Count} …";
+    public string DesignButtonText => Tr("Anpassen …", "Customize …");
     public bool DesignButtonVisible => SelDesignDesktop && ChosenDesignOptions.Count > 0;
 
     /// <summary>What the run does with the item - derived from the choice: the design action, ...</summary>
@@ -787,6 +859,8 @@ public partial class MainWindowViewModel : ObservableObject
         // The choice only applies to the direction it was made for.
         SelDrive = false;
         SelDesignDesktop = false;
+        _profileLeftOut = new(StringComparer.OrdinalIgnoreCase);
+        NotifyProfileFolders();
         OnPropertyChanged(nameof(OwnFolderToggleEnabled));
         ShowTarget();
         CheckAvailability();
@@ -814,6 +888,9 @@ public partial class MainWindowViewModel : ObservableObject
         : Tr("Design & Desktop sichern", "Back up design & desktop");
 
     // ---- Hooks for the tests (tests/DaSiGuiTests) ----
+
+    /// <summary>Replaces the selection of the profile's folders - null: the selection window.</summary>
+    internal Func<IReadOnlyList<ProfileFolders.Entry>, bool, IReadOnlyCollection<string>, Task<HashSet<string>?>>? PickProfileFolders { get; set; }
 
     /// <summary>Replaces the selection of folders under C:\ - null: the selection window.</summary>
     internal Func<IReadOnlyList<DriveFolders.Entry>, bool, IReadOnlyCollection<string>, Task<List<DriveFolders.Entry>?>>? PickDriveFolders { get; set; }
@@ -846,6 +923,8 @@ public partial class MainWindowViewModel : ObservableObject
         };
         _winget = new WingetService(_runner, _cancel, Log);
         _backup.Winget = _winget;
+
+        if (DebugLog.Active) PropertyChanged += (_, e) => RecordState(e.PropertyName);
 
         // Take the language from the Windows display language (fallback: German).
         // Sets Localizer directly, so the welcome text matches right away.
@@ -907,9 +986,40 @@ public partial class MainWindowViewModel : ObservableObject
     /// </summary>
     private int _actionErrors;
 
+    /// <summary>
+    /// For the debug log: what the window shows at the moment - busy or free,
+    /// the progress line, the paths, language and theme. The progress line
+    /// (file counter of a copy) at most once per second.
+    /// </summary>
+    internal void RecordState(string? name)
+    {
+        var (value, interval) = name switch
+        {
+            nameof(UiEnabled)             => (UiEnabled ? "ja" : "nein", TimeSpan.Zero),
+            nameof(IsActionRunning)       => (IsActionRunning ? "ja" : "nein", TimeSpan.Zero),
+            nameof(ProgressText)          => (ProgressText, TimeSpan.FromSeconds(1)),
+            nameof(IsRestoreMode)         => (IsRestoreMode ? "Wiederherstellen" : "Sichern", TimeSpan.Zero),
+            nameof(SourcePath)            => (SourcePath, TimeSpan.Zero),
+            nameof(BackupPath)            => (BackupPath, TimeSpan.Zero),
+            nameof(SelectedProfile)       => (SelectedProfile ?? "", TimeSpan.Zero),
+            nameof(StorageInfo)           => (StorageInfo, TimeSpan.Zero),
+            nameof(DetailedLogging)       => (DetailedLogging ? "an" : "aus", TimeSpan.Zero),
+            nameof(UpdateAvailable)       => (UpdateAvailable ? "ja" : "nein", TimeSpan.Zero),
+            // -1 while the selection changes - then only the number.
+            nameof(SelectedLanguageIndex) => (SelectedLanguageIndex >= 0 && SelectedLanguageIndex < Languages.Count
+                                                  ? Languages[SelectedLanguageIndex] : SelectedLanguageIndex.ToString(), TimeSpan.Zero),
+            nameof(IsLightTheme)          => (IsLightTheme ? "hell" : "dunkel", TimeSpan.Zero),
+            _                             => ((string?)null, TimeSpan.Zero)
+        };
+        if (value is not null) DebugLog.State(name!, value, interval);
+    }
+
     private void Log(string text)
     {
         if (ActionOutcome.IsErrorLine(text)) System.Threading.Interlocked.Increment(ref _actionErrors);
+        // The same line into the debug log - a percentage only as a state, at most once a second.
+        if (ActionOutcome.IsProgressLine(text)) DebugLog.State("Fortschritt", text.Trim(), TimeSpan.FromSeconds(1));
+        else DebugLog.Write("Protokoll", text.Trim('\r', '\n'));
 
         string snapshot;
         lock (_logLock)
@@ -1026,6 +1136,7 @@ public partial class MainWindowViewModel : ObservableObject
             bool selUser = SelUser;
             bool selAppData = SelUserAppData;
             bool selCloud = SelUserCloud;
+            var leftOut = _profileLeftOut.ToList();
             var relPaths = SelectedProfileRelPaths();
             var restoreSubdirs = SelectedBackupSubdirs(); // restore only
             // Folders under C:\: for a backup the folders themselves, for a restore their copy in the backup.
@@ -1046,7 +1157,7 @@ public partial class MainWindowViewModel : ObservableObject
                         // count here either.
                         if (sub == BackupFolders.Profile && System.IO.Directory.Exists(full))
                             size += SystemHelpers.GetDirectorySize(full,
-                                        ProfileExcludes.Build(full, selAppData, selCloud), ct);
+                                        ProfileExcludes.Build(full, selAppData, selCloud, leftOut), ct);
                         else if (System.IO.Directory.Exists(full))
                             size += SystemHelpers.GetDirectorySize(full, ct: ct);
                         else if (System.IO.File.Exists(full))
@@ -1075,7 +1186,7 @@ public partial class MainWindowViewModel : ObservableObject
                     // Backup: sum of ALL selected sources.
                     if (selUser && !string.IsNullOrWhiteSpace(sourcePath))
                         size += SystemHelpers.GetDirectorySize(sourcePath,
-                                    BackupService.GetProfileExcludes(sourcePath, selAppData, selCloud), ct);
+                                    BackupService.GetProfileExcludes(sourcePath, selAppData, selCloud, leftOut), ct);
 
                     // Without the profile: AppData (without caches) and cloud folders on their own.
                     if (!selUser && !string.IsNullOrWhiteSpace(sourcePath))
@@ -1184,6 +1295,7 @@ public partial class MainWindowViewModel : ObservableObject
         {
             _logBuffer.Clear();
             _logUntouched = true;
+            DebugLog.Write("Protokoll", "(Protokoll im Fenster geleert)");
             var snapshot = "";
             Dispatcher.UIThread.Post(() => LogText = snapshot);
         }
@@ -1261,7 +1373,8 @@ public partial class MainWindowViewModel : ObservableObject
     private async Task<bool> ConfirmDesktopWithoutProfileAsync()
     {
         var (source, backup, profile, appData, cloud) = (SourcePath, BackupPath, SelUser, SelUserAppData, SelUserCloud);
-        var (coverage, desktop) = await Task.Run(() => BackupService.DesktopCoverage(source, backup, profile, appData, cloud));
+        var leftOut = _profileLeftOut.ToList();
+        var (coverage, desktop) = await Task.Run(() => BackupService.DesktopCoverage(source, backup, profile, appData, cloud, leftOut));
         if (coverage == DesktopFiles.Coverage.InBackup) return true;
 
         bool noProfile = coverage == DesktopFiles.Coverage.ProfileNotBackedUp;
@@ -1576,6 +1689,7 @@ public partial class MainWindowViewModel : ObservableObject
         // without it as actions of their own (see BuildTaskList).
         _backup.IncludeAppData = SelUserAppData;
         _backup.IncludeCloud = SelUserCloud;
+        _backup.ProfileLeftOut = _profileLeftOut.ToList();
         // Without the profile the desktop icons part backs up the desktop's files as well.
         _backup.BacksUpProfile = !IsRestoreMode && SelUser;
 
@@ -1741,6 +1855,8 @@ public partial class MainWindowViewModel : ObservableObject
             System.Threading.Interlocked.Exchange(ref _actionErrors, 0);
             // The name in the current language - the internal key of the queue is English.
             Log(Tr($"\r\n--- Führe Aktion aus: {FriendlyAction(choice)} ---", $"\r\n--- Running action: {FriendlyAction(choice)} ---"));
+            DebugLog.Write("Aktion", $"Beginn {index} von {total}: {choice}");
+            var actionClock = System.Diagnostics.Stopwatch.StartNew();
 
             bool ok = true;
             try
@@ -1797,6 +1913,9 @@ public partial class MainWindowViewModel : ObservableObject
 
             // Successful means: no exception, no error line, no cancellation.
             if (System.Threading.Volatile.Read(ref _actionErrors) > 0 || _cancel.IsCancelled) ok = false;
+            DebugLog.Write("Aktion", $"Ende nach {DebugLog.Duration(actionClock.Elapsed)}: {choice} - "
+                                     + (ok ? "erfolgreich" : $"nicht erfolgreich ({System.Threading.Volatile.Read(ref _actionErrors)} Fehlerzeilen"
+                                                             + (_cancel.IsCancelled ? ", abgebrochen" : "") + ")"));
 
             results.Add((choice, ok));
             await Task.Delay(1000);
@@ -2027,7 +2146,8 @@ public partial class MainWindowViewModel : ObservableObject
             // was just installed - and shows once what is new.
             WhatsNew.RememberPrevious(VersionString);
 
-            var script = UpdateService.WriteUpdateScript(target, current);
+            // With the debug log on, the new version starts with -Debug as well.
+            var script = UpdateService.WriteUpdateScript(target, current, DebugLog.RestartArguments);
             UpdateService.StartUpdateScript(script, target, current);
 
             GetMainWindow()?.Close();

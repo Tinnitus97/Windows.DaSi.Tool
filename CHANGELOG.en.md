@@ -20,6 +20,60 @@ concerns the build goes under `### Internal` and is not shown.
   compiled to machine code in advance, nothing has to be compiled at the start
   any more. Measured there: 0.4 instead of 0.8 s until the window is fully
   drawn. It is still one EXE without installation.
+- **Design & Desktop: groups fold away, as in CLInstall.** The arrow in front
+  of a group collapses it, "Collapse all" at the top right all of them at
+  once. The heading keeps counting, such as "Desktop and taskbar (2 of 3)", and
+  what was collapsed stays collapsed while the tool is open. The buttons in the
+  tiles for the folders under C:\ and for design & desktop are now called
+  "Customize …" as well, as in CLInstall; the tooltip says what is selected.
+
+### Added
+
+- **Windows user profile: untick single folders.** When the profile is
+  ticked, "Customize …" appears next to it, the same button as in CLInstall.
+  It lists the folders of the profile with their size, such as Documents,
+  Downloads or Videos. What is unticked is not backed up and not written back
+  on restore; then the list shows the folders of the backup. AppData and the
+  cloud folders keep their own boxes, files directly in the profile folder
+  always go along.
+
+- **Debug log for troubleshooting: `WindowsDaSiTool.exe -Debug`.** With the
+  switch the tool writes down everything it does and everything that happens
+  to it, in a file on the desktop (`WindowsDaSiTool_Debug_<date>_<time>.log`):
+  every click, every selection and input, every window and every question with
+  its answer, every action with duration and result, every program started
+  (robocopy, netsh, winget, PowerShell) with command, exit code and output,
+  every request to the network and every exception with the place it came
+  from. The window title then ends in "– Debug", and after an update the new
+  version starts with the switch again. Keys and passwords in addresses and
+  commands are replaced by stars. Without the switch nothing changes.
+
+### Fixed
+
+- **Printers: no more "[ERROR]" for drivers Windows brings along anyway.** If
+  the backup comes from another Windows build, PrintBrm refuses the drivers of
+  Windows itself ("Microsoft IPP Class Driver", "Universal Print Class Driver"
+  …) with 0x800b010a. They are on the new PC already, though, and the printers
+  work. Such drivers now count as present and only appear as a note in the log.
+- **Programs whose setup does not run with administrator rights come
+  along.** First winget tries the setup for all users. That brings Visual
+  Studio Code back ("You cancelled the installation", although nobody had).
+  If there is none, as with Spotify, the tool installs the program without
+  administrator rights for the signed-in user, through a short task in Task
+  Scheduler.
+- **Clearer winget errors.** If a program cannot be installed in any of these
+  ways, the log says how to do it by hand afterwards. If the setup itself
+  reports an error, its value is explained, e.g. "not enough free space" for
+  Visual Studio instead of just a long number. And if the Windows drive is
+  almost full, the free space is shown right with it.
+- **Ending browsers and other programs without a flood of errors.** Each
+  process is ended on its own. If one refused access (seen with Edge), the
+  others used to stay open until the next round.
+- **Restoring the design on a laptop on battery, too.** The tool applies the
+  design through a short task in the Task Scheduler for the signed-in user.
+  Without settings of their own, Windows only starts such tasks on mains power,
+  so on battery the old design stayed. Now the task starts on battery too and
+  keeps running when the plug is pulled.
 
 ### Internal
 

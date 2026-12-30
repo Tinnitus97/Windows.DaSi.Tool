@@ -104,6 +104,7 @@ public static class NativeDlls
                 foreach (var file in open) Loaded[Path.GetFileNameWithoutExtension(file!.Name)] = Load(file.Name);
                 Locked.AddRange(open!);
                 foreach (var assembly in redirect) NativeLibrary.SetDllImportResolver(assembly, Resolve);
+                DebugLog.Write("Start", "Grafik-DLLs bereit: " + string.Join(", ", open.Select(f => f!.Name)));
                 return;
             }
             catch (Exception ex)

@@ -21,6 +21,62 @@ Prüfungen fehl. Was nur den Bau betrifft, gehört unter `### Intern`.
   vorab in Maschinencode übersetzt, beim Start muss nichts mehr übersetzt
   werden. Dort gemessen: 0,4 statt 0,8 s bis zum fertigen Fenster. Es bleibt
   bei einer EXE ohne Installation.
+- **Design & Desktop: Gruppen lassen sich einklappen, wie in CLInstall.** Der
+  Pfeil vor einer Gruppe klappt sie zu, „Alle einklappen“ oben rechts alle auf
+  einmal. Die Überschrift zählt weiter mit, etwa „Desktop und Taskleiste (2 von
+  3)“, und solange das Tool offen ist, bleibt zu, was zugeklappt war. Auch die
+  Knöpfe in den Kacheln „Ordner unter C:\“ und „Design & Desktop“ heißen jetzt
+  „Anpassen …“ wie in CLInstall; was vorgemerkt ist, steht im Tooltip.
+
+### Hinzugefügt
+
+- **Windows Benutzerprofil: einzelne Ordner abwählen.** Ist das Profil
+  angehakt, steht daneben „Anpassen …“, derselbe Knopf wie in CLInstall. Er
+  zeigt die Ordner des Profils mit ihrer Größe, etwa Dokumente, Downloads oder
+  Videos. Was abgewählt ist, wird nicht gesichert und beim Wiederherstellen nicht
+  zurückgeschrieben; dann stehen die Ordner der Sicherung in der Liste. AppData
+  und die Cloud-Ordner behalten ihre eigenen Haken, Dateien direkt im
+  Profilordner kommen immer mit.
+
+- **Debug-Protokoll für die Fehlersuche: `WindowsDaSiTool.exe -Debug`.** Mit
+  dem Schalter schreibt das Tool alles mit, was es tut und was ihm passiert, in
+  eine Datei auf dem Desktop (`WindowsDaSiTool_Debug_<Datum>_<Uhrzeit>.log`):
+  jeden Klick, jede Auswahl und Eingabe, jedes Fenster und jede Rückfrage samt
+  Antwort, jede Aktion mit Dauer und Ergebnis, jedes gestartete Programm
+  (robocopy, netsh, winget, PowerShell) mit Befehl, Rückgabewert und Ausgabe,
+  jeden Abruf aus dem Netz und jede Ausnahme mit der Stelle, an der sie
+  entstand. Der Fenstertitel endet dann auf „– Debug“, und nach einem Update
+  startet die neue Fassung wieder mit dem Schalter. Schlüssel und Kennwörter in
+  Adressen und Befehlen sind durch Sterne ersetzt. Ohne den Schalter ändert sich
+  nichts.
+
+### Behoben
+
+- **Drucker: kein „[FEHLER]“ mehr wegen Treibern, die Windows schon mitbringt.**
+  Stammt die Sicherung von einem anderen Windows-Stand, lehnt PrintBrm die
+  Windows-eigenen Treiber („Microsoft IPP Class Driver“, „Universal Print Class
+  Driver“ …) mit 0x800b010a ab. Sie sind auf dem neuen PC aber schon da, die
+  Drucker funktionieren. Solche Treiber zählen jetzt als vorhanden und stehen
+  nur noch als Hinweis im Protokoll.
+- **Programme, deren Setup nicht mit Administratorrechten läuft, kommen
+  mit.** Zuerst versucht winget das Setup für alle Benutzer. So kommt Visual
+  Studio Code wieder mit („Sie haben die Installation abgebrochen“, obwohl
+  niemand abgebrochen hatte). Gibt es keins, wie bei Spotify, installiert das
+  Tool das Programm ohne Administratorrechte für den angemeldeten Benutzer,
+  über eine kurze Aufgabe in der Aufgabenplanung.
+- **Klarere Winget-Fehler.** Lässt sich ein Programm auf keinem dieser Wege
+  installieren, steht im Protokoll, wie es danach von Hand geht. Meldet das Setup
+  selbst einen Fehler, wird dessen Wert erklärt, etwa „nicht genug
+  Speicherplatz“ bei Visual Studio statt nur einer langen Zahl. Und ist das
+  Windows-Laufwerk fast voll, steht der freie Platz gleich dabei.
+- **Browser und andere Programme beenden ohne Fehlerflut.** Jeder Prozess
+  wird einzeln beendet. Verweigerte einer den Zugriff (gesehen bei Edge),
+  blieben die übrigen bisher bis zur nächsten Runde offen.
+- **Design auch auf dem Laptop im Akkubetrieb zurückschreiben.** Das Design
+  setzt das Tool über eine kurze Aufgabe in der Aufgabenplanung beim
+  angemeldeten Benutzer. Ohne eigene Einstellung startet Windows solche
+  Aufgaben nur im Netzbetrieb, am Akku blieb das alte Design. Jetzt startet die
+  Aufgabe auch am Akku und läuft weiter, wenn der Stecker gezogen wird.
 
 ### Intern
 

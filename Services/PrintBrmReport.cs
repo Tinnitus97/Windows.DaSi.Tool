@@ -136,6 +136,42 @@ public static class PrintBrmReport
     public static bool IsAppPrinter(Failure f)
         => f.Kind == Kind.Printer && Regex.IsMatch(f.Name, @"^OneNote (for|für) Windows 10$", RegexOptions.IgnoreCase);
 
+    /// <summary>
+    /// "Universal Print Class Driver, Windows x64, None" -> its name and its
+    /// environment ("Windows x64", "Windows NT x86"). null if it is not built like that.
+    /// </summary>
+    public static (string Name, string Environment)? DriverIdentity(string name)
+    {
+        var parts = name.Split(", ");
+        if (parts.Length < 3) return null;
+        var driver = string.Join(", ", parts[..^2]).Trim();
+        var environment = parts[^2].Trim();
+        return driver.Length > 0 && environment.StartsWith("Windows", StringComparison.OrdinalIgnoreCase) ? (driver, environment) : null;
+    }
+
+    /// <summary>
+    /// Is this printer driver installed on this PC? Under
+    /// HKLM\SYSTEM\CurrentControlSet\Control\Print\Environments\&lt;environment&gt;\Drivers\Version-3 or -4,
+    /// where the spooler keeps them. false outside Windows.
+    /// </summary>
+    public static bool DriverInstalled(string name, string environment)
+    {
+        if (!OperatingSystem.IsWindows() || name.Contains('\\') || environment.Contains('\\')) return false;
+        try
+        {
+            using var drivers = Microsoft.Win32.Registry.LocalMachine.OpenSubKey(
+                $@"SYSTEM\CurrentControlSet\Control\Print\Environments\{environment}\Drivers");
+            if (drivers is null) return false;
+            foreach (var version in drivers.GetSubKeyNames())
+            {
+                using var driver = drivers.OpenSubKey(version + "\\" + name);
+                if (driver is not null) return true;
+            }
+        }
+        catch { /* no access - then it does not count as present */ }
+        return false;
+    }
+
     /// <summary>"Fax Driver, Windows x64, None" -> "Fax Driver, Windows x64" - the "None" says nothing.</summary>
     internal static string DisplayName(string name)
         => Regex.Replace(name, @",\s*None$", "", RegexOptions.IgnoreCase);
@@ -169,17 +205,29 @@ public static class PrintBrmReport
     /// The log lines for a restore in which PrintBrm names single objects that
     /// failed. null if the output names none - then the caller judges as before.
     /// </summary>
-    public static IReadOnlyList<string>? Describe(Result r)
+    /// <param name="driverPresent">
+    /// Is a driver (name, environment) on this PC already? Then it does not
+    /// matter that PrintBrm could not bring it back. Seen 2026-12-30: the
+    /// drivers of Windows itself ("Microsoft IPP Class Driver", "Universal Print
+    /// Class Driver" ...) failed with 0x800b010a on another Windows build - and
+    /// the restore said "[FEHLER]", although both printers worked.
+    /// </param>
+    public static IReadOnlyList<string>? Describe(Result r, Func<string, string, bool>? driverPresent = null)
     {
         if (r.Failed.Count == 0) return null;
         var lines = new List<string>();
-        var real = r.Failed.Where(f => !IsAppPrinter(f)).ToList();
+        bool Present(Failure f) => f.Kind == Kind.Driver && driverPresent is not null
+                                   && DriverIdentity(f.Name) is { } d && driverPresent(d.Name, d.Environment);
+        var present = r.Failed.Where(Present).ToList();
+        var real = r.Failed.Where(f => !IsAppPrinter(f) && !present.Contains(f)).ToList();
         var app = r.Failed.Where(IsAppPrinter).ToList();
 
-        // Per kind of the listing: how many came back.
+        // Per kind of the listing: how many came back - a driver that is here
+        // already counts as there.
         var counts = r.Listed
             .Where(s => s.Kind != Kind.Other)
-            .Select(s => Count(s.Kind, s.Items.Count - r.Failed.Count(f => f.Heading == s.Heading || s.Heading.EndsWith(" " + f.Heading, StringComparison.Ordinal)), s.Items.Count))
+            .Select(s => Count(s.Kind, s.Items.Count - r.Failed.Count(f => !present.Contains(f)
+                                                                           && (f.Heading == s.Heading || s.Heading.EndsWith(" " + f.Heading, StringComparison.Ordinal))), s.Items.Count))
             .ToList();
         var balance = counts.Count > 0 ? ": " + string.Join(", ", counts) : "";
 
@@ -208,6 +256,15 @@ public static class PrintBrmReport
                              + "(z. B. vom Hersteller), dann \"Drucker\" noch einmal wiederherstellen.",
                              "[INFO] Remedy for 0x80070705 (printer driver unknown): the printer's driver is missing here. Install the driver "
                              + "(e.g. from the manufacturer), then restore \"Printers\" once more."));
+        if (present.Count > 0)
+        {
+            var names = string.Join(", ", present.Select(f => DriverIdentity(f.Name)!.Value.Name).Distinct());
+            var codes = string.Join(", ", present.Select(f => f.Code).Distinct());
+            lines.Add(Loc.Tr($"[INFO] {(present.Count == 1 ? "1 Treiber ist" : $"{present.Count} Treiber sind")} auf diesem PC schon vorhanden, meist gehören sie zu Windows selbst - "
+                             + $"dass PrintBrm {(present.Count == 1 ? "ihn" : "sie")} aus der Sicherung nicht noch einmal einspielen konnte ({codes}), schadet nicht: {names}.",
+                             $"[INFO] {(present.Count == 1 ? "1 driver is" : $"{present.Count} drivers are")} already on this PC, mostly they belong to Windows itself - "
+                             + $"that PrintBrm could not bring {(present.Count == 1 ? "it" : "them")} back from the backup ({codes}) does no harm: {names}."));
+        }
         foreach (var f in app)
             lines.Add(Loc.Tr($"[INFO] \"{f.Name}\" gehört zur alten OneNote-App für Windows 10 und lässt sich nicht übertragen. "
                              + "Das aktuelle OneNote richtet seinen Drucker selbst ein.",

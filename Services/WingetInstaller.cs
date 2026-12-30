@@ -83,6 +83,14 @@ public static class WingetInstaller
     public static string Encode(string script) => Convert.ToBase64String(Encoding.Unicode.GetBytes(script));
 
     /// <summary>
+    /// The first line of every script: no progress display. With redirected
+    /// output PowerShell writes it to the error output as XML ("#&lt; CLIXML
+    /// &lt;Objs ...&gt;Module werden für erstmalige Verwendung vorbereitet") -
+    /// seen 2026-12-30 in the debug log, and it would end up in an error message.
+    /// </summary>
+    internal const string Quiet = "$ProgressPreference = 'SilentlyContinue'\n";
+
+    /// <summary>
     /// Downloads App Installer and its dependencies and installs them for the
     /// user the tool runs as. true if the installation worked.
     /// </summary>
@@ -99,7 +107,7 @@ public static class WingetInstaller
 
             var zip = Path.Combine(folder, DependenciesFile);
             var bundle = Path.Combine(folder, BundleFile);
-            using (var client = new HttpClient { Timeout = DownloadTimeout })
+            using (var client = new HttpClient(DebugLog.Handler()) { Timeout = DownloadTimeout })
             {
                 client.DefaultRequestHeaders.UserAgent.ParseAdd("WindowsDaSiTool");
                 if (!await Load(client, source + DependenciesFile, zip, Loc.Tr("Abhängigkeiten", "dependencies"), log, cancelled, ct)) return false;
@@ -170,6 +178,7 @@ public static class WingetInstaller
     /// <summary>Windows PowerShell 5.1 - Add-AppxPackage is reliably available there (unlike in pwsh 7).</summary>
     private static async Task<(int Code, string Output)> PowerShell(string script, CancellationToken ct)
     {
+        script = Quiet + script;
         var psi = new ProcessStartInfo("powershell.exe",
             "-NoProfile -NonInteractive -ExecutionPolicy Bypass -EncodedCommand " + Encode(script))
         {
@@ -179,6 +188,8 @@ public static class WingetInstaller
             CreateNoWindow = true,
         };
         using var p = Process.Start(psi) ?? throw new InvalidOperationException(Loc.Tr("powershell.exe ließ sich nicht starten.", "powershell.exe could not be started."));
+        // The script itself instead of its Base64 - that says what ran.
+        var clock = DebugLog.Started(psi, p, "-EncodedCommand (Skript:)" + Environment.NewLine + script);
         var output = p.StandardOutput.ReadToEndAsync(ct);
         var err = p.StandardError.ReadToEndAsync(ct);
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
@@ -187,8 +198,11 @@ public static class WingetInstaller
         catch (OperationCanceledException)
         {
             try { p.Kill(true); } catch { }
+            DebugLog.Finished(psi, p, clock, null, "Zeitlimit überschritten - beendet");
             return (-1, Loc.Tr("Zeitlimit überschritten", "time limit exceeded"));
         }
-        return (p.ExitCode, (await output) + "\n" + (await err));
+        var text = (await output) + "\n" + (await err);
+        DebugLog.Finished(psi, p, clock, DebugLog.Lines(text));
+        return (p.ExitCode, text);
     }
 }
