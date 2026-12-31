@@ -1168,10 +1168,31 @@ internal static class Program
             Check("restore: the folders of the backup are offered",
                 restoring == true && offered!.Select(e => e.Name).SequenceEqual(new[] { "Pictures", "Music" })
                 && vm.LogText.Contains("Vorgemerkt - Benutzerprofil ohne: Musik. Diese Ordner werden nicht zurückgeschrieben."), vm.LogText);
-            vm.BackupPath = Path.Combine(root, "LeereSicherung");
-            var lines = vm.LogText.Length;
-            await vm.ChangeProfileFoldersCommand.ExecuteAsync(null);
-            Check("no folders there: a line in the log instead of an empty list", vm.LogText[lines..].Contains("keine Ordner zum Abwählen"), vm.LogText[lines..]);
+            // Nothing to show: a window that says why, not an empty list.
+            async Task Explains(string expected, string name)
+            {
+                var run = vm.ChangeProfileFoldersCommand.ExecuteAsync(null);
+                await Answer(w, "OK", expected, name);
+                await run;
+            }
+            var empty = Path.Combine(root, "LeereSicherung");
+            Directory.CreateDirectory(Path.Combine(empty, "Benutzerprofil"));
+            vm.BackupPath = empty;
+            await Explains("gibt es keine Ordner zum Abwählen", "restore, profile without folders: says so in a window");
+            vm.BackupPath = Path.Combine(root, "OhneProfil");
+            Directory.CreateDirectory(vm.BackupPath);
+            await Explains("liegt kein Benutzerprofil", "restore, backup without a profile: says so");
+            vm.BackupPath = "";
+            await Explains("Bitte wähle zuerst oben unter \"Backup-Ziel/Quelle\" die Sicherung", "restore without a backup chosen: asks for it - not \"\" in the log");
+            Click(Element<RadioButton>(w, "Sichern"));
+            vm.SelUser = true;
+            vm.SourcePath = "";
+            Render();
+            Click(All<Button>(w).First(b => b.Command == vm.ChangeProfileFoldersCommand));
+            await Answer(w, "OK", "Bitte wähle zuerst oben das Benutzerprofil", "backup without a profile chosen: the button asks for it");
+            vm.SourcePath = Path.Combine(root, "GibtEsNicht");
+            await Explains("wurde nicht gefunden", "backup, profile that does not exist: says so");
+            Check("nothing to show: no line with an empty path in the log", !vm.LogText.Contains("In \"\""), vm.LogText);
         }
         finally
         {

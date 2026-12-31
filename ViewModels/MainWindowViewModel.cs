@@ -458,11 +458,27 @@ public partial class MainWindowViewModel : ObservableObject
         _profilePicking = true;
         try
         {
-            var folder = IsRestoreMode ? Path.Combine(BackupPath, BackupFolders.Profile) : SourcePath;
+            // Nothing chosen above yet: say so in a window - the click asked for one. Without
+            // this the restore looked for "Benutzerprofil" next to the EXE.
+            var chosen = IsRestoreMode ? BackupPath : SourcePath;
+            if (string.IsNullOrWhiteSpace(chosen))
+            {
+                await ShowInfo(Tr("Benutzerprofil anpassen", "Customize user profile"), IsRestoreMode
+                    ? Tr("Bitte wähle zuerst oben unter \"Backup-Ziel/Quelle\" die Sicherung. Dann zeigt \"Anpassen …\" die Ordner des gesicherten Profils.",
+                         "Please choose the backup under \"Backup target/source\" at the top first. Then \"Customize …\" shows the folders of the backed-up profile.")
+                    : Tr("Bitte wähle zuerst oben das Benutzerprofil. Dann zeigt \"Anpassen …\" seine Ordner zum Abwählen.",
+                         "Please choose the user profile at the top first. Then \"Customize …\" shows its folders to untick."));
+                return;
+            }
+            var folder = IsRestoreMode ? Path.Combine(chosen, BackupFolders.Profile) : chosen;
             var entries = await Task.Run(() => ProfileFolders.List(folder));
             if (entries.Count == 0)
             {
-                Log(Tr($"[INFO] In \"{folder}\" gibt es keine Ordner zum Abwählen.", $"[INFO] There are no folders to untick in \"{folder}\"."));
+                var there = Directory.Exists(folder);
+                await ShowInfo(Tr("Benutzerprofil anpassen", "Customize user profile"),
+                    !there && IsRestoreMode ? Tr($"In der Sicherung \"{chosen}\" liegt kein Benutzerprofil.", $"The backup \"{chosen}\" holds no user profile.")
+                    : !there ? Tr($"Das Benutzerprofil \"{folder}\" wurde nicht gefunden.", $"The user profile \"{folder}\" was not found.")
+                    : Tr($"In \"{folder}\" gibt es keine Ordner zum Abwählen.", $"There are no folders to untick in \"{folder}\"."));
                 return;
             }
             HashSet<string>? picked = null;
