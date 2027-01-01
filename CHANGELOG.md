@@ -12,7 +12,7 @@ Prüfungen fehl. Was nur den Bau betrifft, gehört unter `### Intern`.
 
 ---
 
-## [Unveröffentlicht]
+## [1.4.0] - 2027-01-01
 
 ### Geändert
 
