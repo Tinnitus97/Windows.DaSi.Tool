@@ -34,7 +34,7 @@ public sealed record VersionNotes(string Version, string Date, IReadOnlyList<Not
 /// If it cannot be used up, nothing is shown. And it lives on the PC, not next
 /// to the program: on any other PC there is none.
 ///
-/// Taken over from the COMPULAN Skript-Launcher.
+/// Taken over from the Skript-Launcher.
 /// </summary>
 public static class WhatsNew
 {

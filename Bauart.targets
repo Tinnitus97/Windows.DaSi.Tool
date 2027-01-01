@@ -12,7 +12,7 @@
                                packed in, trimmed and precompiled (ReadyToRun).
       (none)                   the ordinary build for developing, as before.
 
-    Taken over from the COMPULAN Skript-Launcher, built the same way (.NET 10,
+    Taken over from the Skript-Launcher, built the same way (.NET 10,
     Avalonia, one EXE). Measured there in December 2026 on a GitHub Windows
     runner, start until the window is fully drawn on a "new PC":
 

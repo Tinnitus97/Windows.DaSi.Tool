@@ -8,7 +8,7 @@
  handed out.
 
  Runs under Windows PowerShell 5.1 and PowerShell 7. The program is ended
- afterwards. Taken over from the COMPULAN Skript-Launcher.
+ afterwards. Taken over from the Skript-Launcher.
 #>
 param(
     [string]$Exe = (Join-Path (Get-Location) 'publish\WindowsDaSiTool.exe'),
