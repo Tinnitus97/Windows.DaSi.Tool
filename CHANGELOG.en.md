@@ -11,7 +11,7 @@ concerns the build goes under `### Internal` and is not shown.
 
 ---
 
-## [Unreleased]
+## [1.4.0] - 2027-01-01
 
 ### Changed
 
