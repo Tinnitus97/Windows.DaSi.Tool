@@ -17,7 +17,7 @@ Prüfungen fehl. Was nur den Bau betrifft, gehört unter `### Intern`.
 ### Geändert
 
 - **Startet noch schneller, und die EXE ist kleiner.** Das Windows DaSi Tool
-  wird jetzt wie der COMPULAN Skript-Launcher mit Native AOT gebaut: Alles ist
+  wird jetzt wie der Skript-Launcher mit Native AOT gebaut: Alles ist
   vorab in Maschinencode übersetzt, beim Start muss nichts mehr übersetzt
   werden. Dort gemessen: 0,4 statt 0,8 s bis zum fertigen Fenster. Es bleibt
   bei einer EXE ohne Installation.
@@ -101,7 +101,7 @@ Prüfungen fehl. Was nur den Bau betrifft, gehört unter `### Intern`.
 
 - **Startet schneller, und die EXE ist kleiner.** Das Windows DaSi Tool wird
   jetzt gekürzt und vorübersetzt ausgeliefert: Ungenutzter Code fällt weg, der
-  Rest ist vorab in Maschinencode übersetzt. Am COMPULAN Skript-Launcher, der
+  Rest ist vorab in Maschinencode übersetzt. Am Skript-Launcher, der
   genauso gebaut ist, gemessen: 0,8 statt 1,8 s bis zum Fenster. Es bleibt bei
   einer EXE ohne Installation.
 
