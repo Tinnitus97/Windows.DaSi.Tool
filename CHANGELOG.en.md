@@ -15,8 +15,8 @@ concerns the build goes under `### Internal` and is not shown.
 
 ### Changed
 
-- **Starts even faster, and the EXE is smaller.** Like the COMPULAN Skript
-  Launcher, the Windows DaSi Tool is now built with Native AOT: everything is
+- **Starts even faster, and the EXE is smaller.** Like the Skript-Launcher,
+  the Windows DaSi Tool is now built with Native AOT: everything is
   compiled to machine code in advance, nothing has to be compiled at the start
   any more. Measured there: 0.4 instead of 0.8 s until the window is fully
   drawn. It is still one EXE without installation.
@@ -98,7 +98,7 @@ concerns the build goes under `### Internal` and is not shown.
 
 - **Starts faster, and the EXE is smaller.** The Windows DaSi Tool is now
   delivered trimmed and precompiled: unused code is left out, the rest is
-  compiled to machine code in advance. Measured on the COMPULAN
+  compiled to machine code in advance. Measured on the
   Skript-Launcher, which is built the same way: 0.8 instead of 1.8 s until the
   window appears. It is still one EXE without installation.
 
