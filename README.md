@@ -175,6 +175,10 @@ beim Lauf. AppData und die Cloud-Ordner stehen nicht in der Liste, sie haben ihr
 Haken; Dateien direkt im Profilordner kommen immer mit. Wird der Desktop abgewählt, sichert
 *Design & Desktop* die Verknüpfungen der Desktop-Symbole selbst mit.
 
+<div align="center">
+<img src="docs/images/profile-folders.png" alt="Die Ordner des Benutzerprofils mit ihren Größen, Downloads und Gespeicherte Spiele abgewählt" width="460">
+</div>
+
 ### Auf einen anderen Rechner, zu einem anderen Benutzer
 
 Gesichert wird zum Beispiel der Benutzer *Besitzer*, auf dem neuen Rechner heißt er
@@ -635,6 +639,8 @@ auf der Kommandozeile — steht in **[docs/RELEASING.md](docs/RELEASING.md)**.
 5. Modus **Sichern** oder **Wiederherstellen** wählen und die gewünschten Punkte ankreuzen.
    *AppData* und *Cloud-Anbieter* nur bei Bedarf dazunehmen. Ausgegraute Punkte gibt es
    beim Benutzer bzw. in der Sicherung nicht — der Tooltip nennt den Grund.
+   **Anpassen …** neben einer Kachel wählt beim Benutzerprofil einzelne Ordner ab und ändert
+   bei *Ordner unter C:\* und *Design & Desktop* die vorgemerkte Auswahl.
 6. Auf die **Speicherzeile** achten: Grün heißt, der Platz reicht.
 7. **Ausgewählte Aktionen starten** — während des Laufs steht an der Stelle des
    Knopfs die aktuelle Aktion mit Fortschrittsbalken, die Einzelheiten erscheinen im
@@ -653,7 +659,7 @@ auf der Kommandozeile — steht in **[docs/RELEASING.md](docs/RELEASING.md)**.
 | --- | --- |
 | **Sprache** | C# |
 | **UI-Framework** | [Avalonia](https://avaloniaui.net/) 12.2.2 |
-| **Zielplattform** | .NET 10 (LTS), `win-x64`, self-contained, gekürzt und vorübersetzt, festgelegt in `global.json` |
+| **Zielplattform** | .NET 10 (LTS), `win-x64`, festgelegt in `global.json`. Die veröffentlichte EXE ist mit Native AOT gebaut, ohne die C++-Werkzeuge von Visual Studio baut `build.ps1` sie gekürzt und vorübersetzt (siehe [Selbst bauen](#selbst-bauen)) |
 | **Dateioperationen** | Robocopy mit Spiegelung, Ausschlusslisten und Multithreading |
 | **Prozess-Handling** | Browser und Thunderbird werden vor dem Backup automatisch geschlossen, um Dateikonflikte zu vermeiden |
 | **Fehlerbehandlung** | Unerwartete Fehler landen in `%USERPROFILE%\Desktop\WindowsDaSiTool_Absturz.log` |

@@ -38,7 +38,7 @@ namespace WindowsDaSiTool.Services;
 ///     would run its code in this program. For the assemblies Provide names,
 ///     an own resolver therefore answers these names.
 ///
-/// Taken over from the COMPULAN Skript-Launcher.
+/// Taken over from the Skript-Launcher.
 /// </summary>
 [SupportedOSPlatform("windows")]
 public static class NativeDlls

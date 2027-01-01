@@ -15,7 +15,7 @@ namespace WindowsDaSiTool.Views;
 
 /// <summary>
 /// Shows after an update what is new. See <see cref="WhatsNew"/>.
-/// Taken over from the COMPULAN Skript-Launcher.
+/// Taken over from the Skript-Launcher.
 /// </summary>
 public static class WhatsNewDialog
 {

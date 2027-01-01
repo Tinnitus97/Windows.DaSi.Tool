@@ -40,7 +40,7 @@ namespace WindowsDaSiTool.Services;
 /// in the editor during the run. Every line is written at once: if the
 /// program crashes, nothing up to that point is missing.
 ///
-/// The texts in the file are German, like those of COMPULANInstall's debug
+/// The texts in the file are German, like those of CLInstall's debug
 /// log: one format for everything that is sent in for troubleshooting.
 /// </summary>
 public static class DebugLog
