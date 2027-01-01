@@ -691,7 +691,7 @@ Die fertige EXE liegt anschließend im Ordner `publish`.
 | `.\build.ps1 -Sign` | Signiert die EXE, um SmartScreen-Warnungen zu reduzieren |
 
 **Native AOT** übersetzt alles vorab in Maschinencode: kleinste EXE, schnellster Start. Am
-COMPULAN Skript-Launcher, der genauso aufgebaut ist, gemessen: 0,4 s bis zum fertigen Fenster
+Skript-Launcher, der genauso aufgebaut ist, gemessen: 0,4 s bis zum fertigen Fenster
 (gekürzt und vorübersetzt 0,8 s, vorher 1,8 s). Zum **Bauen** braucht es die C++-Werkzeuge von
 Visual Studio („Desktopentwicklung mit C++“), zum Ausführen nichts. Ohne sie baut `build.ps1`
 gekürzt und vorübersetzt und sagt, wie sie dazukommen.
